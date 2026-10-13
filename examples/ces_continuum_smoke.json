@@ -1,0 +1,119 @@
+{
+  "version": "1.0",
+  "simulation": {
+    "duration": 0.2,
+    "seed": 42,
+    "parallelSimulation": false,
+    "updateInterval": 1.0,
+    "batchSize": 100,
+    "waitForAllTasks": true
+  },
+  "map": {
+    "length": 1100,
+    "width": 1100,
+    "edgeDevicesRange": 48,
+    "edgeDatacentersCoverage": 2000
+  },
+  "network": {
+    "wan": {"bandwidth": 1000, "latency": 0.02},
+    "man": {"bandwidth": 1000, "latency": 0.005},
+    "wifi": {"bandwidth": 1300, "latency": 0.0025},
+    "cellular": {"bandwidth": 100, "latency": 0.03},
+    "ethernet": {"bandwidth": 1000, "latency": 0.005}
+  },
+  "economics": {
+    "currencyCode": "USD",
+    "electricityPricePerKWh": 0.1341,
+    "powerUsageEffectiveness": 1.56,
+    "maxTariffPerGi": 0.000005555555555556,
+    "referencePriceAction": 0.50,
+    "ingressCostPerGb": 0.0,
+    "egressCostPerGb": 0.09,
+    "slaPenaltyFraction": 0.10,
+    "edgeInfrastructureCostPerServerHour": 0.16,
+    "cloudInfrastructureCostPerServerHour": 0.50,
+    "pricingIntervalSeconds": 5.0
+  },
+  "decision": {"policy": "LATENCY_FIRST"},
+  "slo": {
+    "enforceDeadline": true,
+    "completionSafetyMargin": 1.0,
+    "maxPaymentPerTask": null,
+    "maxCarbonPerTaskGco2": null,
+    "minSuccessRate": 0.95,
+    "maxOperationalCarbonRateGco2PerHour": null
+  },
+  "carbon": {
+    "enabled": true,
+    "deviceIntensityGco2PerKWh": 250,
+    "edgeIntensityGco2PerKWh": 200,
+    "defaultCloudIntensityGco2PerKWh": 300,
+    "sourceLabel": "Deterministic smoke-test fixture"
+  },
+  "infrastructure": {
+    "topology": "C",
+    "serverCount": 2,
+    "heterogeneous": false,
+    "deviceCount": 5,
+    "serverClasses": {
+      "edge": {
+        "count": 2,
+        "cores": 8,
+        "mips": 5000,
+        "ram": 16384,
+        "storage": 100000,
+        "idleConsumption": 50,
+        "maxConsumption": 200
+      }
+    },
+    "cloud": {
+      "count": 1,
+      "cores": 64,
+      "mips": 50000,
+      "ram": 262144,
+      "storage": 10000000,
+      "idleConsumption": 400,
+      "maxConsumption": 900,
+      "priceAction": 0.5
+    }
+  },
+  "pricing": {
+    "model": "Fixed",
+    "fixed": {"price": 0.5}
+  },
+  "execution": {"mode": "eval", "train": false, "iterations": 1},
+  "paths": {
+    "settingsFolder": "",
+    "outputFolder": "/tmp/ces-continuum-smoke-output",
+    "modelFolder": "/tmp/ces-continuum-smoke-models"
+  },
+  "loadPattern": {
+    "pattern": "steady",
+    "multipliers": [1.0],
+    "intervals": [12.0]
+  },
+  "applications": [
+    {
+      "type": "smoke-app",
+      "rate": 0.5,
+      "usagePercentage": 100,
+      "latency": 2.0,
+      "containerSizeMin": 0,
+      "containerSizeMax": 0,
+      "requestSizeMin": 8000,
+      "requestSizeMax": 16000,
+      "resultRatioMin": 0.2,
+      "resultRatioMax": 0.4,
+      "taskLength": 2000
+    }
+  ],
+  "orchestration": {
+    "architectures": ["EDGE_AND_CLOUD"],
+    "algorithms": ["CENTRALIZED"]
+  },
+  "logging": {
+    "saveLog": true,
+    "cleanOutputFolder": true,
+    "deepLogging": false
+  }
+}

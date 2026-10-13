@@ -1,0 +1,61 @@
+# Git and local tooling
+.git/
+.github/
+.gitignore
+.idea/
+.vscode/
+.DS_Store
+*.swp
+*.swo
+
+# Python and Node dependencies
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/venv/
+**/.venv/
+**/node_modules/
+
+# Build outputs
+**/target/
+gui/frontend/dist/
+**/results/
+
+# Runtime state, generated experiment data, and local targets
+.ces/
+.eisim/
+.p[e]os/
+gui/backend/data/
+gui/backend/*.db
+gui/backend/*.db-*
+gui/backend/*.log
+gui/backend/worker_*.log
+EISim/EISim_output/
+ces_simulation_output/
+p[e]os_simulation_output/
+p[e]os_output/
+p[e]os_models/
+trained/
+logs/
+Logs/
+runtime_*.log
+*.local.json
+*.local.yaml
+*.local.yml
+
+# Manuscript and notebook byproducts
+**/.ipynb_checkpoints/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+
+# Local generated knowledge stores
+**/.system_generated/
+**/knowledge/
+**/brain/

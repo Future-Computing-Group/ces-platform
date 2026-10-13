@@ -1,0 +1,878 @@
+package fi.oulu.fcg.ces.helpers;
+
+import fi.oulu.fcg.ces.CesSimulationParameters;
+import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import org.junit.Before;
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+public class JsonConfigLoaderTest {
+
+    @Test
+    public void networkStepIsConfigurableAndResetsBetweenRuns() {
+        JsonConfigLoader loader = new JsonConfigLoader();
+        loader.loadFromString("{\"simulation\":{\"networkUpdateIntervalSeconds\":0.001}}");
+        assertEquals(.001, SimulationParameters.networkUpdateInterval, 1e-12);
+        loader.loadFromString("{\"simulation\":{}}");
+        assertEquals(1, SimulationParameters.networkUpdateInterval, 1e-12);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsNonpositiveNetworkStep() {
+        new JsonConfigLoader().loadFromString("{\"simulation\":{\"networkUpdateIntervalSeconds\":0}}");
+    }
+
+    @Test
+    public void jsonDefaultsToBandwidthSerializationAndResetsBetweenLoads() {
+        SimulationParameters.realisticNetworkModel = false;
+        JsonConfigLoader config = new JsonConfigLoader();
+        config.loadFromString("{}");
+        assertTrue("JSON runs must not silently omit serialization", SimulationParameters.realisticNetworkModel);
+        config.loadFromString("{\"simulation\":{\"realisticNetworkModel\":false}}");
+        assertFalse(SimulationParameters.realisticNetworkModel);
+        config.loadFromString("{\"simulation\":{\"realisticNetworkModel\":true}}");
+        assertTrue(SimulationParameters.realisticNetworkModel);
+        config.loadFromString("{\"simulation\":{}}");
+        assertTrue(SimulationParameters.realisticNetworkModel);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsStringNetworkMode() {
+        new JsonConfigLoader().loadFromString("{\"simulation\":{\"realisticNetworkModel\":\"false\"}}");
+    }
+
+    private JsonConfigLoader loader;
+
+    @Before
+    public void setUp() {
+        loader = new JsonConfigLoader();
+    }
+
+    @Test
+    public void testLoadSimulationConfig() {
+        String json = "{" +
+                "  \"simulation\": {" +
+                "    \"duration\": 90," +
+                "    \"seed\": 12345," +
+                "    \"parallelSimulation\": true," +
+                "    \"updateInterval\": 2.5," +
+                "    \"batchSize\": 50," +
+                "    \"waitForAllTasks\": false," +
+                "    \"maxTaskDrainSeconds\": 120.5" +
+                "  }" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        // duration is in minutes in JSON, seconds in engine
+        assertEquals(90.0 * 60.0, SimulationParameters.simulationDuration, 0.001); 
+        assertEquals(12345L, CesSimulationParameters.seed);
+        assertTrue(CesSimulationParameters.useSeed);
+        assertTrue(SimulationParameters.parallelism_enabled);
+        assertEquals(2.5, SimulationParameters.updateInterval, 0.001);
+        assertEquals(50, SimulationParameters.batchSize);
+        assertFalse(SimulationParameters.waitForAllTasksToFinish);
+        assertEquals(120.5, SimulationParameters.maxTaskDrainSeconds, 0.001);
+        assertEquals(90.0 * 60.0 + 120.5, SimulationParameters.taskDrainDeadline(), 0.001);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRejectNegativeTaskDrainBound() {
+        loader.loadFromString("{\"simulation\":{\"maxTaskDrainSeconds\":-1}}");
+    }
+
+    @Test
+    public void testLoadResolvedEmpiricalNetworkTrace() {
+        String json = """
+                {"network":{"wan":{
+                  "bandwidth":75.0,"latency":0.03,
+                  "variability":{
+                    "mode":"EMPIRICAL_TRACE","updateIntervalSeconds":30.0,
+                    "replayMode":"LOOP","offsetStrategy":"SEEDED","fixedOffset":0,
+                    "correlationGroup":"cloud-fi-se","realizedOffset":1,
+                    "latencySamplesSeconds":[0.02,0.03,0.05],
+                    "bandwidthSamplesMbps":[100.0,75.0,40.0],
+                    "source":{"kind":"MEASURED","label":"testbed path","version":"v1",
+                      "uri":"https://example.test/data.csv",
+                      "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "observationStart":"2026-08-01T00:00:00Z",
+                      "observationEnd":"2026-08-01T01:00:00Z",
+                      "method":"ICMP RTT/2 paired with iperf3 receiver throughput",
+                      "sourceLocation":"Oulu edge","targetLocation":"Helsinki cloud"}
+                  }
+                }}}
+                """;
+
+        loader.loadFromString(json);
+
+        assertTrue(SimulationParameters.wanTraceProfile.isEnabled());
+        assertEquals(3, SimulationParameters.wanTraceProfile.sampleCount());
+        assertEquals(0.03, SimulationParameters.wanTraceProfile.latencyAt(0.0), 1e-12);
+        assertEquals(75_000_000.0,
+                SimulationParameters.wanTraceProfile.bandwidthAt(0.0), 1e-6);
+        assertEquals(0.05, SimulationParameters.wanTraceProfile.latencyAt(30.0), 1e-12);
+    }
+
+	@Test
+	public void testLoadDirectionalEmpiricalNetworkTraces() {
+		String source = """
+				{"kind":"MEASURED","label":"directional testbed path","version":"v1",
+				 "uri":"https://example.test/data.csv",
+				 "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				 "observationStart":"2026-08-01T00:00:00Z",
+				 "observationEnd":"2026-08-01T01:00:00Z","method":"paired test",
+				 "sourceLocation":"device","targetLocation":"edge","direction":"FORWARD"}
+				""";
+		String up = """
+				{"mode":"EMPIRICAL_TRACE","updateIntervalSeconds":30.0,
+				 "replayMode":"LOOP","offsetStrategy":"FIXED","fixedOffset":0,
+				 "correlationGroup":"access-up","realizedOffset":0,
+				 "latencySamplesSeconds":[0.01,0.02],
+				 "bandwidthSamplesMbps":[100.0,80.0],"source":%s}
+				""".formatted(source);
+		String downSource = source.replace("FORWARD", "REVERSE");
+		String down = """
+				{"mode":"EMPIRICAL_TRACE","updateIntervalSeconds":30.0,
+				 "replayMode":"LOOP","offsetStrategy":"FIXED","fixedOffset":0,
+				 "correlationGroup":"access-down","realizedOffset":0,
+				 "latencySamplesSeconds":[0.03,0.04],
+				 "bandwidthSamplesMbps":[60.0,40.0],"source":%s}
+				""".formatted(downSource);
+
+		loader.loadFromString("{\"network\":{\"wifi\":{\"bandwidth\":100," +
+				"\"latency\":0.01,\"upVariability\":" + up +
+				",\"downVariability\":" + down + "}}}");
+
+		assertFalse(SimulationParameters.wifiTraceProfile.isEnabled());
+		assertEquals(0.01, SimulationParameters.wifiUpTraceProfile.latencyAt(0), 1e-12);
+		assertEquals(100_000_000.0,
+				SimulationParameters.wifiUpTraceProfile.bandwidthAt(0), 1e-6);
+		assertEquals(0.03, SimulationParameters.wifiDownTraceProfile.latencyAt(0), 1e-12);
+		assertEquals(60_000_000.0,
+				SimulationParameters.wifiDownTraceProfile.bandwidthAt(0), 1e-6);
+	}
+
+	@Test
+	public void testLegacySymmetricTraceRemainsDirectionalFallback() {
+		testLoadResolvedEmpiricalNetworkTrace();
+
+		assertSame(SimulationParameters.wanTraceProfile,
+				SimulationParameters.wanUpTraceProfile);
+		assertSame(SimulationParameters.wanTraceProfile,
+				SimulationParameters.wanDownTraceProfile);
+	}
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testEmpiricalNetworkTraceWithoutResolvedOffsetFailsFast() {
+        loader.loadFromString("""
+                {"network":{"wan":{"bandwidth":10,"latency":0.01,"variability":{
+                  "mode":"EMPIRICAL_TRACE","updateIntervalSeconds":30,
+                  "replayMode":"LOOP","offsetStrategy":"SEEDED","fixedOffset":0,
+                  "correlationGroup":"cloud","latencySamplesSeconds":[0.01,0.02],
+                  "bandwidthSamplesMbps":[10,20],"source":{
+                    "kind":"MEASURED","label":"x","version":"v1","uri":"https://x",
+                    "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "observationStart":"2026-08-01T00:00:00Z",
+                    "observationEnd":"2026-08-01T01:00:00Z","method":"test",
+                    "sourceLocation":"a","targetLocation":"b"}}}}}
+                """);
+    }
+
+    @Test
+    public void testNetworkTraceDoesNotLeakIntoAConfigWithoutNetworkSection() {
+        testLoadResolvedEmpiricalNetworkTrace();
+        assertTrue(SimulationParameters.wanTraceProfile.isEnabled());
+
+        loader.loadFromString("{\"simulation\":{\"duration\":1,\"seed\":7}}");
+
+        assertFalse(SimulationParameters.wanTraceProfile.isEnabled());
+		assertFalse(SimulationParameters.wanUpTraceProfile.isEnabled());
+		assertFalse(SimulationParameters.wanDownTraceProfile.isEnabled());
+    }
+
+    @Test
+    public void testLoadImmutableTaskTrace() {
+        loader.loadFromString("""
+                {"simulation":{"duration":1},"infrastructure":{"deviceCount":1},
+                 "applications":[{"type":"scalar","rate":1,"usagePercentage":100,
+                   "latency":5,"containerSizeMin":0,"containerSizeMax":0,
+                   "requestSizeMin":1,"requestSizeMax":1,"resultRatioMin":0.1,
+                   "resultRatioMax":0.1,"taskLength":1000}],
+                 "taskTrace":{"schema":"ces-task-trace/v1","traceId":"unit-trace",
+                   "split":"calibration","generatedAt":"2026-08-13T00:00:00Z","seed":1,
+                   "durationSeconds":60,"deviceCount":1,
+                   "tasksSha256":"6cacd3efe550d032cf449d3308f63b20685f5126c629c85d949753d9d8ad1b29",
+                   "taskCount":1,"generation":{},"tasks":[{
+                     "taskId":1,"applicationId":0,"application":"scalar","workload":"scalar",
+                     "scale":1,"originDeviceIndex":0,"arrivalSeconds":1,"workUnits":1000000,
+                     "requestBytes":1024,"resultBytes":128,"containerBytes":0,
+                     "deadlineSeconds":5,
+                     "expectedChecksum":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}
+                """);
+
+        assertEquals("unit-trace", SimulationParameters.taskTraceId);
+        assertEquals(1, SimulationParameters.taskTraceEntries.size());
+        assertEquals(8_192L, SimulationParameters.taskTraceEntries.get(0).requestBytes() * 8L);
+    }
+
+    @Test
+    public void testLoadExternallyDerivedTaskTraceWithProvenance() {
+        loader.loadFromString("""
+                {"simulation":{"duration":1},"infrastructure":{"deviceCount":1},
+                 "applications":[{"type":"scalar","rate":1,"usagePercentage":100,
+                   "latency":5,"containerSizeMin":0,"containerSizeMax":0,
+                   "requestSizeMin":1,"requestSizeMax":1,"resultRatioMin":0.1,
+                   "resultRatioMax":0.1,"taskLength":1000}],
+                 "taskTrace":{"schema":"ces-task-trace/v2","traceId":"external-trace",
+                   "split":"holdout","generatedAt":"2026-08-14T00:00:00Z","seed":1,
+                   "durationSeconds":60,"deviceCount":1,
+                   "tasksSha256":"6cacd3efe550d032cf449d3308f63b20685f5126c629c85d949753d9d8ad1b29",
+                   "taskCount":1,
+                   "generation":{"mode":"EXTERNAL_REPLAY","adapter":"azure-functions-invocations-2021"},
+                   "source":{"datasetId":"azure","version":"v1","uri":"https://example.test",
+                     "license":"CC-BY-4.0","rawSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                     "observationStartSeconds":0,"observationEndSeconds":60},
+                   "derivation":{"adapter":"azure-functions-invocations-2021","adapterVersion":"v1",
+                     "physicalReplayCompatible":false,"sourceRowsRead":1,"selectedRows":1,
+                     "selectedRecordsSha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                     "selection":{"app":"app-a","function":"func-a",
+                       "windowStartSeconds":0,"windowEndSeconds":60,
+                       "timestampBasis":"start = end - duration",
+                       "mappingMode":"ARRIVAL_AND_DURATION"},
+                     "fieldMapping":{},"assumptions":["simulator only"]},
+                   "tasks":[{"taskId":1,"applicationId":0,"application":"scalar",
+                     "workload":"scalar","scale":1,"originDeviceIndex":0,"arrivalSeconds":1,
+                     "workUnits":1000000,"requestBytes":1024,"resultBytes":128,
+                     "containerBytes":0,"deadlineSeconds":5,
+                     "expectedChecksum":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}
+                """);
+
+        assertEquals("external-trace", SimulationParameters.taskTraceId);
+        assertEquals("holdout", SimulationParameters.taskTraceSplit);
+        assertEquals(1, SimulationParameters.taskTraceEntries.size());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testTaskTraceDurationMismatchFailsFast() {
+        loader.loadFromString("""
+                {"simulation":{"duration":1},"infrastructure":{"deviceCount":1},
+                 "applications":[],"taskTrace":{"schema":"ces-task-trace/v1",
+                 "traceId":"bad","split":"calibration","generatedAt":"2026-08-13T00:00:00Z",
+                 "seed":1,"durationSeconds":30,"deviceCount":1,
+                 "tasksSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "taskCount":1,"generation":{},"tasks":[]}}
+                """);
+    }
+
+    @Test
+    public void testForcedValidationTierIsExplicitAndReset() {
+        loader.loadFromString("{\"execution\":{\"mode\":\"eval\",\"train\":false,"
+                + "\"iterations\":1,\"forcedDestinationTier\":\"CLOUD\",\"networkBypassReplay\":true}}");
+        assertTrue(CesSimulationParameters.networkBypassReplay);
+        assertEquals("CLOUD", CesSimulationParameters.validationForcedDestinationTier);
+
+        loader.loadFromString("{\"execution\":{\"mode\":\"eval\"}}");
+        assertEquals("AUTO", CesSimulationParameters.validationForcedDestinationTier);
+    }
+
+    @Test
+    public void testLoadInfrastructureConfig() {
+        String json = "{" +
+                "  \"infrastructure\": {" +
+                "    \"topology\": \"H\"," +
+                "    \"serverCount\": 30," +
+                "    \"deviceCount\": 1500," +
+                "    \"heterogeneous\": true," +
+                "    \"serverClasses\": {" +
+                "      \"TypeA\": { \"cores\": 16, \"mips\": 30000 }" +
+                "    }," +
+                "    \"nodes\": [ { \"id\": \"s1\", \"type\": \"SERVER\" } ]," +
+                "    \"links\": [ { \"source\": \"s1\", \"target\": \"ap1\" } ]" +
+                "  }" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        assertEquals("H", CesSimulationParameters.topology);
+        assertEquals(30, SimulationParameters.numberOfEdgeDataCenters);
+        assertEquals(1500, SimulationParameters.minNumberOfEdgeDevices);
+        assertTrue(CesSimulationParameters.heterogeneousConfig);
+        
+        JsonObject classes = JsonConfigLoader.getServerClasses();
+        assertNotNull(classes);
+        assertTrue(classes.has("TypeA"));
+        assertEquals(16, classes.getAsJsonObject("TypeA").get("cores").getAsInt());
+        
+        JsonArray nodes = JsonConfigLoader.getNodes();
+        assertNotNull(nodes);
+        assertEquals(1, nodes.size());
+        assertEquals("s1", nodes.get(0).getAsJsonObject().get("id").getAsString());
+        
+        JsonArray links = JsonConfigLoader.getLinks();
+        assertNotNull(links);
+        assertEquals(1, links.size());
+    }
+
+    @Test
+    public void testLoadCloudContinuumAndFixedPricingConfig() {
+        String json = "{" +
+                "\"infrastructure\": {\"cloud\": {" +
+				"\"count\": 2, \"cores\": 64, \"mips\": 50000, \"priceAction\": 0.6}}," +
+                "\"pricing\": {\"model\": \"Fixed\", \"fixed\": {\"price\": 0.37}}," +
+                "\"orchestration\": {\"architectures\": [\"EDGE_AND_CLOUD\"], " +
+                "\"algorithms\": [\"CENTRALIZED\"]}" +
+                "}";
+
+        loader.loadFromString(json);
+
+        assertEquals(2, SimulationParameters.numberOfCloudDataCenters);
+        assertNotNull(JsonConfigLoader.getCloudConfig());
+		assertEquals(0.6f, CesSimulationParameters.cloudPrice, 1e-7f);
+        assertTrue(CesSimulationParameters.useFixedPrice);
+        assertEquals(0.37f, CesSimulationParameters.fixedPrice, 1e-7f);
+        assertArrayEquals(new String[] {"EDGE_AND_CLOUD"},
+                SimulationParameters.orchestrationArchitectures);
+		assertTrue(SimulationParameters.enableOrchestrators);
+		assertEquals("EDGE", SimulationParameters.deployOrchestrators);
+    }
+
+	@Test
+	public void testJsonOrchestrationCanBeExplicitlyDisabled() {
+		loader.loadFromString("{\"orchestration\":{" +
+				"\"enabled\":false,\"deployment\":\"mist\"," +
+				"\"architectures\":[\"MIST_ONLY\"],\"algorithms\":[\"CENTRALIZED\"]}}");
+
+		assertFalse(SimulationParameters.enableOrchestrators);
+		assertEquals("MIST", SimulationParameters.deployOrchestrators);
+	}
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testCloudPriceOutsideRangeFailsFast() {
+		JsonConfigLoader.load("{\"infrastructure\":{\"cloud\":{\"count\":1,\"priceAction\":1.1}}}");
+	}
+
+	@Test
+	public void testLoadCalibratedEconomics() {
+		loader.loadFromString("{\"economics\":{" +
+				"\"currencyCode\":\"EUR\"," +
+				"\"electricityPricePerKWh\":0.31," +
+				"\"powerUsageEffectiveness\":1.15," +
+				"\"maxTariffPerGi\":0.00001," +
+				"\"referencePriceAction\":0.4," +
+				"\"ingressCostPerGb\":0.01," +
+				"\"egressCostPerGb\":0.07," +
+				"\"slaPenaltyFraction\":0.2," +
+				"\"edgeInfrastructureCostPerServerHour\":0.04," +
+				"\"cloudInfrastructureCostPerServerHour\":1.5," +
+				"\"pricingIntervalSeconds\":10}}");
+
+		assertEquals("EUR", CesSimulationParameters.providerEconomics.currencyCode());
+		assertEquals(0.31, CesSimulationParameters.providerEconomics.electricityPricePerKWh(), 1e-12);
+		assertEquals(1.15, CesSimulationParameters.providerEconomics.powerUsageEffectiveness(), 1e-12);
+		assertEquals(10.0, CesSimulationParameters.pricingIntervalSeconds, 1e-12);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void testUnknownEconomicsFieldFailsFast() {
+		loader.loadFromString("{\"economics\":{\"electricityPricePerKW\":0.2}}");
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void testInvalidPueFailsFast() {
+		loader.loadFromString("{\"economics\":{\"powerUsageEffectiveness\":0.9}}");
+	}
+
+	@Test
+	public void testLoadDecisionSloAndCarbonConfig() {
+		loader.loadFromString("{" +
+				"\"decision\":{\"policy\":\"CARBON_FIRST\"}," +
+				"\"slo\":{\"enforceDeadline\":true,\"completionSafetyMargin\":1.2," +
+				"\"maxPaymentPerTask\":0.01,\"maxCarbonPerTaskGco2\":0.5," +
+				"\"minSuccessRate\":0.99,\"maxOperationalCarbonRateGco2PerHour\":50}," +
+				"\"carbon\":{\"enabled\":true,\"deviceIntensityGco2PerKWh\":100," +
+				"\"edgeIntensityGco2PerKWh\":75,\"defaultCloudIntensityGco2PerKWh\":150," +
+				"\"sourceLabel\":\"fixed fixture\"}}");
+
+		assertEquals("CARBON_FIRST", CesSimulationParameters.decisionPolicy);
+		assertEquals(1.2, CesSimulationParameters.completionSafetyMargin, 1e-12);
+		assertEquals(0.01, CesSimulationParameters.maxPaymentPerTask, 1e-12);
+		assertEquals(0.99, CesSimulationParameters.minSuccessRate, 1e-12);
+		assertEquals(75.0, CesSimulationParameters.edgeCarbonIntensityGco2PerKWh, 1e-12);
+		assertEquals("fixed fixture", CesSimulationParameters.carbonIntensitySource);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void testCarbonFirstCannotDisableCarbonAccounting() {
+		loader.loadFromString("{\"decision\":{\"policy\":\"CARBON_FIRST\"}," +
+				"\"carbon\":{\"enabled\":false}}");
+	}
+
+	@Test
+	public void testLoadsIndependentProviderControlAndPricing() {
+		loader.loadFromString("{" +
+				"\"providers\":[" +
+				"{\"id\":\"provider-a\",\"name\":\"Provider A\"," +
+				"\"serverCount\":2,\"controlTopology\":\"CENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}," +
+				"{\"id\":\"provider-b\",\"name\":\"Provider B\"," +
+				"\"serverCount\":2,\"controlTopology\":\"DECENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"," +
+				"\"greedy\":{\"lowThreshold\":0.2,\"highThreshold\":0.8," +
+				"\"minimumPrice\":0.1,\"maximumPrice\":0.9}}}]," +
+				"\"broker\":{\"enabled\":true,\"tieBreaking\":\"SEEDED_UNIFORM\"," +
+				"\"requireSymmetricInfrastructure\":true,\"allowLocalExecution\":false}}");
+
+		assertTrue(CesSimulationParameters.multiProviderBrokerEnabled);
+		assertFalse(CesSimulationParameters.brokerAllowsLocalExecution);
+		assertEquals(2, CesSimulationParameters.providers.size());
+		assertEquals("CENTRALIZED",
+				CesSimulationParameters.provider("provider-a").controlTopology().name());
+		assertEquals("FIXED",
+				CesSimulationParameters.provider("provider-a").pricingModel().name());
+		assertEquals(0.4f,
+				CesSimulationParameters.provider("provider-a").fixedPrice(), 1e-7f);
+		assertEquals("DECENTRALIZED",
+				CesSimulationParameters.provider("provider-b").controlTopology().name());
+		assertEquals("LOAD_PROPORTIONAL",
+				CesSimulationParameters.provider("provider-b").pricingModel().name());
+		assertEquals(0.1f,
+				CesSimulationParameters.provider("provider-b").minimumPrice(), 1e-7f);
+		assertEquals(0.9f,
+				CesSimulationParameters.provider("provider-b").maximumPrice(), 1e-7f);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void testExplicitProvidersCannotDisableBroker() {
+		loader.loadFromString("{" +
+				"\"providers\":[" +
+				"{\"id\":\"a\",\"name\":\"A\",\"controlTopology\":\"CENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}," +
+				"{\"id\":\"b\",\"name\":\"B\",\"controlTopology\":\"DECENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}]," +
+				"\"broker\":{\"enabled\":false}}");
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void testProviderPostedPriceRangeMustBeOrdered() {
+		loader.loadFromString("{" +
+				"\"providers\":[" +
+				"{\"id\":\"a\",\"name\":\"A\",\"controlTopology\":\"CENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\",\"greedy\":{" +
+				"\"minimumPrice\":0.8,\"maximumPrice\":0.2}}}," +
+				"{\"id\":\"b\",\"name\":\"B\",\"controlTopology\":\"CENTRALIZED\"," +
+				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}]," +
+				"\"broker\":{\"enabled\":true}}");
+	}
+
+    @Test
+    public void testLoadNetworkConfig() {
+        String json = "{" +
+                "  \"network\": {" +
+                "    \"wan\": { \"bandwidth\": 100, \"latency\": 0.05 }," +
+                "    \"wifi\": { \"bandwidth\": 1300, \"latency\": 0.002 }" +
+                "  }" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        assertEquals(100.0 * 1_000_000, SimulationParameters.wanBandwidthBitsPerSecond, 0.001);
+        assertEquals(0.05, SimulationParameters.wanLatency, 0.001);
+        assertEquals(1300.0 * 1_000_000, SimulationParameters.wifiBandwidthBitsPerSecond, 0.001);
+        assertEquals(0.002, SimulationParameters.wifiLatency, 0.001);
+    }
+
+    @Test
+    public void testApplicationTransportOverheadLoadsAndResets() {
+        loader.loadFromString("""
+                {"network":{"applicationTransportOverhead":{
+                  "mode":"EMPIRICAL","samplesSeconds":[0.01,0.02],"seed":42,
+                  "source":{"kind":"ASSUMPTION","label":"controlled baseline",
+                    "version":"v10-development"}
+                }}}
+                """);
+        assertTrue(CesSimulationParameters.networkTransportOverheadProfile.isEnabled());
+        assertEquals(2, CesSimulationParameters.networkTransportOverheadProfile.sampleCount());
+        loader.loadFromString("{}");
+        assertFalse(CesSimulationParameters.networkTransportOverheadProfile.isEnabled());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testApplicationTransportOverheadRejectsNegativeSamples() {
+        loader.loadFromString("""
+                {"network":{"applicationTransportOverhead":{
+                  "mode":"EMPIRICAL","samplesSeconds":[-0.01],
+                  "source":{"kind":"ASSUMPTION","label":"invalid",
+                    "version":"v10-development"}
+                }}}
+                """);
+    }
+
+    @Test
+    public void testTcpSlowStartTransportModelLoadsAndResets() {
+        loader.loadFromString("""
+                {"network":{"transportProtocol":{
+                  "mode":"TCP_SLOW_START","initialCongestionWindowBytes":14600
+                }}}
+                """);
+        assertEquals(14_600L, CesSimulationParameters.tcpInitialCongestionWindowBytes);
+        loader.loadFromString("{}");
+        assertEquals(0L, CesSimulationParameters.tcpInitialCongestionWindowBytes);
+    }
+
+    @Test
+    public void testFifoChunkTransportModelLoadsAndResets() {
+        loader.loadFromString("""
+                {"network":{"transportProtocol":{
+                  "mode":"FIFO_CHUNKED","chunkBytes":16384
+                }}}
+                """);
+        assertEquals("FIFO_CHUNKED", CesSimulationParameters.networkServiceDiscipline);
+        assertEquals(16_384, CesSimulationParameters.networkChunkBytes);
+        loader.loadFromString("{}");
+        assertEquals("FLUID", CesSimulationParameters.networkServiceDiscipline);
+    }
+
+    @Test
+    public void testFifoTransferTransportModelLoadsAndResets() {
+        loader.loadFromString("""
+                {"network":{"transportProtocol":{"mode":"FIFO_TRANSFER"}}}
+                """);
+        assertEquals("FIFO_TRANSFER", CesSimulationParameters.networkServiceDiscipline);
+        loader.loadFromString("{}");
+        assertEquals("FLUID", CesSimulationParameters.networkServiceDiscipline);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testFifoChunkTransportRejectsInvalidChunkSize() {
+        loader.loadFromString("""
+                {"network":{"transportProtocol":{
+                  "mode":"FIFO_CHUNKED","chunkBytes":0
+                }}}
+                """);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testFluidTransportRejectsIgnoredChunkParameter() {
+        loader.loadFromString("""
+                {"network":{"transportProtocol":{
+                  "mode":"FLUID","chunkBytes":16384
+                }}}
+                """);
+    }
+
+    @Test
+    public void testLoadResolvedPlacementContract() {
+        loader.loadFromString("{" +
+                "\"map\":{\"width\":1000,\"length\":800}," +
+                "\"infrastructure\":{\"serverCount\":1,\"cloud\":{\"count\":1}," +
+                "\"nodes\":[" +
+                "{\"id\":\"edge-1\",\"type\":\"SERVER\",\"x\":100,\"y\":100,\"siteId\":\"edge-site\"}," +
+                "{\"id\":\"cloud-1\",\"type\":\"CLOUD\",\"x\":-1,\"y\":-1,\"regionId\":\"cloud-region\"}]}," +
+                "\"placement\":{\"coordinateSystem\":\"cartesian_meters\"," +
+                "\"devices\":{\"mode\":\"weighted_zones\",\"zones\":[{" +
+                "\"id\":\"devices\",\"name\":\"Devices\",\"x\":400,\"y\":300," +
+                "\"radius\":100,\"weight\":1}]}," +
+                "\"edgeSites\":[{\"id\":\"edge-site\",\"name\":\"Edge\"," +
+                "\"tier\":\"LOCAL_EDGE\",\"x\":100,\"y\":100,\"serverCount\":1," +
+                "\"accessLatency\":0.002,\"accessBandwidth\":1000}]," +
+                "\"cloudRegions\":[{\"id\":\"cloud-region\",\"name\":\"Cloud\"," +
+                "\"serverCount\":1,\"accessLatency\":0.04,\"accessBandwidth\":100," +
+                "\"gatewaySiteId\":\"edge-site\",\"carbonIntensityGco2PerKWh\":42," +
+				"\"priceAction\":0.25}]}}" );
+
+        assertNotNull(JsonConfigLoader.getPlacementConfig());
+        assertNotNull(JsonConfigLoader.getDevicePlacement());
+        assertEquals("weighted_zones",
+                JsonConfigLoader.getDevicePlacement().get("mode").getAsString());
+    }
+
+    @Test
+    public void testLoadProviderOwnedCloudRegions() {
+        loader.loadFromString(providerPlacementJson("provider-b"));
+
+        JsonArray regions = JsonConfigLoader.getPlacementConfig()
+                .getAsJsonArray("cloudRegions");
+        assertEquals("provider-a", regions.get(0).getAsJsonObject()
+                .get("providerId").getAsString());
+        assertEquals("provider-b", regions.get(1).getAsJsonObject()
+                .get("providerId").getAsString());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testCloudNodeProviderMustMatchRegionProvider() {
+        loader.loadFromString(providerPlacementJson("provider-a"));
+    }
+
+    private String providerPlacementJson(String secondCloudNodeProvider) {
+        return "{" +
+                "\"providers\":[" +
+                "{\"id\":\"provider-a\",\"name\":\"Provider A\",\"serverCount\":1," +
+                "\"controlTopology\":\"CENTRALIZED\",\"pricing\":{\"model\":\"FIXED\"," +
+                "\"fixed\":{\"price\":0.4}}}," +
+                "{\"id\":\"provider-b\",\"name\":\"Provider B\",\"serverCount\":1," +
+                "\"controlTopology\":\"DECENTRALIZED\",\"pricing\":{\"model\":\"FIXED\"," +
+                "\"fixed\":{\"price\":0.4}}}]," +
+                "\"broker\":{\"enabled\":true}," +
+                "\"infrastructure\":{\"serverCount\":2,\"cloud\":{\"count\":2},\"nodes\":[" +
+                "{\"id\":\"edge-a\",\"type\":\"SERVER\",\"x\":100,\"y\":100," +
+                "\"providerId\":\"provider-a\"}," +
+                "{\"id\":\"edge-b\",\"type\":\"SERVER\",\"x\":100,\"y\":100," +
+                "\"providerId\":\"provider-b\"}," +
+                "{\"id\":\"cloud-a\",\"type\":\"CLOUD\",\"x\":-1,\"y\":-1," +
+                "\"regionId\":\"region-a\",\"providerId\":\"provider-a\"}," +
+                "{\"id\":\"cloud-b\",\"type\":\"CLOUD\",\"x\":-1,\"y\":-1," +
+                "\"regionId\":\"region-b\",\"providerId\":\"" + secondCloudNodeProvider + "\"}]}," +
+                "\"placement\":{\"coordinateSystem\":\"cartesian_meters\"," +
+                "\"devices\":{\"mode\":\"uniform\",\"zones\":[]},\"edgeSites\":[]," +
+                "\"cloudRegions\":[" +
+                "{\"id\":\"region-a\",\"name\":\"Cloud A\",\"serverCount\":1," +
+                "\"accessLatency\":0.06,\"accessBandwidth\":200," +
+                "\"providerId\":\"provider-a\"}," +
+                "{\"id\":\"region-b\",\"name\":\"Cloud B\",\"serverCount\":1," +
+                "\"accessLatency\":0.06,\"accessBandwidth\":200," +
+                "\"providerId\":\"provider-b\"}]}}";
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testPlacementUnknownFieldFailsFast() {
+        JsonConfigLoader.load("{\"placement\":{" +
+                "\"coordinateSystem\":\"cartesian_meters\",\"devices\":{" +
+                "\"mode\":\"uniform\",\"zones\":[]},\"latitude\":65.0}}");
+    }
+
+    @Test
+    public void testLoadPricingConfig() {
+        String json = "{" +
+                "  \"pricing\": {" +
+                "    \"model\": \"Load-Proportional\"," +
+                "    \"greedy\": {" +
+                "      \"lowThreshold\": 0.25," +
+                "      \"highThreshold\": 0.85" +
+                "    }" +
+                "  }" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        assertTrue(CesSimulationParameters.useLoadProportional);
+        assertEquals(0.25f, CesSimulationParameters.greedyLowThreshold, 0.001f);
+        assertEquals(0.85f, CesSimulationParameters.greedyHighThreshold, 0.001f);
+        
+        // Test switching to Lyapunov
+        json = "{\"pricing\": { \"model\": \"Lyapunov\", \"lyapunov\": { \"v\": 25.0 } }}";
+        loader.loadFromString(json);
+        assertTrue(CesSimulationParameters.useLyapunov);
+        assertFalse(CesSimulationParameters.useLoadProportional);
+        assertEquals(25.0f, CesSimulationParameters.lyapunovV, 0.001f);
+    }
+
+    @Test
+    public void testPricingConfigSanitizesInvalidNonDlParameters() {
+        String json = "{" +
+                "  \"pricing\": {" +
+                "    \"model\": \"Load-Proportional\"," +
+                "    \"greedy\": {" +
+                "      \"lowThreshold\": 1.5," +
+                "      \"highThreshold\": -0.2" +
+                "    }" +
+                "  }" +
+                "}";
+
+        loader.loadFromString(json);
+
+        assertTrue(CesSimulationParameters.useLoadProportional);
+        assertTrue(CesSimulationParameters.greedyLowThreshold >= 0.0f);
+        assertTrue(CesSimulationParameters.greedyHighThreshold <= 1.0f);
+        assertTrue(CesSimulationParameters.greedyLowThreshold < CesSimulationParameters.greedyHighThreshold);
+
+        json = "{" +
+                "  \"pricing\": {" +
+                "    \"model\": \"Lyapunov\"," +
+                "    \"lyapunov\": {" +
+                "      \"v\": -5.0," +
+                "      \"minObservations\": 0," +
+                "      \"ceilingFactor\": -1.0," +
+                "      \"windowSize\": 0" +
+                "    }" +
+                "  }" +
+                "}";
+
+        loader.loadFromString(json);
+
+        assertTrue(CesSimulationParameters.useLyapunov);
+        assertEquals(0.1f, CesSimulationParameters.lyapunovV, 0.001f);
+        assertEquals(1, CesSimulationParameters.lyapunovMinObservations);
+        assertEquals(0.1f, CesSimulationParameters.lyapunovCeilingFactor, 0.001f);
+        assertTrue(CesSimulationParameters.lyapunovWindowSize >= CesSimulationParameters.lyapunovMinObservations);
+    }
+
+    @Test
+    public void testLoadLoadPattern() {
+        String json = "{" +
+                "  \"loadPattern\": {" +
+                "    \"pattern\": \"1.5:60,3.0:30\"" +
+                "  }" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        assertNotNull(SimulationParameters.loadPatternMultipliers);
+        assertEquals(2, SimulationParameters.loadPatternMultipliers.length);
+        assertEquals(1.5, SimulationParameters.loadPatternMultipliers[0], 0.001);
+        assertEquals(60.0, SimulationParameters.loadPatternIntervals[0], 0.001);
+    }
+
+    @Test
+    public void testLoadApplications() {
+        String json = "{" +
+                "  \"applications\": [" +
+                "    {" +
+                "      \"type\": \"App1\"," +
+                "      \"rate\": 2.0," +
+                "      \"usagePercentage\": 100," +
+                "      \"latency\": 0.5," +
+                "      \"containerSizeMin\": 0.1," +
+                "      \"containerSizeMax\": 0.2," +
+                "      \"requestSizeMin\": 0.01," +
+                "      \"requestSizeMax\": 0.02," +
+                "      \"resultRatioMin\": 0.8," +
+                "      \"resultRatioMax\": 1.2," +
+                "      \"taskLength\": 2500" +
+                "    }" +
+                "  ]" +
+                "}";
+        
+        loader.loadFromString(json);
+        
+        JsonArray apps = JsonConfigLoader.getApplications();
+        assertNotNull(apps);
+        assertEquals(1, apps.size());
+        
+        assertNotNull(SimulationParameters.applicationList);
+        assertEquals(1, SimulationParameters.applicationList.size());
+        assertEquals("App1", SimulationParameters.applicationList.get(0).getType());
+        assertEquals(2.0, SimulationParameters.applicationList.get(0).getRate(), 0.001);
+        assertEquals(2500, SimulationParameters.applicationList.get(0).getTaskLength());
+    }
+
+    @Test
+    public void testLoadTop5CalibratedExperimentParameters() {
+        String json = "{" +
+                "  \"simulation\": {" +
+                "    \"duration\": 60," +
+                "    \"seed\": 42," +
+                "    \"updateInterval\": 1.0," +
+                "    \"batchSize\": 100," +
+                "    \"waitForAllTasks\": true" +
+                "  }," +
+                "  \"infrastructure\": {" +
+                "    \"topology\": \"H\"," +
+                "    \"serverCount\": 100," +
+                "    \"deviceCount\": 2000," +
+                "    \"heterogeneous\": true," +
+                "    \"serverClasses\": {" +
+                "      \"TypeA\": { \"cores\": 20, \"mips\": 23809 }," +
+                "      \"TypeB\": { \"cores\": 15, \"mips\": 19048 }," +
+                "      \"TypeC\": { \"cores\": 10, \"mips\": 14286 }" +
+                "    }" +
+                "  }," +
+                "  \"pricing\": {" +
+                "    \"model\": \"DDPG\"," +
+                "    \"ddpg\": {" +
+                "      \"randomDecisionSteps\": 500," +
+                "      \"replayBufferSize\": 5000," +
+                "      \"batchSize\": 128," +
+                "      \"discountFactor\": 0.99," +
+                "      \"learningRateActor\": 0.0005," +
+                "      \"learningRateCritic\": 0.0005," +
+                "      \"tau\": 0.005," +
+                "      \"modelUpdates\": 1," +
+                "      \"noiseSD\": 0.5," +
+                "      \"noiseDecay\": 1e-6" +
+                "    }" +
+                "  }," +
+                "  \"loadPattern\": {" +
+                "    \"intervals\": [60.0, 60.0, 60.0, 60.0, 60.0]," +
+                "    \"multipliers\": [1.0, 2.0, 1.0, 2.0, 1.0]" +
+                "  }," +
+                "  \"applications\": [" +
+                "    {" +
+                "      \"type\": \"StandardApp\"," +
+                "      \"rate\": 1.0," +
+                "      \"usagePercentage\": 100," +
+                "      \"latency\": 0.5," +
+                "      \"containerSizeMin\": 0.1," +
+                "      \"containerSizeMax\": 0.2," +
+                "      \"requestSizeMin\": 0.01," +
+                "      \"requestSizeMax\": 0.02," +
+                "      \"resultRatioMin\": 0.8," +
+                "      \"resultRatioMax\": 1.2," +
+                "      \"taskLength\": 2000" +
+                "    }" +
+                "  ]" +
+                "}";
+
+        loader.loadFromString(json);
+
+        // Verify simulation params
+        assertEquals(60.0 * 60.0, SimulationParameters.simulationDuration, 0.001);
+        assertEquals(42L, CesSimulationParameters.seed);
+        assertTrue(CesSimulationParameters.useSeed);
+        assertEquals(1.0, SimulationParameters.updateInterval, 0.001);
+        assertEquals(100, SimulationParameters.batchSize);
+        assertTrue(SimulationParameters.waitForAllTasksToFinish);
+
+        // Verify infra params
+        assertEquals("H", CesSimulationParameters.topology);
+        assertEquals(100, SimulationParameters.numberOfEdgeDataCenters);
+        assertEquals(2000, SimulationParameters.minNumberOfEdgeDevices);
+        assertTrue(CesSimulationParameters.heterogeneousConfig);
+
+        JsonObject classes = JsonConfigLoader.getServerClasses();
+        assertNotNull(classes);
+        assertTrue(classes.has("TypeA"));
+        assertTrue(classes.has("TypeB"));
+        assertTrue(classes.has("TypeC"));
+        assertEquals(20, classes.getAsJsonObject("TypeA").get("cores").getAsInt());
+        assertEquals(23809, classes.getAsJsonObject("TypeA").get("mips").getAsInt());
+
+        // Verify pricing params (DDPG model is the main model in this payload)
+        assertFalse(CesSimulationParameters.useStackelberg);
+        assertFalse(CesSimulationParameters.useLoadProportional);
+
+        // Verify DDPG parameters mapping
+        assertEquals(500, CesSimulationParameters.randomDecisionSteps);
+        assertEquals(5000, CesSimulationParameters.replayBufferSize);
+        assertEquals(128, CesSimulationParameters.batchSize);
+        assertEquals(0.99f, CesSimulationParameters.discountFactor, 0.001f);
+        assertEquals(0.0005f, CesSimulationParameters.learningRateActor, 0.0001f);
+        assertEquals(0.0005f, CesSimulationParameters.learningRateCritic, 0.0001f);
+        assertEquals(0.005f, CesSimulationParameters.tau, 0.001f);
+        assertEquals(1, CesSimulationParameters.modelUpdates);
+        assertEquals(0.5f, CesSimulationParameters.noiseSD, 0.001f);
+        assertEquals(1e-6f, CesSimulationParameters.noiseDecay, 1e-8f);
+
+        // Verify load pattern multipliers & intervals
+        assertNotNull(SimulationParameters.loadPatternMultipliers);
+        assertEquals(5, SimulationParameters.loadPatternMultipliers.length);
+        assertEquals(2.0, SimulationParameters.loadPatternMultipliers[1], 0.001);
+        assertEquals(60.0, SimulationParameters.loadPatternIntervals[0], 0.001);
+
+        // Verify applications
+        assertNotNull(SimulationParameters.applicationList);
+        assertEquals(1, SimulationParameters.applicationList.size());
+        assertEquals("StandardApp", SimulationParameters.applicationList.get(0).getType());
+        assertEquals(1.0, SimulationParameters.applicationList.get(0).getRate(), 0.001);
+        assertEquals(2000, SimulationParameters.applicationList.get(0).getTaskLength());
+
+        // Now verify switching pricing model to Stackelberg works as expected
+        String stackelbergPricingJson = "{\"pricing\": {\"model\": \"Stackelberg\"}}";
+        loader.loadFromString(stackelbergPricingJson);
+        assertTrue(CesSimulationParameters.useStackelberg);
+        assertFalse(CesSimulationParameters.useLoadProportional);
+        assertFalse(CesSimulationParameters.useLyapunov);
+    }
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future-computing-group.github.io/ces/schemas/ces-runtime-release-v1.schema.json",
+  "title": "CES Runtime Release",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "release",
+    "gitRevision",
+    "flavor",
+    "architecture",
+    "ociReference",
+    "ociDigest",
+    "provenance"
+  ],
+  "dependentRequired": {
+    "sifReference": ["sifSha256"],
+    "sifSha256": ["sifReference"]
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "flavor": { "const": "native-multiarch" } } },
+      "then": { "properties": { "architecture": { "const": "multi-arch" } } }
+    },
+    {
+      "if": { "properties": { "flavor": { "const": "cuda11-amd64" } } },
+      "then": { "properties": { "architecture": { "const": "amd64" } } }
+    },
+    {
+      "if": {
+        "properties": {
+          "provenance": {
+            "properties": { "repositoryVisibility": { "const": "public" } }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "properties": { "githubAttestation": { "const": "published" } }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "provenance": {
+            "properties": {
+              "githubAttestation": {
+                "const": "not-requested-non-public-repository"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "schema": { "const": "ces-runtime-release/v1" },
+    "release": { "type": "string", "minLength": 1 },
+    "gitRevision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "flavor": { "enum": ["native-multiarch", "cuda11-amd64"] },
+    "architecture": { "enum": ["multi-arch", "amd64"] },
+    "ociReference": {
+      "type": "string",
+      "pattern": "^ghcr\\.io/.+@sha256:[0-9a-f]{64}$"
+    },
+    "ociDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "githubAttestation",
+        "repositoryVisibility",
+        "workflowRunUrl"
+      ],
+      "properties": {
+        "githubAttestation": {
+          "enum": ["published", "not-requested-non-public-repository"]
+        },
+        "repositoryVisibility": {
+          "enum": ["public", "private", "internal"]
+        },
+        "workflowRunUrl": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[^/]+/[^/]+/actions/runs/[0-9]+$"
+        }
+      }
+    },
+    "sifReference": { "type": "string", "minLength": 1 },
+    "sifSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

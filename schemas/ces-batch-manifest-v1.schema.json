@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Future-Computing-Group/ces/schemas/ces-batch-manifest-v1.schema.json",
+  "title": "CES batch campaign manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "campaignId", "design", "runCount", "runs"],
+  "properties": {
+    "schema": { "const": "ces-batch-manifest/v1" },
+    "campaignId": { "type": "string", "minLength": 1 },
+    "design": { "type": "object" },
+    "runCount": { "type": "integer", "minimum": 1 },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "run_id", "case_id", "family", "orientation", "seed",
+          "request_path", "request_sha256", "resolved_config_path",
+          "resolved_config_sha256"
+        ],
+        "properties": {
+          "run_id": { "type": "string", "minLength": 1 },
+          "seed": { "type": "integer", "minimum": 0 },
+          "request_sha256": { "$ref": "#/$defs/sha256" },
+          "resolved_config_sha256": { "$ref": "#/$defs/sha256" }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

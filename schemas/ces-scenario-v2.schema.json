@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Future-Computing-Group/ces/schemas/ces-scenario-v2.schema.json",
+  "title": "CES portable GUI scenario",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "exportedAt", "config"],
+  "properties": {
+    "schema": { "const": "ces-scenario/v2" },
+    "exportedAt": { "type": "string", "format": "date-time" },
+    "config": {
+      "type": "object",
+      "required": [
+        "controlArchitecture", "orchestration", "serverCount", "providerMode",
+        "providers", "brokerConfig", "workloadCalibration", "seed", "duration",
+        "iterations", "deviceCount", "applications", "placement"
+      ],
+      "properties": {
+        "providerMode": { "const": true },
+        "providers": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/provider" }
+        },
+        "brokerConfig": { "$ref": "#/$defs/broker" },
+        "workloadCalibration": { "$ref": "#/$defs/workloadCalibration" },
+        "seed": { "type": "integer", "minimum": 0 },
+        "duration": { "type": "integer", "minimum": 1 },
+        "iterations": { "type": "integer", "minimum": 1 },
+        "deviceCount": { "type": "integer", "minimum": 1 },
+        "serverCount": { "oneOf": [{ "type": "integer", "minimum": 2 }, { "const": "Custom" }] },
+        "controlArchitecture": { "enum": ["Centralized", "Hybrid", "Decentralized"] },
+        "orchestration": { "enum": ["EDGE_ONLY", "EDGE_AND_CLOUD"] },
+        "applications": { "type": "array", "minItems": 1 },
+        "taskTrace": {
+          "oneOf": [
+            { "$ref": "ces-task-trace-v1.schema.json" },
+            { "$ref": "ces-task-trace-v2.schema.json" }
+          ]
+        },
+        "execution": { "$ref": "#/$defs/execution" },
+        "networkConfig": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/networkLink" }
+        },
+        "placement": { "$ref": "#/$defs/placement" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string" },
+        "train": { "type": "boolean" },
+        "iterations": { "type": "integer", "minimum": 1 },
+        "forcedDestinationTier": { "enum": ["AUTO", "DEVICE", "EDGE", "CLOUD"] }
+      }
+    },
+    "linkCalibrationSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "label", "version"],
+      "properties": {
+        "kind": { "enum": ["MEASURED", "PUBLIC_DATASET", "ASSUMPTION"] },
+        "label": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "uri": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^(?:[0-9a-f]{64})?$" },
+        "observationStart": { "type": "string" },
+        "observationEnd": { "type": "string" },
+        "method": { "type": "string" },
+        "sourceLocation": { "type": "string" },
+        "targetLocation": { "type": "string" },
+        "direction": { "enum": ["FORWARD", "REVERSE", "UNSPECIFIED"] }
+      },
+      "allOf": [{
+        "if": { "properties": { "kind": { "enum": ["MEASURED", "PUBLIC_DATASET"] } } },
+        "then": {
+          "required": [
+            "uri", "sha256", "observationStart", "observationEnd", "method",
+            "sourceLocation", "targetLocation"
+          ],
+          "properties": {
+            "uri": { "minLength": 1 },
+            "sha256": { "pattern": "^[0-9a-f]{64}$" },
+            "observationStart": { "minLength": 1, "format": "date-time" },
+            "observationEnd": { "minLength": 1, "format": "date-time" },
+            "method": { "minLength": 1 },
+            "sourceLocation": { "minLength": 1 },
+            "targetLocation": { "minLength": 1 }
+          }
+        }
+      }]
+    },
+    "linkVariability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode", "updateIntervalSeconds", "replayMode", "offsetStrategy",
+        "fixedOffset", "correlationGroup", "latencySamplesSeconds",
+        "bandwidthSamplesMbps", "source"
+      ],
+      "properties": {
+        "mode": { "const": "EMPIRICAL_TRACE" },
+        "updateIntervalSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 86400 },
+        "replayMode": { "enum": ["HOLD_LAST", "LOOP"] },
+        "offsetStrategy": { "enum": ["FIXED", "SEEDED"] },
+        "fixedOffset": { "type": "integer", "minimum": 0 },
+        "correlationGroup": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" },
+        "latencySamplesSeconds": {
+          "type": "array", "minItems": 2, "maxItems": 100000,
+          "items": { "type": "number", "minimum": 0 }
+        },
+        "bandwidthSamplesMbps": {
+          "type": "array", "minItems": 2, "maxItems": 100000,
+          "items": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "source": { "$ref": "#/$defs/linkCalibrationSource" },
+        "realizedOffset": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "networkLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bandwidth", "latency"],
+      "properties": {
+        "bandwidth": { "type": "number", "exclusiveMinimum": 0 },
+        "latency": { "type": "number", "minimum": 0 },
+        "variability": { "$ref": "#/$defs/linkVariability" },
+        "upVariability": { "$ref": "#/$defs/linkVariability" },
+        "downVariability": { "$ref": "#/$defs/linkVariability" }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coordinateSystem", "devices", "edgeSites", "cloudRegions"],
+      "properties": {
+        "coordinateSystem": { "const": "cartesian_meters" },
+        "devices": { "type": "object" },
+        "edgeSites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "accessVariability": { "$ref": "#/$defs/linkVariability" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "cloudRegions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "accessVariability": { "$ref": "#/$defs/linkVariability" }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "serverCount", "controlTopology", "pricing"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+        "name": { "type": "string", "minLength": 1, "pattern": "^[^,]+$" },
+        "serverCount": { "type": "integer", "minimum": 1 },
+        "controlTopology": { "enum": ["CENTRALIZED", "DECENTRALIZED"] },
+        "pricing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model", "fixed", "greedy"],
+          "properties": {
+            "model": { "enum": ["FIXED", "LOAD_PROPORTIONAL"] },
+            "fixed": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["price"],
+              "properties": { "price": { "type": "number", "minimum": 0, "maximum": 1 } }
+            },
+            "greedy": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["lowThreshold", "highThreshold", "minimumPrice", "maximumPrice"],
+              "properties": {
+                "lowThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
+                "highThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
+                "minimumPrice": { "type": "number", "minimum": 0, "maximum": 1 },
+                "maximumPrice": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "broker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "tieBreaking", "requireSymmetricInfrastructure", "allowLocalExecution"],
+      "properties": {
+        "enabled": { "const": true },
+        "tieBreaking": { "const": "SEEDED_UNIFORM" },
+        "requireSymmetricInfrastructure": { "const": true },
+        "allowLocalExecution": { "type": "boolean" }
+      }
+    },
+    "workloadCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "targetEdgeUtilization"],
+      "properties": {
+        "mode": { "enum": ["EXPLICIT_RATE", "TARGET_EDGE_UTILIZATION"] },
+        "targetEdgeUtilization": { "type": "number", "minimum": 0.01, "maximum": 2 }
+      }
+    }
+  }
+}

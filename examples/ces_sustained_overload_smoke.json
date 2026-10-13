@@ -1,0 +1,117 @@
+{
+  "version": "1.0",
+  "simulation": {
+    "duration": 10,
+    "seed": 42,
+    "parallelSimulation": false,
+    "updateInterval": 1.0,
+    "batchSize": 100,
+    "waitForAllTasks": false
+  },
+  "map": {
+    "length": 500,
+    "width": 500,
+    "edgeDevicesRange": 1000,
+    "edgeDatacentersCoverage": 1000000
+  },
+  "network": {
+    "wan": {"bandwidth": 1000, "latency": 0.02},
+    "man": {"bandwidth": 1000, "latency": 0.005},
+    "wifi": {"bandwidth": 1300, "latency": 0.0025},
+    "cellular": {"bandwidth": 100, "latency": 0.03},
+    "ethernet": {"bandwidth": 1000, "latency": 0.005}
+  },
+  "economics": {
+    "currencyCode": "USD",
+    "electricityPricePerKWh": 0.1341,
+    "powerUsageEffectiveness": 1.56,
+    "maxTariffPerGi": 0.000005555555555556,
+    "referencePriceAction": 0.50,
+    "ingressCostPerGb": 0.0,
+    "egressCostPerGb": 0.09,
+    "slaPenaltyFraction": 0.10,
+    "edgeInfrastructureCostPerServerHour": 0.16,
+    "cloudInfrastructureCostPerServerHour": 0.50,
+    "pricingIntervalSeconds": 5.0
+  },
+  "infrastructure": {
+    "topology": "C",
+    "serverCount": 1,
+    "heterogeneous": false,
+    "deviceCount": 10,
+    "serverClasses": {
+      "constrained-edge": {
+        "count": 1,
+        "cores": 2,
+        "mips": 10,
+        "ram": 8192,
+        "storage": 100000,
+        "idleConsumption": 20,
+        "maxConsumption": 60
+      }
+    },
+    "nodes": [
+      {
+        "id": "server-0",
+        "x": 250,
+        "y": 250,
+        "type": "SERVER",
+        "serverClass": "constrained-edge",
+        "cluster": 0,
+        "isHead": true,
+        "isOrchestrator": true,
+        "isPeripheral": true
+      }
+    ],
+    "links": [],
+    "deviceClasses": {
+      "constrained-device": {
+        "percentage": 100,
+        "cores": 1,
+        "mips": 1,
+        "ram": 1024,
+        "storage": 16000,
+        "battery": false,
+        "idleConsumption": 0.5,
+        "maxConsumption": 2.0,
+        "mobility": false,
+        "generateTasks": true
+      }
+    },
+    "cloud": {"count": 0}
+  },
+  "pricing": {"model": "Fixed", "fixed": {"price": 0.5}},
+  "execution": {"mode": "eval", "train": false, "iterations": 1},
+  "paths": {
+    "settingsFolder": "",
+    "outputFolder": "/tmp/ces-sustained-overload-output",
+    "modelFolder": "/tmp/ces-sustained-overload-models"
+  },
+  "loadPattern": {
+    "pattern": "sustained_overload",
+    "multipliers": [1.0, 3.0, 1.0],
+    "intervals": [60.0, 480.0, 60.0]
+  },
+  "applications": [
+    {
+      "type": "contended-app",
+      "rate": 0.5,
+      "usagePercentage": 100,
+      "latency": 600.0,
+      "containerSizeMin": 0,
+      "containerSizeMax": 0,
+      "requestSizeMin": 1000,
+      "requestSizeMax": 2000,
+      "resultRatioMin": 0.1,
+      "resultRatioMax": 0.2,
+      "taskLength": 2000
+    }
+  ],
+  "orchestration": {
+    "architectures": ["EDGE_ONLY"],
+    "algorithms": ["CENTRALIZED"],
+    "enabled": true,
+    "deployment": "EDGE"
+  },
+  "logging": {"saveLog": true, "cleanOutputFolder": true, "deepLogging": false}
+}

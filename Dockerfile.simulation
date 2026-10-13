@@ -1,0 +1,66 @@
+# Multi-stage Dockerfile for the CES simulation engine
+
+# Stage 1: Build Java Project
+FROM maven:3.8.6-eclipse-temurin-17-focal@sha256:058bec37658bbf804ea61434c97dfdc23da50957e330bf696b18f73708f519cb AS builder
+WORKDIR /build
+ARG CES_MAVEN_PROFILE=native
+
+# Non-BuildKit form for broad compatibility on remote sudo Docker setups.
+COPY ces/pom.xml .
+RUN mvn -P${CES_MAVEN_PROFILE} dependency:go-offline -B
+
+COPY ces/src ./src
+RUN mvn -P${CES_MAVEN_PROFILE} clean package -Dmaven.test.skip=true -B -ntp -Dassembly.skipAssembly=true && \
+    MAIN_JAR="$(find target -maxdepth 1 -type f -name '*.jar' \
+      ! -name '*-sources.jar' \
+      ! -name '*-javadoc.jar' \
+      ! -name '*-jar-with-dependencies.jar' | head -n 1)" && \
+    test -n "$MAIN_JAR" && \
+    cp "$MAIN_JAR" target/ces-main.jar
+
+# Stage 1b: CUDA runtime libraries (for ND4J CUDA backend inside Apptainer/SIF)
+FROM nvidia/cuda:11.6.2-runtime-ubuntu20.04@sha256:c534542d58408e1b217dc8b55035da22dea4bdcbaa26140c740b66eaa046826d AS cuda_runtime
+
+# Stage 2: Shared runtime environment
+FROM eclipse-temurin:17-jre-focal@sha256:d7ec0d23cc1675eb16a266af1d4f5d41db60260af3fcd81c42de2e6ed3dc4dba AS runtime_base
+
+# Install Python and dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    python3-pip \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONUNBUFFERED=1
+
+COPY docker/requirements-simulation.txt /tmp/requirements-simulation.txt
+RUN pip3 install --no-cache-dir --require-hashes --requirement /tmp/requirements-simulation.txt && \
+    rm -f /tmp/requirements-simulation.txt
+
+WORKDIR /app
+
+# Copy the dependencies and the thin JAR from builder stage separately for better caching
+COPY --from=builder /build/target/lib ./lib
+COPY --from=builder /build/target/ces-main.jar ./ces.jar
+
+# Setup directory structure
+RUN mkdir -p ces_settings ces_output/revision
+
+# Copy entrypoint script
+COPY docker/entrypoint.py /app/entrypoint.py
+
+ENTRYPOINT ["python3", "/app/entrypoint.py"]
+
+# CPU/default release target. Keeping CUDA out of this stage materially reduces
+# transfer and SIF materialization cost for calibration and native simulations.
+FROM runtime_base AS runtime-native
+
+# CUDA 11 release target for the ND4J CUDA Maven profile.
+FROM runtime_base AS runtime-cuda11
+COPY --from=cuda_runtime /usr/local/cuda/lib64 /usr/local/cuda/lib64
+COPY --from=cuda_runtime /usr/local/cuda/targets /usr/local/cuda/targets
+# Do not prioritize /usr/local/cuda/compat: its libcuda stubs can hide real GPUs.
+ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:/usr/local/cuda/targets/x86_64-linux/lib:${LD_LIBRARY_PATH}
+
+# Preserve the historical no-target build command as a native CPU image.
+FROM runtime-native AS runtime

@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "Please cite CES and the exact commit or archived release used in your work."
+title: "CES: Continuum Ecosystem Simulator"
+type: software
+authors:
+  - family-names: Do
+    given-names: Nam
+    affiliation: University of Oulu
+repository-code: https://github.com/Future-Computing-Group/ces-platform
+license: GPL-3.0

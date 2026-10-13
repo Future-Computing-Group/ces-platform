@@ -1,0 +1,248 @@
+from services.configuration_resolver import resolve_configuration
+
+
+def _request() -> dict:
+    return {
+        "topology": "H",
+        "server_count": 3,
+        "heterogeneous": True,
+        "seed": 91,
+        "map_width": 800,
+        "map_length": 700,
+        "coverage_radius": 50,
+        "hetero_configs": {
+            "fast": {
+                "count": 2, "cores": 8, "mips": 8000, "ram": 16000,
+                "storage": 100000, "idleConsumption": 50, "maxConsumption": 150,
+            },
+            "efficient": {
+                "count": 1, "cores": 4, "mips": 4000, "ram": 8000,
+                "storage": 50000, "idleConsumption": 20, "maxConsumption": 70,
+            },
+        },
+        "placement": {
+            "coordinateSystem": "cartesian_meters",
+            "devices": {"mode": "uniform", "zones": []},
+            "edgeSites": [
+                {
+                    "id": "local", "name": "Local", "tier": "LOCAL_EDGE",
+                    "x": 250, "y": 250, "serverCount": 2,
+                    "accessLatency": 0.002, "accessBandwidth": 1000,
+                },
+                {
+                    "id": "regional", "name": "Regional", "tier": "REGIONAL_EDGE",
+                    "x": 600, "y": 500, "serverCount": 1,
+                    "accessLatency": 0.01, "accessBandwidth": 500,
+                },
+            ],
+            "cloudRegions": [],
+        },
+    }
+
+
+def test_resolution_is_deterministic_and_preserves_named_sites() -> None:
+    first = resolve_configuration(_request())
+    second = resolve_configuration(_request())
+
+    assert first.sha256 == second.sha256
+    assert first.canonical_json == second.canonical_json
+    servers = [
+        node for node in first.java_config["infrastructure"]["nodes"]
+        if node["type"] == "SERVER"
+    ]
+    assert [node["siteId"] for node in servers].count("local") == 2
+    assert [node["siteId"] for node in servers].count("regional") == 1
+    assert sorted(node["serverClass"] for node in servers) == ["efficient", "fast", "fast"]
+
+
+def test_review_hash_changes_when_a_scientific_parameter_changes() -> None:
+    baseline = resolve_configuration(_request())
+    changed = _request()
+    changed["seed"] = 92
+
+    assert resolve_configuration(changed).sha256 != baseline.sha256
+
+
+def _provider_request(*, cloud: bool = False) -> dict:
+    request = {
+        "topology": "C",
+        "server_count": 4,
+        "heterogeneous": True,
+        "device_count": 100,
+        "seed": 73,
+        "map_width": 800,
+        "map_length": 700,
+        "coverage_radius": 50,
+        "hetero_configs": {
+            "fast": {
+                "count": 2, "cores": 8, "mips": 8000, "ram": 16000,
+                "storage": 100000, "idleConsumption": 50, "maxConsumption": 150,
+            },
+            "efficient": {
+                "count": 2, "cores": 4, "mips": 4000, "ram": 8000,
+                "storage": 50000, "idleConsumption": 20, "maxConsumption": 70,
+            },
+        },
+        "providers": [
+            {
+                "id": "provider-a", "name": "Provider A", "serverCount": 2,
+                "controlTopology": "CENTRALIZED",
+                "pricing": {
+                    "model": "FIXED", "fixed": {"price": 0.4},
+                    "greedy": {"lowThreshold": 0.3, "highThreshold": 0.7},
+                },
+            },
+            {
+                "id": "provider-b", "name": "Provider B", "serverCount": 2,
+                "controlTopology": "DECENTRALIZED",
+                "pricing": {
+                    "model": "LOAD_PROPORTIONAL", "fixed": {"price": 0.4},
+                    "greedy": {"lowThreshold": 0.3, "highThreshold": 0.7},
+                },
+            },
+        ],
+        "broker_config": {
+            "enabled": True,
+            "tieBreaking": "SEEDED_UNIFORM",
+            "requireSymmetricInfrastructure": True,
+            "allowLocalExecution": False,
+        },
+        "workload_calibration": {
+            "mode": "TARGET_EDGE_UTILIZATION",
+            "targetEdgeUtilization": 0.65,
+        },
+        "applications": [{
+            "name": "workload", "rate": 1.0, "usagePercentage": 100,
+            "latency": 0.5, "requestSizeMin": 100, "requestSizeMax": 1000,
+            "resultRatioMin": 0.2, "resultRatioMax": 0.8, "taskLength": 2000,
+        }],
+        "orchestration": "EDGE_ONLY",
+    }
+    if cloud:
+        request.update({
+            "orchestration": "EDGE_AND_CLOUD",
+            "cloud_config": {
+                "count": 2, "cores": 64, "mips": 50000, "ram": 262144,
+                "storage": 10000000, "idleConsumption": 400,
+                "maxConsumption": 900, "priceAction": 0.5,
+            },
+            "placement": {
+                "coordinateSystem": "cartesian_meters",
+                "devices": {"mode": "uniform", "zones": []},
+                "edgeSites": [{
+                    "id": "edge", "name": "Edge", "tier": "LOCAL_EDGE",
+                    "x": 300, "y": 300, "serverCount": 4,
+                    "accessLatency": 0.005, "accessBandwidth": 1000,
+                }],
+                "cloudRegions": [
+                    {
+                        "id": "cloud-a", "name": "Cloud A", "providerId": "provider-a",
+                        "serverCount": 1, "accessLatency": 0.06,
+                        "accessBandwidth": 20, "gatewaySiteId": "edge",
+                        "carbonIntensityGco2PerKWh": 120, "priceAction": 0.5,
+                    },
+                    {
+                        "id": "cloud-b", "name": "Cloud B", "providerId": "provider-b",
+                        "serverCount": 1, "accessLatency": 0.06,
+                        "accessBandwidth": 20, "gatewaySiteId": "edge",
+                        "carbonIntensityGco2PerKWh": 120, "priceAction": 0.5,
+                    },
+                ],
+            },
+        })
+    return request
+
+
+def test_two_provider_resolution_is_physically_paired_and_capacity_normalized() -> None:
+    resolved = resolve_configuration(_provider_request())
+    config = resolved.java_config
+    servers = [node for node in config["infrastructure"]["nodes"] if node["type"] == "SERVER"]
+    groups = {
+        provider["id"]: [node for node in servers if node["providerId"] == provider["id"]]
+        for provider in config["providers"]
+    }
+
+    assert len(groups["provider-a"]) == len(groups["provider-b"]) == 2
+    physical = lambda node: (
+        node["x"], node["y"], node["serverClass"],
+        node.get("carbonIntensityGco2PerKWh"),
+    )
+    assert list(map(physical, groups["provider-a"])) == list(map(physical, groups["provider-b"]))
+    assert sum(node["isHead"] for node in groups["provider-a"]) == 1
+    assert all(node["isHead"] for node in groups["provider-b"])
+    assert len({node["cluster"] for node in groups["provider-a"]}) == 1
+    assert len({node["cluster"] for node in groups["provider-b"]}) == 2
+
+    calibration = config["workloadCalibration"]
+    assert calibration["edgeCapacityMiPerSecond"] == 160_000
+    assert calibration["baseOfferedUtilization"] == 0.65
+    assert calibration["peakOfferedUtilization"] == 0.65
+    assert config["applications"][0]["rate"] == 0.52
+    assert config["broker"]["allowLocalExecution"] is False
+
+    node_ids = {node["id"] for node in config["infrastructure"]["nodes"]}
+    adjacency = {node_id: set() for node_id in node_ids}
+    for link in config["infrastructure"]["links"]:
+        adjacency[link["source"]].add(link["target"])
+        adjacency[link["target"]].add(link["source"])
+    visited = set()
+    pending = [next(iter(node_ids))]
+    while pending:
+        node_id = pending.pop()
+        if node_id in visited:
+            continue
+        visited.add(node_id)
+        pending.extend(adjacency[node_id] - visited)
+    assert visited == node_ids
+
+
+def test_provider_cloud_wan_paths_terminate_at_same_provider_gateway() -> None:
+    config = resolve_configuration(_provider_request(cloud=True)).java_config
+    nodes = {node["id"]: node for node in config["infrastructure"]["nodes"]}
+    for cloud in (node for node in nodes.values() if node["type"] == "CLOUD"):
+        links = [
+            link for link in config["infrastructure"]["links"]
+            if link["type"] == "WAN" and cloud["id"] in {link["source"], link["target"]}
+        ]
+        assert len(links) == 1
+        gateway_id = next(
+            endpoint for endpoint in (links[0]["source"], links[0]["target"])
+            if endpoint != cloud["id"]
+        )
+        assert nodes[gateway_id]["providerId"] == cloud["providerId"]
+
+
+def test_label_crossing_changes_factors_but_not_physical_provider_signatures() -> None:
+    baseline_request = _provider_request()
+    crossed_request = _provider_request()
+    left = crossed_request["providers"][0]
+    right = crossed_request["providers"][1]
+    left["controlTopology"], right["controlTopology"] = (
+        right["controlTopology"], left["controlTopology"]
+    )
+    left["pricing"], right["pricing"] = right["pricing"], left["pricing"]
+
+    baseline = resolve_configuration(baseline_request).java_config
+    crossed = resolve_configuration(crossed_request).java_config
+    signature = lambda config: sorted(
+        (
+            node["providerId"], node["x"], node["y"], node["serverClass"],
+            node.get("mips"), node.get("cores"),
+        )
+        for node in config["infrastructure"]["nodes"] if node["type"] == "SERVER"
+    )
+    assert signature(baseline) == signature(crossed)
+    assert baseline["providers"] != crossed["providers"]
+
+
+def test_symmetric_heterogeneity_rejects_unpaired_class_counts() -> None:
+    request = _provider_request()
+    request["hetero_configs"]["fast"]["count"] = 3
+    request["hetero_configs"]["efficient"]["count"] = 1
+
+    try:
+        resolve_configuration(request)
+    except ValueError as error:
+        assert "even count" in str(error)
+    else:
+        raise AssertionError("Unpaired class counts must fail before simulation")
