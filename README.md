@@ -2,8 +2,6 @@
 
 CES is research software for simulating task execution across devices, edge servers, and cloud resources. It models task placement, compute and network delays, pricing, energy, and operational carbon. A web interface supports scenario configuration, execution, and result inspection.
 
-This repository contains the platform. The companion [FGCS artifact repository](https://github.com/Future-Computing-Group/ces-fgcs-artifacts) is being prepared separately for the paper's configurations, measurements, and reproduction commands. This software snapshot does not identify every historical version used in those experiments.
-
 ## Run a simulation
 
 Install a JDK (17 or later) and Maven (3.8 or later). Native dependencies are large; allow several GiB of free disk space for the first build.
