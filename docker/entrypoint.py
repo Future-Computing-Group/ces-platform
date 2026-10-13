@@ -1,0 +1,1524 @@
+from __future__ import annotations
+
+import os
+import json
+import subprocess
+import sys
+import tempfile
+import time as _time
+import shutil
+import errno
+import csv
+import hashlib
+import uuid
+from copy import deepcopy
+from pathlib import Path
+
+JAVA_CLASSPATH = "/app/ces.jar:/app/eisim.jar:/app/lib/*"
+
+
+def _env(name: str, legacy_name: str | None = None, default: str = "") -> str:
+    value = os.environ.get(name)
+    if value is None and legacy_name:
+        value = os.environ.get(legacy_name)
+    return value if value is not None else default
+
+
+CONTAINER_DATA_ROOT = _env(
+    "CES_CONTAINER_DATA_ROOT", "EISIM_CONTAINER_DATA_ROOT", "/tmp/ces"
+).strip().rstrip("/") or "/tmp/ces"
+
+ENTRYPOINT_VERSION = "2026-08-11_hashed_atomic_round_checkpoint"
+
+USE_JSON_CONFIG = (
+    os.environ.get("USE_JSON_CONFIG", "").lower() in ("true", "1", "yes")
+    or "CES_CONFIG_JSON" in os.environ
+    or "EISIM_CONFIG_JSON" in os.environ
+)
+
+
+def _get(config: dict, *keys, default=None):
+    for key in keys:
+        if key in config and config[key] is not None:
+            return config[key]
+    return default
+
+
+def _get_ddpg(config: dict, key: str, default=None):
+    ddpg = config.get("ddpg_config") or {}
+    # Try camelCase then snake_case
+    camel = "".join(w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_")))
+    for k in (key, camel, key.replace("_", "")):
+        if k in ddpg and ddpg[k] is not None:
+            return ddpg[k]
+    return config.get(f"ddpg_{key}", default)
+
+
+def _canonicalize_pricing_model(value, default="DDPG"):
+    raw = str(value or "").strip()
+    if not raw:
+        return default
+    token = raw.upper().replace(" ", "").replace("_", "").replace("-", "")
+    if token == "GREEDY" or token == "LOADPROPORTIONAL":
+        return "Load-Proportional"
+    if token == "STACKELBERG":
+        return "Stackelberg"
+    if token == "STANDARDSTACKELBERG":
+        return "STANDARD_STACKELBERG"
+    if token == "LYAPUNOV":
+        return "Lyapunov"
+    if token == "DDPG":
+        return "DDPG"
+    return raw
+
+
+def _java_pricing_model_token(value, default="DDPG"):
+    canonical = _canonicalize_pricing_model(value, default=default)
+    if canonical == "Load-Proportional":
+        return "Greedy"
+    return canonical
+
+
+def _convert_to_json_config(config: dict) -> dict:
+    topology = config.get("topology", "C")
+    seed = int(config.get("seed", 42))
+    hetero = config.get("heterogeneous", False)
+    # Support both flat (pricing_model) and nested (pricing.model) keys
+    pricing = config.get("pricing_model")
+    if pricing is None and isinstance(config.get("pricing"), dict):
+        pricing = config["pricing"].get("model")
+    
+    # Final fallback to DDPG if absolutely nothing found
+    if pricing is None:
+        pricing = "DDPG"
+    pricing = _canonicalize_pricing_model(pricing, default="DDPG")
+    duration = config.get("duration", 60)
+
+    greedy_cfg = config.get("greedy_config") or {}
+
+    result = {
+        "version": "1.0",
+        "simulation": {
+            "duration": duration,
+            "seed": seed,
+        },
+        "infrastructure": {
+            "topology": topology,
+            "heterogeneous": hetero,
+            "serverCount": config.get("server_count", 20),
+            "deviceCount": config.get("device_count", 1000),
+        },
+        "pricing": {
+            "model": _canonicalize_pricing_model(pricing, default="DDPG"),
+            "ddpg": {
+                "randomDecisionSteps": _get_ddpg(config, "random_decision_steps", 1),
+                "learningRateActor": _get_ddpg(config, "learning_rate_actor", 0.0001),
+                "learningRateCritic": _get_ddpg(config, "learning_rate_critic", 0.001),
+                "discountFactor": _get_ddpg(config, "discount_factor", 0.99),
+                "batchSize": _get_ddpg(config, "batch_size", 64),
+            },
+            "greedy": {
+                "highThreshold": _get(greedy_cfg, "highThreshold", "high_threshold", default=0.70),
+                "lowThreshold": _get(greedy_cfg, "lowThreshold", "low_threshold", default=0.30),
+            },
+            "lyapunov": {
+                "v": _get(config.get("lyapunov_config") or {}, "v", default=10.0),
+            },
+        },
+        "execution": {
+            "train": config.get("action", config.get("execution_mode", "both")) in ("train", "both"),
+        },
+        "paths": {
+            "settingsFolder": f"{CONTAINER_DATA_ROOT}/ces_settings/",
+            "outputFolder": f"{CONTAINER_DATA_ROOT}/ces_output/",
+            "modelFolder": f"{CONTAINER_DATA_ROOT}/ces_models/",
+            "baseProperties": f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
+        },
+    }
+
+    print(f"_convert_to_json_config: pricing_model={pricing}", flush=True)
+
+    infra_src = config.get("infrastructure", {})
+    if isinstance(infra_src, dict):
+        if infra_src.get("nodes"):
+            result["infrastructure"]["nodes"] = infra_src["nodes"]
+        if infra_src.get("links"):
+            result["infrastructure"]["links"] = infra_src["links"]
+        if infra_src.get("serverClasses"):
+            result["infrastructure"]["serverClasses"] = infra_src["serverClasses"]
+        if infra_src.get("deviceClasses"):
+            result["infrastructure"]["deviceClasses"] = infra_src["deviceClasses"]
+    if config.get("applications"):
+        result["applications"] = config["applications"]
+    if config.get("network"):
+        result["network"] = config["network"]
+
+    lp = config.get("_java_load_pattern")
+    if lp:
+        pairs = lp.split(",")
+        multipliers = []
+        intervals = []
+        for pair in pairs:
+            parts = pair.split(":")
+            if len(parts) == 2:
+                multipliers.append(float(parts[0]))
+                intervals.append(float(parts[1]))
+        result["loadPattern"] = {
+            "multipliers": multipliers,
+            "intervals": intervals,
+        }
+
+    return result
+
+
+def _use_direct_json_config(config: dict) -> dict:
+    """
+    Use a proper JSON config (already has nodes/links/applications) directly.
+
+    Overrides only the Docker-specific paths so the container uses the correct
+    mounted directories. All topology and simulation data is preserved as-is.
+    """
+    json_config = dict(config)
+
+    pricing = dict(json_config.get("pricing") or {})
+    pricing["model"] = _canonicalize_pricing_model(pricing.get("model"), default="DDPG")
+    json_config["pricing"] = pricing
+
+    # Override paths to match Docker container mount points
+    json_config["paths"] = {
+        "settingsFolder": f"{CONTAINER_DATA_ROOT}/ces_settings/",
+        "outputFolder": f"{CONTAINER_DATA_ROOT}/ces_output/",
+        "modelFolder": f"{CONTAINER_DATA_ROOT}/ces_models/",
+        "baseProperties": f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
+    }
+
+    return json_config
+
+
+def _log_config_summary(json_config: dict, mode: str) -> None:
+    """Print a structured summary of the config for debugging."""
+    infra = json_config.get("infrastructure", {})
+    nodes = infra.get("nodes", [])
+    links = infra.get("links", [])
+    server_classes = infra.get("serverClasses", [])
+    device_classes = infra.get("deviceClasses", [])
+    applications = json_config.get("applications", [])
+    pricing = json_config.get("pricing", {})
+    simulation = json_config.get("simulation", {})
+    network = json_config.get("network", {})
+
+    n_servers = sum(1 for n in nodes if n.get("type", "").upper() == "SERVER")
+    n_aps = sum(1 for n in nodes if n.get("type", "").upper() == "AP")
+    n_heads = sum(1 for n in nodes if n.get("isClusterHead") or n.get("isHead"))
+
+    print(f"╔══ CONFIG SUMMARY ({mode}) ═══════════════════════════════════", flush=True)
+    print(f"║  topology       : {infra.get('topology', '?')} | heterogeneous: {infra.get('heterogeneous', False)}", flush=True)
+    print(f"║  serverCount    : {infra.get('serverCount', '?')} (explicit) | deviceCount: {infra.get('deviceCount', '?')}", flush=True)
+    print(f"║  nodes          : {len(nodes)} total ({n_servers} servers, {n_aps} APs) | clusterHeads: {n_heads}", flush=True)
+    print(f"║  links          : {len(links)}", flush=True)
+    print(f"║  serverClasses  : {len(server_classes)} — {[c.get('name','?') for c in server_classes] if server_classes else 'none (baseline only)'}", flush=True)
+    print(f"║  deviceClasses  : {len(device_classes)}", flush=True)
+    print(f"║  applications   : {len(applications)} — {[a.get('name','?') for a in applications] if applications else 'NONE (will use default)'}", flush=True)
+    print(f"║  pricing.model  : {pricing.get('model', '?')}", flush=True)
+    print(f"║  duration       : {simulation.get('duration', '?')} min | seed: {simulation.get('seed', '?')}", flush=True)
+    if network:
+        wan = network.get("wan", {})
+        print(f"║  network.wan bw : {wan.get('bandwidth', '?')} Mbps, latency: {wan.get('latency', '?')} ms", flush=True)
+    print(f"╚══════════════════════════════════════════════════════════════", flush=True)
+
+
+def _run_java(args: list) -> int:
+    """Run Java process and stream output; return exit code."""
+    process = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    for line in iter(process.stdout.readline, ""):
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    process.wait()
+    return process.returncode
+
+
+def _java_main_class() -> str:
+    """Resolve the Java main class for both CES and legacy EISim images."""
+    configured = _env("CES_JAVA_MAIN_CLASS", "EISIM_JAVA_MAIN_CLASS", "").strip()
+    if configured:
+        return configured
+    if Path("/app/eisim.jar").exists() and not Path("/app/ces.jar").exists():
+        return "com.github.hennas.eisim.Main"
+    return "fi.oulu.fcg.ces.Main"
+
+
+def _append_stage_dir(base_path: str, stage_dir: str) -> str:
+    """Append a stage subdirectory and keep trailing slash for Java path handling."""
+    normalized = (base_path or "").rstrip("/")
+    if not stage_dir:
+        return f"{normalized}/"
+    return f"{normalized}/{stage_dir}/"
+
+
+
+def _expected_terminal_sim_time_seconds(json_config: dict) -> float:
+    """Expected terminal simulation time in seconds (duration minutes * 60)."""
+    simulation = json_config.get("simulation", {}) if isinstance(json_config.get("simulation"), dict) else {}
+    raw_duration_min = simulation.get("duration", 60)
+    try:
+        duration_min = float(raw_duration_min)
+    except Exception:
+        duration_min = 60.0
+    return max(0.0, duration_min * 60.0)
+
+
+def _expected_price_log_count(json_config: dict) -> int:
+    """
+    Infer a conservative, topology-aware minimum number of price logs per round.
+
+    D topology: one agent per server.
+    H topology: one agent per cluster head (prefer explicit node metadata).
+    C topology: centralized pricing authority (single log stream).
+    """
+    infra_cfg = json_config.get("infrastructure", {}) if isinstance(json_config.get("infrastructure"), dict) else {}
+    topology = str(infra_cfg.get("topology", "")).strip().upper()
+    try:
+        server_count = max(0, int(infra_cfg.get("serverCount", 0)))
+    except Exception:
+        server_count = 0
+
+    if topology == "D":
+        return max(1, server_count) if server_count > 0 else 1
+
+    if topology == "H":
+        nodes = infra_cfg.get("nodes", [])
+        head_count = 0
+        if isinstance(nodes, list):
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                node_type = str(node.get("type", "")).strip().upper()
+                is_head = bool(node.get("isClusterHead") or node.get("isHead"))
+                if is_head and (not node_type or node_type == "SERVER"):
+                    head_count += 1
+        if head_count > 0:
+            return head_count
+        if server_count > 0:
+            return max(1, server_count // 5)
+        return 1
+
+    if topology == "C":
+        return 1
+
+    return 1
+
+
+def _iter_round_price_logs(output_dir: Path):
+    """Yield price log CSV files under Pricelogs_* directories for a round output tree."""
+    for csv_path in output_dir.rglob("*_log.csv"):
+        if csv_path.parent.name.startswith("Pricelogs_"):
+            yield csv_path
+
+
+def _last_numeric_value_in_first_csv_column(csv_path: Path):
+    """
+    Return the last numeric value from the first CSV column, or None if unavailable.
+
+    Price logs use simulation time as the first column.
+    """
+    last_value = None
+    try:
+        with csv_path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.reader(handle)
+            for row in reader:
+                if not row:
+                    continue
+                cell = row[0].strip()
+                if not cell:
+                    continue
+                try:
+                    last_value = float(cell)
+                except ValueError:
+                    continue
+    except Exception:
+        return None
+    return last_value
+
+
+def _round_completion_evidence(output_base: str, stage_dir: str) -> dict:
+    """
+    Collect output evidence for one training round.
+
+    Returns counts and the max terminal simulation timestamp inferred from
+    available price logs.
+    """
+    output_dir = Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))
+    if not output_dir.exists():
+        return {
+            "output_exists": False,
+            "sequential_csv_count": 0,
+            "price_log_csv_count": 0,
+            "max_terminal_sim_time_s": None,
+        }
+
+    sequential_csv_count = sum(1 for _ in output_dir.rglob("Sequential_simulation.csv"))
+    max_terminal_sim_time_s = None
+    price_log_csv_count = 0
+    for log_csv in _iter_round_price_logs(output_dir):
+        price_log_csv_count += 1
+        terminal_value = _last_numeric_value_in_first_csv_column(log_csv)
+        if terminal_value is None:
+            continue
+        if max_terminal_sim_time_s is None or terminal_value > max_terminal_sim_time_s:
+            max_terminal_sim_time_s = terminal_value
+
+    return {
+        "output_exists": True,
+        "sequential_csv_count": sequential_csv_count,
+        "price_log_csv_count": price_log_csv_count,
+        "max_terminal_sim_time_s": max_terminal_sim_time_s,
+    }
+
+
+def _round_is_complete(
+    model_base: str,
+    output_base: str,
+    stage_dir: str,
+    *,
+    expected_terminal_sim_time_s: float = 3600.0,
+    expected_price_logs: int = 0,
+) -> bool:
+    """
+    Return True if a training round has already been completed.
+    Used for job resume after Slurm preemption or OOM kill.
+
+    A round is considered complete when Sequential_simulation.csv exists.
+    If expected_price_logs is positive, price logs must also exist and reach the
+    terminal simulation time. This lets logless training rounds resume correctly
+    while keeping strict checks for stages that intentionally save price logs.
+    """
+    evidence = _round_completion_evidence(output_base, stage_dir)
+    if not evidence["output_exists"]:
+        return False
+    if evidence["sequential_csv_count"] <= 0:
+        return False
+    if expected_price_logs <= 0:
+        return True
+    if evidence["price_log_csv_count"] < expected_price_logs:
+        return False
+    terminal_s = evidence["max_terminal_sim_time_s"]
+    return terminal_s is not None and terminal_s + 1e-6 >= expected_terminal_sim_time_s
+
+
+def _last_contiguous_completed_round(
+    model_base: str,
+    output_base: str,
+    training_rounds: int,
+    *,
+    expected_terminal_sim_time_s: float,
+    expected_price_logs: int,
+) -> int:
+    """Return the highest contiguous completed round from round 1."""
+    last_complete = 0
+    for round_no in range(1, training_rounds + 1):
+        stage_dir = f"train_round_{round_no:03d}"
+        if _round_is_complete(
+            model_base,
+            output_base,
+            stage_dir,
+            expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+            expected_price_logs=expected_price_logs,
+        ):
+            last_complete = round_no
+            continue
+        break
+    return last_complete
+
+
+def _checkpoint_metadata_path(checkpoint_dir: Path) -> Path:
+    return checkpoint_dir / "checkpoint_metadata.json"
+
+
+def _read_checkpoint_metadata(checkpoint_dir: Path) -> dict:
+    path = _checkpoint_metadata_path(checkpoint_dir)
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _write_checkpoint_metadata(checkpoint_dir: Path, metadata: dict) -> None:
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    path = _checkpoint_metadata_path(checkpoint_dir)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    payload = (json.dumps(metadata, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    with tmp.open("wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+    try:
+        directory_fd = os.open(checkpoint_dir, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError:
+        # Some filesystems do not support directory fsync. The atomic file replace
+        # still prevents readers from observing a partial JSON document.
+        pass
+
+
+def _round_output_metadata_path(output_base: str, stage_dir: str) -> Path:
+    return Path(_append_stage_dir(output_base, stage_dir).rstrip("/")) / "round_metadata.json"
+
+
+def _write_round_output_metadata(output_base: str, stage_dir: str, metadata: dict) -> None:
+    path = _round_output_metadata_path(output_base, stage_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+_DDPG_REQUIRED_STATE_FILES = (
+    "actor.zip",
+    "critic.zip",
+    "actor_target.zip",
+    "critic_target.zip",
+    "experience_replay.ser",
+    "noise_coeff.dat",
+)
+
+
+def _checkpoint_scenario_names(checkpoint_dir: Path) -> list[str]:
+    scenario_dirs = sorted(p.name for p in checkpoint_dir.glob("scenario_*") if p.is_dir())
+    if scenario_dirs:
+        return scenario_dirs
+    meta = _read_checkpoint_metadata(checkpoint_dir)
+    scenario_name = str(meta.get("scenario_name", "") or "").strip()
+    return [scenario_name] if scenario_name else []
+
+
+def _iter_ddpg_agent_dirs(checkpoint_dir: Path) -> list[Path]:
+    root_agent_dirs = []
+    for child in sorted(checkpoint_dir.iterdir()) if checkpoint_dir.exists() else []:
+        if not child.is_dir():
+            continue
+        if child.name.startswith("scenario_"):
+            continue
+        if child.name.startswith("server-") or child.name.startswith("dc"):
+            root_agent_dirs.append(child)
+
+    if root_agent_dirs:
+        return root_agent_dirs
+
+    nested_agent_dirs = []
+    for scenario_dir in sorted(p for p in checkpoint_dir.glob("scenario_*") if p.is_dir()):
+        for server_dir in sorted(p for p in scenario_dir.iterdir() if p.is_dir()):
+            nested_agent_dirs.append(server_dir)
+    return nested_agent_dirs
+
+
+def _ddpg_checkpoint_evidence(checkpoint_dir: Path) -> dict:
+    server_dirs = _iter_ddpg_agent_dirs(checkpoint_dir)
+    complete_server_dirs = []
+    incomplete = {}
+    for server_dir in server_dirs:
+        missing = [name for name in _DDPG_REQUIRED_STATE_FILES if not (server_dir / name).is_file()]
+        if missing:
+            incomplete[str(server_dir.relative_to(checkpoint_dir))] = missing
+        else:
+            complete_server_dirs.append(server_dir)
+    return {
+        "scenario_count": len(_checkpoint_scenario_names(checkpoint_dir)),
+        "server_dir_count": len(server_dirs),
+        "complete_server_dir_count": len(complete_server_dirs),
+        "incomplete_server_dirs": incomplete,
+    }
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _checkpoint_state_file_records(checkpoint_dir: Path) -> list[dict]:
+    records = []
+    for server_dir in _iter_ddpg_agent_dirs(checkpoint_dir):
+        for name in _DDPG_REQUIRED_STATE_FILES:
+            path = server_dir / name
+            if not path.is_file():
+                continue
+            records.append(
+                {
+                    "path": path.relative_to(checkpoint_dir).as_posix(),
+                    "size_bytes": path.stat().st_size,
+                    "sha256": _sha256_file(path),
+                }
+            )
+    return sorted(records, key=lambda record: record["path"])
+
+
+def _checkpoint_state_digest(records: list[dict]) -> str:
+    payload = json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _validate_checkpoint_manifest(checkpoint_dir: Path, expected_round: int | None = None) -> bool:
+    metadata = _read_checkpoint_metadata(checkpoint_dir)
+    if metadata.get("status") != "completed" or not metadata.get("generation_id"):
+        return False
+    if expected_round is not None:
+        try:
+            if int(metadata.get("last_completed_round", -1)) != expected_round:
+                return False
+        except (TypeError, ValueError):
+            return False
+
+    declared = metadata.get("state_files")
+    if not isinstance(declared, list) or not declared:
+        return False
+    for record in declared:
+        if not isinstance(record, dict):
+            return False
+        relative = Path(str(record.get("path", "")))
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+            return False
+        path = checkpoint_dir / relative
+        try:
+            expected_size = int(record.get("size_bytes", -1))
+        except (TypeError, ValueError):
+            return False
+        if not path.is_file() or path.stat().st_size != expected_size:
+            return False
+        if _sha256_file(path) != record.get("sha256"):
+            return False
+
+    observed = _checkpoint_state_file_records(checkpoint_dir)
+    if observed != declared:
+        return False
+    return _checkpoint_state_digest(observed) == metadata.get("state_sha256")
+
+
+def _checkpoint_state_is_complete(
+    checkpoint_dir: Path,
+    *,
+    require_manifest: bool = False,
+    expected_round: int | None = None,
+) -> bool:
+    evidence = _ddpg_checkpoint_evidence(checkpoint_dir)
+    structurally_complete = (
+        evidence["server_dir_count"] > 0
+        and evidence["server_dir_count"] == evidence["complete_server_dir_count"]
+    )
+    if not structurally_complete:
+        return False
+    metadata_exists = _checkpoint_metadata_path(checkpoint_dir).is_file()
+    if require_manifest or metadata_exists:
+        return _validate_checkpoint_manifest(checkpoint_dir, expected_round=expected_round)
+    return True
+
+
+def _restore_checkpoint_for_preceding_round(
+    model_base: str,
+    output_base: str,
+    preceding_round: int,
+    *,
+    expected_terminal_sim_time_s: float,
+    expected_price_logs: int,
+) -> bool:
+    """
+    Restore checkpoint to the model state of the round immediately before resume.
+
+    Preferred source order:
+    1) model/checkpoint_last_complete (with matching metadata),
+    2) model/train_round_XXX snapshot for preceding round,
+    3) live model/checkpoint if metadata says it matches preceding round.
+    """
+    if preceding_round <= 0:
+        return True
+
+    checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
+    checkpoint_last_complete_dir = Path(_append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/"))
+    required_stage_dir = f"train_round_{preceding_round:03d}"
+
+    if (
+        _checkpoint_state_is_complete(
+            checkpoint_last_complete_dir,
+            require_manifest=True,
+            expected_round=preceding_round,
+        )
+    ):
+        print(
+            f"RESUME: restoring checkpoint from checkpoint_last_complete "
+            f"(round {preceding_round}).",
+            flush=True,
+        )
+        _copy_model_snapshot(checkpoint_last_complete_dir, checkpoint_dir)
+        return True
+
+    round_snapshot_dir = Path(_append_stage_dir(model_base, required_stage_dir).rstrip("/"))
+    if _checkpoint_state_is_complete(
+        round_snapshot_dir,
+        require_manifest=True,
+        expected_round=preceding_round,
+    ) and _round_is_complete(
+        model_base,
+        output_base,
+        required_stage_dir,
+        expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+        expected_price_logs=expected_price_logs,
+    ):
+        print(
+            f"RESUME: restoring checkpoint from {required_stage_dir} snapshot.",
+            flush=True,
+        )
+        _copy_model_snapshot(round_snapshot_dir, checkpoint_dir)
+        return True
+
+    if (
+        _checkpoint_state_is_complete(
+            checkpoint_dir,
+            require_manifest=True,
+            expected_round=preceding_round,
+        )
+    ):
+        print(
+            f"RESUME: using existing checkpoint metadata (round {preceding_round}).",
+            flush=True,
+        )
+        return True
+
+    print(
+        f"ERROR: cannot restore checkpoint for preceding complete round {preceding_round}. "
+        f"Missing/invalid checkpoint_last_complete and train_round snapshot.",
+        flush=True,
+    )
+    return False
+
+
+def _model_dir_has_actor(path: Path) -> bool:
+    """Return True when a model directory contains at least one DDPG actor file."""
+    return path.exists() and any(path.rglob("actor.zip"))
+
+
+def _shutil_error_is_enospc(exc: shutil.Error) -> bool:
+    """
+    Detect ENOSPC from aggregated shutil.Error payload.
+
+    shutil.copytree can raise shutil.Error containing a list of per-file errors,
+    so ENOSPC may not surface as a direct OSError at call sites.
+    """
+    for arg in getattr(exc, "args", ()) or ():
+        if not isinstance(arg, list):
+            continue
+        for entry in arg:
+            if not isinstance(entry, tuple) or len(entry) < 3:
+                continue
+            err = entry[2]
+            if isinstance(err, OSError) and err.errno == errno.ENOSPC:
+                return True
+            if "No space left on device" in str(err):
+                return True
+    return False
+
+
+def _copy_model_snapshot(src: Path, dst: Path) -> None:
+    """
+    Copy model snapshot with lower temporary disk amplification.
+
+    We avoid staging a full temporary duplicate tree because that can require
+    ~2x extra free space and frequently fails on large checkpoints.
+    """
+    if not src.exists():
+        return
+    if dst.exists():
+        shutil.rmtree(dst)
+    try:
+        shutil.copytree(src, dst)
+    except shutil.Error as exc:
+        if _shutil_error_is_enospc(exc):
+            raise OSError(errno.ENOSPC, "No space left on device while copying model snapshot") from exc
+        raise
+
+
+def _replace_model_snapshot_from_copy(src: Path, dst: Path) -> None:
+    """
+    Replace a snapshot using a fully populated temporary directory first.
+
+    This avoids leaving `dst` half-copied if copytree fails. The final directory
+    swap is still a short rename window, but failures before that keep the old
+    checkpoint intact.
+    """
+    if not src.exists():
+        return
+    parent = dst.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    tmp = parent / f".{dst.name}.tmp-{os.getpid()}"
+    old = parent / f".{dst.name}.old-{os.getpid()}"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    if old.exists():
+        shutil.rmtree(old)
+    try:
+        shutil.copytree(src, tmp)
+        if _checkpoint_metadata_path(src).is_file() and not _validate_checkpoint_manifest(tmp):
+            raise RuntimeError(f"Copied checkpoint failed checksum validation: {tmp}")
+        if dst.exists():
+            dst.rename(old)
+        tmp.rename(dst)
+    except Exception:
+        if not dst.exists() and old.exists():
+            old.rename(dst)
+        raise
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+        if old.exists():
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _latest_completed_train_model_dir(
+    model_base: str,
+    output_base: str,
+    max_round: int,
+    *,
+    expected_terminal_sim_time_s: float = 3600.0,
+    expected_price_logs: int = 0,
+):
+    """Find the newest completed train_round_N directory that contains an actor."""
+    for round_no in range(max_round, 0, -1):
+        stage_dir = f"train_round_{round_no:03d}"
+        model_dir = Path(_append_stage_dir(model_base, stage_dir).rstrip("/"))
+        if _round_is_complete(
+            model_base,
+            output_base,
+            stage_dir,
+            expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+            expected_price_logs=expected_price_logs,
+        ) and _model_dir_has_actor(model_dir):
+            return model_dir
+    return None
+
+
+def _snapshot_policy() -> str:
+    """Return round snapshot policy: 'all', 'final', or 'none'."""
+    raw = _env("CES_ROUND_MODEL_SNAPSHOTS", "EISIM_ROUND_MODEL_SNAPSHOTS", "final").strip().lower()
+    if raw in {"all", "final", "none"}:
+        return raw
+    return "final"
+
+
+def _keep_all_outputs() -> bool:
+    """Return True when round output cleanup should be disabled."""
+    raw = _env("CES_KEEP_ALL_OUTPUTS", "EISIM_KEEP_ALL_OUTPUTS", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _should_save_round_snapshot(round_no: int, total_rounds: int) -> bool:
+    policy = _snapshot_policy()
+    if policy == "none":
+        return False
+    if policy == "all":
+        return True
+    return round_no == total_rounds
+
+
+def _resume_start_round() -> int:
+    """Return an explicit first training round from the launcher, if provided."""
+    raw = _env("CES_RESUME_START_ROUND", "EISIM_RESUME_START_ROUND", "").strip()
+    if not raw:
+        return 1
+    try:
+        value = int(raw)
+    except ValueError:
+        print(f"Warning: ignoring invalid CES_RESUME_START_ROUND={raw!r}", flush=True)
+        return 1
+    return max(1, value)
+
+
+def _eval_is_complete(output_base: str) -> bool:
+    """
+    Return True if the eval_final output directory already contains results,
+    meaning the evaluation pass was previously completed successfully.
+    """
+    eval_output = Path(_append_stage_dir(output_base, "eval_final").rstrip("/"))
+    if not eval_output.exists():
+        return False
+    # The Java simulation writes at least one CSV file to the output folder.
+    for _ in eval_output.glob("*.csv"):
+        return True
+    return False
+
+
+def _run_json_stage(
+    base_json_config: dict,
+    java_opts: list,
+    *,
+    train: bool,
+    run_seed: int,
+    stage_dir: str,
+    stage_label: str,
+    model_source_dir: str = None,
+) -> int:
+    """
+    Run one JSON-configured stage (train or eval) with isolated stage output/model paths.
+
+    model_source_dir: if provided, the modelFolder is set to this subdirectory instead of
+    stage_dir. This is used for eval_final when models were saved in the last training
+    round folder (e.g. train_round_020) rather than in eval_final itself.
+    """
+    json_config = deepcopy(base_json_config)
+    json_config.setdefault("execution", {})["train"] = bool(train)
+    # Important: keep Java-side orchestration iterations deterministic per stage.
+    json_config.setdefault("execution", {})["iterations"] = 1
+    json_config.setdefault("simulation", {})["seed"] = int(run_seed)
+
+    paths = json_config.setdefault("paths", {})
+    output_base = paths.get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
+    model_base = paths.get("modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/")
+    paths["outputFolder"] = _append_stage_dir(output_base, stage_dir)
+    # Use model_source_dir if provided so eval can load from the last training round
+    # while writing output to stage_dir (eval_final).
+    effective_model_dir = model_source_dir if model_source_dir is not None else stage_dir
+    paths["modelFolder"] = _append_stage_dir(model_base, effective_model_dir)
+    if model_source_dir is not None:
+        print(
+            f"Eval model source override: loading from '{model_source_dir}', "
+            f"writing output to '{stage_dir}'",
+            flush=True,
+        )
+
+    config_file = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False, prefix="ces_config_")
+    json.dump(json_config, config_file, indent=2)
+    config_file.close()
+
+    try:
+        java_json_config = deepcopy(json_config)
+        if not isinstance(java_json_config.get("pricing"), dict):
+            java_json_config["pricing"] = {}
+        java_json_config["pricing"]["model"] = _java_pricing_model_token(
+            java_json_config.get("pricing", {}).get("model"),
+            default="DDPG",
+        )
+
+        with open(config_file.name, "w") as rewritten:
+            json.dump(java_json_config, rewritten, indent=2)
+
+        print(f"Loading configuration from: {config_file.name}", flush=True)
+        print(
+            f"JSON pricing.model = {json_config.get('pricing', {}).get('model', 'UNSET')} "
+            f"(java token: {java_json_config.get('pricing', {}).get('model', 'UNSET')})",
+            flush=True,
+        )
+        print(f"  Stage output dir: {paths['outputFolder']}", flush=True)
+        print(f"  Stage model dir:  {paths['modelFolder']}", flush=True)
+        print(
+            f"Running {stage_label} (JSON config): output={paths['outputFolder']} model={paths['modelFolder']}",
+            flush=True,
+        )
+        args = ["java"] + java_opts + ["-cp", JAVA_CLASSPATH, _java_main_class(), "--config", config_file.name]
+        t0 = _time.monotonic()
+        exit_code = _run_java(args)
+        elapsed_s = _time.monotonic() - t0
+        print(
+            f"STAGE_TIMING "
+            f"stage_dir={stage_dir} "
+            f"stage_label={stage_label!r} "
+            f"train={train} "
+            f"elapsed_s={elapsed_s:.2f} "
+            f"elapsed_min={elapsed_s / 60:.3f} "
+            f"exit={exit_code}",
+            flush=True,
+        )
+        return exit_code
+    finally:
+        try:
+            os.unlink(config_file.name)
+        except Exception:
+            pass
+
+
+def _run_json_config_mode(config: dict) -> int:
+    """
+    Run simulation using JSON config mode.
+
+    This writes a config file and passes it to Java via --config flag.
+    Detects whether the config is a proper JSON config (from ConfigAdapter)
+    or a legacy flat dict, and handles each appropriately.
+    """
+    # Detect if this is a proper JSON config (has 'version' and nested 'pricing' dict)
+    is_proper_json = (
+        isinstance(config, dict)
+        and ("version" in config or "simulation" in config)
+        and isinstance(config.get("pricing"), dict)
+        and "model" in config["pricing"]
+    )
+
+    if is_proper_json:
+        json_config = _use_direct_json_config(config)
+        print(f"Config format: proper JSON (version={config.get('version')})", flush=True)
+    else:
+        json_config = _convert_to_json_config(config)
+        print(f"Config format: legacy flat dict (converted to JSON)", flush=True)
+
+    # Extract action/mode — handle both flat and nested formats
+    action = config.get("action",
+             config.get("execution_mode",
+             config.get("execution", {}).get("mode", "both") if isinstance(config.get("execution"), dict) else "both"))
+
+    # Extract seed — handle both flat and nested formats
+    seed = int(config.get("seed",
+               config.get("simulation", {}).get("seed", 42) if isinstance(config.get("simulation"), dict) else 42))
+
+    java_opts = os.environ.get("JAVA_OPTS", "-Xmx4g").split()
+
+    exit_code = 0
+
+    if not isinstance(json_config.get("pricing"), dict):
+        json_config["pricing"] = {}
+    json_config["pricing"]["model"] = _canonicalize_pricing_model(
+        json_config.get("pricing", {}).get("model"),
+        default="DDPG",
+    )
+
+    # Determine pricing model from the final JSON config
+    pricing = json_config.get("pricing", {}).get("model", "DDPG")
+    pricing_upper = pricing.upper()
+    is_rl = pricing_upper == "DDPG"
+
+    print(f"Entrypoint config: pricing={pricing}, action={action}, seed={seed}, is_rl={is_rl}", flush=True)
+
+    # Non-RL models don't have a meaningful train stage in this pipeline.
+    if pricing_upper in ("GREEDY", "LOAD-PROPORTIONAL", "LOAD_PROPORTIONAL", "LYAPUNOV", "STACKELBERG", "STANDARD_STACKELBERG") and action in ("train", "both"):
+        print(f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True)
+        action = "eval"
+
+    execution_cfg = json_config.get("execution", {}) if isinstance(json_config.get("execution"), dict) else {}
+    raw_iterations = config.get("iterations", execution_cfg.get("iterations", 1))
+    try:
+        training_rounds = max(1, int(raw_iterations))
+    except Exception:
+        training_rounds = 1
+
+    # Training rounds (DDPG only): iterations controls number of sequential training rounds.
+    if action in ("train", "both") and is_rl:
+        print(f"{'='*60}", flush=True)
+        print(f"DDPG TRAINING: {training_rounds} sequential round(s) configured", flush=True)
+        print(f"{'='*60}", flush=True)
+        ddpg_cfg = json_config.get("pricing", {}).get("ddpg", {})
+        warmup_rounds = 4
+        output_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
+        model_base = json_config.get("paths", {}).get("modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/")
+        checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
+        checkpoint_next_dir = Path(_append_stage_dir(model_base, "checkpoint_next").rstrip("/"))
+        checkpoint_last_complete_dir = Path(_append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/"))
+        expected_terminal_sim_time_s = _expected_terminal_sim_time_seconds(json_config)
+        expected_price_logs = 0
+
+        print(
+            f"Round completion criteria: Sequential_simulation.csv required. "
+            f"Intermediate training price logs are intentionally optional "
+            f"(terminal sim time target: {expected_terminal_sim_time_s:.1f}s).",
+            flush=True,
+        )
+
+        last_contiguous_complete = _last_contiguous_completed_round(
+            model_base,
+            output_base,
+            training_rounds,
+            expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+            expected_price_logs=expected_price_logs,
+        )
+        first_incomplete_round = last_contiguous_complete + 1
+        print(
+            f"RESUME: last contiguous completed round={last_contiguous_complete}, "
+            f"first incomplete round={first_incomplete_round}",
+            flush=True,
+        )
+
+        resume_start_round = _resume_start_round()
+        if resume_start_round > first_incomplete_round:
+            print(
+                f"ERROR: requested resume start round {resume_start_round} would skip "
+                f"incomplete round {first_incomplete_round}. No-jump policy forbids this.",
+                flush=True,
+            )
+            return 1
+        if resume_start_round < first_incomplete_round:
+            print(
+                f"RESUME: requested start round {resume_start_round} ignored; "
+                f"continuing from first incomplete round {first_incomplete_round}.",
+                flush=True,
+            )
+
+        if first_incomplete_round > training_rounds:
+            print("RESUME: all training rounds already complete. Nothing to run.", flush=True)
+        else:
+            if not _restore_checkpoint_for_preceding_round(
+                model_base,
+                output_base,
+                first_incomplete_round - 1,
+                expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+                expected_price_logs=expected_price_logs,
+            ):
+                return 1
+
+        rounds_executed = 0
+        for round_no in range(first_incomplete_round, training_rounds + 1):
+            round_idx = round_no - 1
+            round_seed = seed + round_idx
+            stage_dir = f"train_round_{round_no:03d}"
+            stage_label = f"training round {round_no}/{training_rounds}"
+            round_cfg = deepcopy(json_config)
+            # Match legacy scripts: first four rounds use configured warmup; rounds >=5 use R=1.
+            if round_idx >= warmup_rounds and isinstance(round_cfg.get("pricing", {}).get("ddpg"), dict):
+                round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = 1
+            
+            save_training_logs = round_no == 100
+            # Disable intensive logs for intermediate training rounds to conserve files and space.
+            # Keep train_round_100 logs for convergence/price inspection when that round exists.
+            round_cfg.setdefault("logging", {})["saveLog"] = save_training_logs
+            round_cfg.setdefault("logging", {})["deepLogging"] = False
+            if save_training_logs:
+                print(
+                    f"Training logs enabled for {stage_dir} (price-log inspection round).",
+                    flush=True,
+                )
+
+            if round_no == 1 and isinstance(ddpg_cfg, dict):
+                print(
+                    f"DDPG warmup rounds=1..{warmup_rounds} randomDecisionSteps={ddpg_cfg.get('randomDecisionSteps', 'unset')}",
+                    flush=True,
+                )
+            print(f"{'='*60}", flush=True)
+            print(f">>> STARTING {stage_label.upper()} (seed={round_seed}) <<<", flush=True)
+            print(f"{'='*60}", flush=True)
+            if checkpoint_next_dir.exists():
+                shutil.rmtree(checkpoint_next_dir)
+            if checkpoint_dir.exists():
+                _copy_model_snapshot(checkpoint_dir, checkpoint_next_dir)
+            else:
+                checkpoint_next_dir.mkdir(parents=True, exist_ok=True)
+
+            # Write the next round into an isolated checkpoint directory. This
+            # keeps the previous active checkpoint intact if Java crashes while
+            # only some edge servers have saved their state.
+            exit_code = _run_json_stage(
+                round_cfg,
+                java_opts,
+                train=True,
+                run_seed=round_seed,
+                stage_dir=stage_dir,
+                stage_label=stage_label,
+                model_source_dir="checkpoint_next"
+            )
+            if exit_code != 0:
+                print(f"{stage_label.capitalize()} failed with exit code {exit_code}", flush=True)
+                return exit_code
+
+            if not _round_is_complete(
+                model_base,
+                output_base,
+                stage_dir,
+                expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+                expected_price_logs=expected_price_logs,
+            ):
+                evidence = _round_completion_evidence(output_base, stage_dir)
+                print(
+                    f"ERROR: {stage_label} exited 0 but output is incomplete under strict checks. "
+                    f"evidence={evidence}. Stopping to avoid checkpoint drift.",
+                    flush=True,
+                )
+                return 2
+
+            round_model_dir = Path(_append_stage_dir(model_base, stage_dir).rstrip("/"))
+            if _model_dir_has_actor(checkpoint_next_dir):
+                model_evidence = _ddpg_checkpoint_evidence(checkpoint_next_dir)
+                if not _checkpoint_state_is_complete(checkpoint_next_dir):
+                    print(
+                        f"ERROR: {stage_label} completed but checkpoint_next is incomplete. "
+                        f"evidence={model_evidence}. Keeping prior checkpoint unchanged.",
+                        flush=True,
+                    )
+                    return 3
+                evidence = _round_completion_evidence(output_base, stage_dir)
+                state_files = _checkpoint_state_file_records(checkpoint_next_dir)
+                metadata = {
+                    "schema_version": "2.0",
+                    "entrypoint_version": ENTRYPOINT_VERSION,
+                    "generation_id": str(uuid.uuid4()),
+                    "status": "completed",
+                    "pricing_model": pricing,
+                    "action": action,
+                    "training_rounds_configured": training_rounds,
+                    "last_completed_round": round_no,
+                    "stage_dir": stage_dir,
+                    "stage_label": stage_label,
+                    "seed": round_seed,
+                    "expected_terminal_sim_time_s": expected_terminal_sim_time_s,
+                    "observed_terminal_sim_time_s": evidence.get("max_terminal_sim_time_s"),
+                    "expected_price_logs": expected_price_logs,
+                    "observed_price_logs": evidence.get("price_log_csv_count"),
+                    "observed_sequential_csv": evidence.get("sequential_csv_count"),
+                    "output_dir": str(Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))),
+                    "output_complete": True,
+                    "checkpoint_server_dirs": model_evidence.get("server_dir_count"),
+                    "checkpoint_complete_server_dirs": model_evidence.get("complete_server_dir_count"),
+                    "checkpoint_complete": True,
+                    "state_files": state_files,
+                    "state_sha256": _checkpoint_state_digest(state_files),
+                    "active_checkpoint_dir": str(checkpoint_dir),
+                    "last_complete_checkpoint_dir": str(checkpoint_last_complete_dir),
+                    "round_checkpoint_source_dir": str(checkpoint_next_dir),
+                    "safe_resume_round": round_no + 1,
+                    "safe_resume_source": "checkpoint_last_complete",
+                    "updated_utc": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+                }
+                _write_checkpoint_metadata(checkpoint_next_dir, metadata)
+                if not _checkpoint_state_is_complete(
+                    checkpoint_next_dir,
+                    require_manifest=True,
+                    expected_round=round_no,
+                ):
+                    print(
+                        f"ERROR: {stage_label} checkpoint failed post-write checksum validation. "
+                        "Keeping prior checkpoint unchanged.",
+                        flush=True,
+                    )
+                    return 3
+
+                # Promote only after the whole round output and all per-server
+                # DDPG state files are present. checkpoint_last_complete is the
+                # trusted resume source; checkpoint is the active source for the
+                # next round.
+                try:
+                    _replace_model_snapshot_from_copy(checkpoint_next_dir, checkpoint_last_complete_dir)
+                    _replace_model_snapshot_from_copy(checkpoint_next_dir, checkpoint_dir)
+                except Exception as exc:
+                    print(
+                        f"ERROR: failed to promote complete checkpoint after {stage_label}: {exc}",
+                        flush=True,
+                    )
+                    return 1
+                _write_round_output_metadata(output_base, stage_dir, metadata)
+
+                if _should_save_round_snapshot(round_no, training_rounds):
+                    try:
+                        _copy_model_snapshot(checkpoint_next_dir, round_model_dir)
+                        print(
+                            f"Saved DDPG model snapshot for {stage_label}: {round_model_dir} "
+                            f"(policy={_snapshot_policy()})",
+                            flush=True,
+                        )
+                    except OSError as exc:
+                        if exc.errno == errno.ENOSPC:
+                            print(
+                                "Warning: skipped round model snapshot due to no space left on device. "
+                                "Training checkpoint remains available for resume.",
+                                flush=True,
+                            )
+                        else:
+                            raise
+                    except Exception as exc:
+                        # Snapshot is auxiliary; do not kill the long training job.
+                        print(
+                            f"Warning: skipped round model snapshot due to unexpected error: {exc}. "
+                            "Training checkpoint remains available for resume.",
+                            flush=True,
+                        )
+                else:
+                    print(
+                        f"Round snapshot skipped for {stage_label} (policy={_snapshot_policy()}).",
+                        flush=True,
+                    )
+            else:
+                print(
+                    f"ERROR: {stage_label} completed but checkpoint_next has no actor.zip. "
+                    "Keeping prior checkpoint unchanged.",
+                    flush=True,
+                )
+                return 3
+            # Post-round cleanup to reduce file footprint and quota pressure.
+            # We recursively find all files in the round output directory.
+            # We keep ONLY:
+            #   1) Sequential_simulation.csv
+            #   2) Pricelogs_*/*_log.csv
+            #   3) round_metadata.json
+            # Everything else is deleted to reduce quota pressure.
+            round_output_dir = Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))
+            if round_output_dir.exists() and _keep_all_outputs():
+                print(
+                    f"Keeping all intermediate files in {round_output_dir} "
+                    "because CES_KEEP_ALL_OUTPUTS is enabled.",
+                    flush=True,
+                )
+            elif round_output_dir.exists():
+                print(f"Cleaning up intermediate files in {round_output_dir} to conserve quota...", flush=True)
+                for root, dirs, files in os.walk(str(round_output_dir), topdown=False):
+                    for file in files:
+                        keep_file = False
+                        if file == "Sequential_simulation.csv":
+                            keep_file = True
+                        elif file == "round_metadata.json" and Path(root) == round_output_dir:
+                            keep_file = True
+                        elif file.endswith("_log.csv") and Path(root).name.startswith("Pricelogs_"):
+                            keep_file = True
+                        if not keep_file:
+                            file_path = Path(root) / file
+                            try:
+                                file_path.unlink()
+                            except Exception as exc:
+                                print(f"Warning: could not delete file {file_path}: {exc}", flush=True)
+                    for dir_name in dirs:
+                        dir_path = Path(root) / dir_name
+                        try:
+                            # Only delete if empty
+                            dir_path.rmdir()
+                        except Exception:
+                            pass
+
+            print(f"{stage_label.capitalize()} completed successfully.", flush=True)
+            rounds_executed += 1
+        print(f"{'='*60}", flush=True)
+        print(
+            f"TRAINING SUMMARY: Executed {rounds_executed} round(s); "
+            f"pre-existing contiguous complete rounds={last_contiguous_complete}.",
+            flush=True,
+        )
+        print(f"{'='*60}", flush=True)
+
+    # Evaluation run
+    if action in ("eval", "both"):
+        simulation_config = json_config.get("simulation", {})
+        eval_seed = int(simulation_config.get("evaluationSeed", seed + 100))
+
+        # For DDPG "both" mode: training saves actor/critic to train_round_N/.
+        # The eval stage must load models from the LAST training round, not from
+        # eval_final/ (which contains no model files). Without this fix,
+        # DdpgPricingAgent.loadModelFromFile() returns null, leaving actor=null,
+        # and the simulation crashes with a NullPointerException during inference.
+        model_src = None
+        if is_rl:
+            model_base = json_config.get("paths", {}).get("modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/")
+            output_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
+            expected_terminal_sim_time_s = _expected_terminal_sim_time_seconds(json_config)
+            expected_price_logs = 0
+            checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
+            if _model_dir_has_actor(checkpoint_dir):
+                model_src = "checkpoint"
+            else:
+                latest_snapshot = _latest_completed_train_model_dir(
+                    model_base,
+                    output_base,
+                    training_rounds,
+                    expected_terminal_sim_time_s=expected_terminal_sim_time_s,
+                    expected_price_logs=expected_price_logs,
+                )
+                if latest_snapshot is not None:
+                    model_src = latest_snapshot.name
+                elif _model_dir_has_actor(Path(model_base.rstrip("/"))):
+                    model_src = ""
+                else:
+                    print(
+                        "Error: DDPG evaluation requested but no trained actor.zip exists in checkpoint "
+                        "or completed train_round_* model snapshots.",
+                        flush=True,
+                    )
+                    return 1
+
+
+            # Ensure evaluation is deterministic by disabling random warmup steps
+            if isinstance(json_config.get("pricing", {}).get("ddpg"), dict):
+                json_config["pricing"]["ddpg"]["randomDecisionSteps"] = 0
+
+            print(
+                f"Eval will load DDPG actor from: {model_src} (randomDecisionSteps=0)",
+                flush=True,
+            )
+
+        # Resume: skip eval if it already completed on a previous run.
+        eval_out_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
+        if _eval_is_complete(eval_out_base):
+            print(
+                f"RESUME: eval_final already complete (CSV found in {eval_out_base}eval_final/). Skipping.",
+                flush=True,
+            )
+            return exit_code
+
+        # Ensure evaluation round saves full logs and price logs
+        eval_cfg = deepcopy(json_config)
+        eval_cfg.setdefault("logging", {})["saveLog"] = True
+
+        exit_code = _run_json_stage(
+            eval_cfg,
+            java_opts,
+            train=False,
+            run_seed=eval_seed,
+            stage_dir="eval_final",
+            stage_label="evaluation",
+            model_source_dir=model_src,
+        )
+
+        if exit_code != 0:
+            print(f"Evaluation failed with exit code {exit_code}", flush=True)
+        else:
+            print("Evaluation completed successfully.", flush=True)
+
+    # Final summary
+    stages_run = []
+    if action in ("train", "both") and is_rl:
+        stages_run.append(f"{training_rounds} training round(s)")
+    if action in ("eval", "both"):
+        stages_run.append("1 evaluation")
+    print(f"{'='*60}", flush=True)
+    print(f"ENTRYPOINT SUMMARY: {' + '.join(stages_run) if stages_run else 'no stages run'}", flush=True)
+    print(f"{'='*60}", flush=True)
+
+    return exit_code
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)
+    print(f"CES_ENTRYPOINT_VERSION={ENTRYPOINT_VERSION}", flush=True)
+    print(f"EISIM_ENTRYPOINT_VERSION={ENTRYPOINT_VERSION}", flush=True)
+
+    config_file = _env("CES_CONFIG_FILE", "EISIM_CONFIG_FILE")
+    config_json = _env("CES_CONFIG_JSON", "EISIM_CONFIG_JSON")
+
+    # Try reading from file if specified
+    if config_file:
+        if os.path.exists(config_file):
+            print(f"Reading config from file: {config_file}", flush=True)
+            with open(config_file, "r") as f:
+                config_json = f.read()
+        else:
+            print(f"Warning: CES_CONFIG_FILE={config_file} does not exist", flush=True)
+
+    if not config_json:
+        print("Error: CES_CONFIG_JSON not set and CES_CONFIG_FILE not found", flush=True)
+        print(f"  CES_CONFIG_JSON: {'set' if os.environ.get('CES_CONFIG_JSON') else 'not set'}", flush=True)
+        print(f"  CES_CONFIG_FILE: {config_file or 'not set'}", flush=True)
+        print(f"  EISIM_CONFIG_JSON (legacy): {'set' if os.environ.get('EISIM_CONFIG_JSON') else 'not set'}", flush=True)
+        print(f"  EISIM_CONFIG_FILE (legacy): {os.environ.get('EISIM_CONFIG_FILE') or 'not set'}", flush=True)
+        sys.exit(1)
+
+    print(f"Config loaded ({len(config_json)} bytes)", flush=True)
+
+    config = json.loads(config_json)
+
+    if USE_JSON_CONFIG:
+        exit_code = _run_json_config_mode(config)
+        print(f"CES_FINISHED_{exit_code}", flush=True)
+        print(f"EISIM_FINISHED_{exit_code}", flush=True)
+        sys.exit(exit_code)
+
+    topology = config.get("topology", "C")
+    seed = int(config.get("seed", 42))
+    hetero = config.get("heterogeneous", False)
+    pricing = config.get("pricing_model", "DDPG")
+    action = config.get("action", config.get("execution_mode", "both"))
+    
+    pricing_upper = pricing.upper()
+    if pricing_upper in ("GREEDY", "LOAD-PROPORTIONAL", "LOAD_PROPORTIONAL", "LYAPUNOV", "STACKELBERG") and action == "both":
+        print(f"Note: Pricing model {pricing} does not require training. Skipping redundant 'both' stage and running evaluation only.", flush=True)
+        action = "eval"
+
+    exploration_steps = _get_ddpg(config, "random_decision_steps", 1)
+    if exploration_steps is None:
+        exploration_steps = config.get("exploration_steps", 1)
+    exploration_steps = str(exploration_steps)
+
+    java_opts = os.environ.get("JAVA_OPTS", "-Xmx4g").split()
+
+    base_args = [
+        "java",
+    ]
+    base_args.extend(java_opts)
+    base_args.extend([
+        "-cp", JAVA_CLASSPATH, _java_main_class(),
+        "-i", f"{CONTAINER_DATA_ROOT}/ces_settings/",
+        "-o", f"{CONTAINER_DATA_ROOT}/ces_output/",
+        "-m", f"{CONTAINER_DATA_ROOT}/ces_models/",
+        "-P", f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
+        "-topo", topology,
+    ])
+
+    def build_args(train: bool, run_seed: int) -> list:
+        a = base_args + ["-s", str(run_seed)]
+        if hetero:
+            a.append("-H")
+        if pricing == "Stackelberg":
+            a.append("--stackelberg")
+        elif pricing == "Load-Proportional":
+            a.append("--greedy")
+            v = _get(config.get("greedy_config") or {}, "highThreshold", "high_threshold", default=0.70)
+            if v is not None:
+                a.extend(["--greedy-high", str(v)])
+        elif pricing == "Lyapunov":
+            a.append("--lyapunov")
+            v = _get(config.get("lyapunov_config") or {}, "v", default=10.0)
+            if v is not None:
+                a.extend(["--lyapunov-v", str(v)])
+        if train:
+            a.append("-T")
+            a.extend(["-R", exploration_steps])
+        if pricing == "DDPG":
+            lr_a = _get_ddpg(config, "learning_rate_actor", 0.0001)
+            lr_c = _get_ddpg(config, "learning_rate_critic", 0.001)
+            df = _get_ddpg(config, "discount_factor", 0.99)
+            bs = _get_ddpg(config, "batch_size", 64)
+            if lr_a is not None:
+                a.extend(["-a", str(lr_a)])
+            if lr_c is not None:
+                a.extend(["-c", str(lr_c)])
+            if df is not None:
+                a.extend(["-d", str(df)])
+            if bs is not None:
+                a.extend(["-b", str(bs)])
+        
+        # Load pattern (temporal stress patterns)
+        lp = config.get("_java_load_pattern")
+        if lp:
+            a.extend(["--load-pattern", lp])
+            
+        return a
+
+    print(f"Config: topology={topology} pricing={pricing} action={action} seed={seed}", flush=True)
+
+    exit_code = 0
+    if action in ("train", "both"):
+        args = build_args(train=True, run_seed=seed)
+        print(f"Running training: {' '.join(args)}", flush=True)
+        exit_code = _run_java(args)
+        if exit_code != 0:
+            print(f"Training failed with exit code {exit_code}", flush=True)
+            print(f"CES_FINISHED_{exit_code}", flush=True)
+            print(f"EISIM_FINISHED_{exit_code}", flush=True)
+            sys.exit(exit_code)
+        print("Training completed successfully.", flush=True)
+
+    if action in ("eval", "both"):
+        eval_seed = int(_get(config, "evaluation_seed", "evaluationSeed", default=seed + 100))
+        args = build_args(train=False, run_seed=eval_seed)
+        print(f"Running evaluation: {' '.join(args)}", flush=True)
+        exit_code = _run_java(args)
+        if exit_code != 0:
+            print(f"Evaluation failed with exit code {exit_code}", flush=True)
+        else:
+            print("Evaluation completed successfully.", flush=True)
+
+    print(f"CES_FINISHED_{exit_code}", flush=True)
+    print(f"EISIM_FINISHED_{exit_code}", flush=True)
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

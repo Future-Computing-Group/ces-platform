@@ -1,0 +1,19 @@
+{
+  "default_docker_image": "ces-sim:latest",
+  "default_apptainer_sif": "ces-runtime.sif",
+  "runtime_artifacts": {
+    "remote_docker_image": "ces-sim:latest",
+    "remote_docker_digest": "",
+    "apptainer_source": "",
+    "apptainer_sif_path": "",
+    "apptainer_sif_sha256": "",
+    "runtime_artifact_cache_dir": ""
+  },
+  "runtime_paths": {
+    "container_data_root": "/tmp/ces",
+    "local_settings_dir": "ces_settings",
+    "local_output_revision_root": "ces_output/revision",
+    "remote_job_root": "/tmp/ces_jobs",
+    "remote_model_library_root": "/tmp/ces_models/trained"
+  }
+}

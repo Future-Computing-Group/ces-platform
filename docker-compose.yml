@@ -1,0 +1,25 @@
+# Local development: Redis for CES task queue and metrics streaming.
+# Usage:
+#   docker compose up -d redis    # start Redis only
+#   docker compose down           # stop
+#
+# Backend uses CES_REDIS_URL (default redis://localhost:6379/0).
+# Run RQ worker: cd gui/backend && rq worker ces_simulations
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ces-redis
+    ports:
+      - "127.0.0.1:${CES_REDIS_PORT:-6379}:6379"
+    volumes:
+      - ces_redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  ces_redis_data:

@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Future-Computing-Group/ces/schemas/ces-resolved-config-v2.schema.json",
+  "title": "CES immutable resolved simulator configuration",
+  "type": "object",
+  "required": [
+    "version", "simulation", "economics", "decision", "slo", "carbon",
+    "workloadCalibration", "map", "placement", "network", "infrastructure",
+    "applications", "providers", "broker", "orchestration"
+  ],
+  "properties": {
+    "version": { "const": "2.0" },
+    "simulation": {
+      "type": "object",
+      "required": ["duration", "seed", "evaluationSeed", "waitForAllTasks"],
+      "properties": {
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "evaluationSeed": { "type": "integer", "minimum": 0 },
+        "waitForAllTasks": { "const": true },
+        "maxTaskDrainSeconds": { "type": "number", "minimum": 0, "default": 5 },
+        "networkUpdateIntervalSeconds": { "type": "number", "exclusiveMinimum": 0, "default": 1 },
+        "realisticNetworkModel": { "type": "boolean", "default": true, "description": "Enable bandwidth sharing and serialization; false retains propagation delay only." }
+      }
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "ces-scenario-v2.schema.json#/$defs/provider" }
+    },
+    "broker": { "$ref": "ces-scenario-v2.schema.json#/$defs/broker" },
+    "workloadCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode", "targetEdgeUtilization", "edgeCapacityMiPerSecond",
+        "baseOfferedMiPerSecond", "baseOfferedUtilization", "peakMultiplier",
+        "peakOfferedUtilization", "rateScaleApplied", "applicationDeviceCounts"
+      ],
+      "properties": {
+        "mode": { "enum": ["EXPLICIT_RATE", "TARGET_EDGE_UTILIZATION"] },
+        "targetEdgeUtilization": { "type": "number", "minimum": 0.01, "maximum": 2 },
+        "edgeCapacityMiPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+        "baseOfferedMiPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+        "baseOfferedUtilization": { "type": "number", "minimum": 0 },
+        "peakMultiplier": { "type": "number", "minimum": 0 },
+        "peakOfferedUtilization": { "type": "number", "minimum": 0 },
+        "rateScaleApplied": { "type": "number", "exclusiveMinimum": 0 },
+        "applicationDeviceCounts": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "infrastructure": {
+      "type": "object",
+      "required": ["serverCount", "nodes", "links", "serverClasses"],
+      "properties": {
+        "serverCount": { "type": "integer", "minimum": 2 },
+        "nodes": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["id", "type", "x", "y"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "type": { "enum": ["AP", "SERVER", "CLOUD"] },
+              "providerId": { "type": "string" }
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "target", "type", "bandwidth", "latency"],
+            "properties": {
+              "source": { "type": "string", "minLength": 1 },
+              "target": { "type": "string", "minLength": 1 },
+              "type": { "enum": ["MAN", "WAN", "LAN"] },
+              "bandwidth": { "type": "number", "exclusiveMinimum": 0 },
+              "latency": { "type": "number", "minimum": 0 },
+              "variability": {
+                "$ref": "ces-scenario-v2.schema.json#/$defs/linkVariability"
+              },
+              "reverseVariability": {
+                "$ref": "ces-scenario-v2.schema.json#/$defs/linkVariability"
+              }
+            }
+          }
+        },
+        "serverClasses": { "type": "object" }
+      }
+    },
+    "applications": { "type": "array", "minItems": 1 },
+    "taskTrace": {
+      "oneOf": [
+        { "$ref": "ces-task-trace-v1.schema.json" },
+        { "$ref": "ces-task-trace-v2.schema.json" },
+        { "$ref": "ces-task-trace-v3.schema.json" }
+      ]
+    },
+    "execution": { "$ref": "ces-scenario-v2.schema.json#/$defs/execution" },
+    "economics": { "type": "object" },
+    "decision": { "type": "object" },
+    "slo": { "type": "object" },
+    "carbon": { "type": "object" },
+    "map": { "type": "object" },
+    "placement": { "$ref": "ces-scenario-v2.schema.json#/$defs/placement" },
+    "network": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "ces-scenario-v2.schema.json#/$defs/networkLink"
+      }
+    },
+    "orchestration": { "type": "object" }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Future-Computing-Group/ces/schemas/ces-compute-calibration-v1.schema.json",
+  "title": "CES application-specific compute calibration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "profileId", "workload", "scale", "host", "serviceRate", "source", "quality", "limits"],
+  "properties": {
+    "schema": { "const": "ces-compute-calibration/v1" },
+    "profileId": { "type": "string", "minLength": 1 },
+    "workload": { "enum": ["scalar", "image", "compression"] },
+    "scale": { "type": "integer", "minimum": 1 },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "hostname",
+        "platform",
+        "machine",
+        "cpuModel",
+        "allocatedCpus",
+        "exclusiveRequested",
+        "exclusiveVerified",
+        "exclusivityMethod",
+        "exclusivityEvidenceSha256"
+      ],
+      "properties": {
+        "role": { "enum": ["device", "edge", "cloud"] },
+        "hostname": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 },
+        "machine": { "type": "string", "minLength": 1 },
+        "cpuModel": { "type": "string", "minLength": 1 },
+        "allocatedCpus": { "type": "integer", "minimum": 1 },
+        "exclusiveRequested": { "type": "boolean" },
+        "exclusiveVerified": { "type": "boolean" },
+        "exclusivityMethod": {
+          "enum": ["not-requested", "slurm-node-exclusive", "dedicated-host-reservation"]
+        },
+        "exclusivityEvidenceSha256": {
+          "type": "string",
+          "pattern": "^$|^[0-9a-f]{64}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "exclusiveVerified": { "const": true } },
+            "required": ["exclusiveVerified"]
+          },
+          "then": {
+            "properties": {
+              "exclusiveRequested": { "const": true },
+              "exclusivityMethod": {
+                "enum": ["slurm-node-exclusive", "dedicated-host-reservation"]
+              },
+              "exclusivityEvidenceSha256": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "exclusiveRequested": { "const": false },
+              "exclusivityMethod": { "const": "not-requested" },
+              "exclusivityEvidenceSha256": { "const": "" }
+            }
+          }
+        }
+      ]
+    },
+    "serviceRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "medianUnitsPerSecond", "p05UnitsPerSecond", "p95UnitsPerSecond"],
+      "properties": {
+        "unit": { "const": "application-specific-work-units/s" },
+        "medianUnitsPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+        "p05UnitsPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+        "p95UnitsPerSecond": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "power": { "type": ["object", "null"] },
+    "source": { "type": "object" },
+    "quality": { "type": "object" },
+    "limits": { "type": "array", "items": { "type": "string" } }
+  }
+}

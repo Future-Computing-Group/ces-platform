@@ -1,0 +1,23 @@
+{
+  "steady": {
+    "description": "Constant load throughout simulation",
+    "multipliers": [1.0]
+  },
+  "ramp_up": {
+    "description": "Gradually increasing load from 25% to 100%",
+    "multipliers": [0.25, 0.5, 0.75, 1.0]
+  },
+  "burst": {
+    "description": "Periodic high-load bursts (2x normal)",
+    "multipliers": [1.0, 2.0, 1.0, 2.0, 1.0]
+  },
+  "sustained_overload": {
+    "description": "Warm-up followed by a long 3x overload interval and cooldown; intended to create persistent queues",
+    "multipliers": [1.0, 3.0, 1.0],
+    "interval_weights": [1.0, 8.0, 1.0]
+  },
+  "peak_hours": {
+    "description": "Simulates daily usage pattern with morning and evening peaks",
+    "multipliers": [0.3, 0.8, 1.5, 1.0, 0.6, 1.2, 1.8, 0.5]
+  }
+}

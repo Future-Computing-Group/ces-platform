@@ -1,0 +1,343 @@
+import type { SharedConfig } from '../App';
+
+export const SUPERVISOR_DEMO_PRESET = {
+  id: 'supervisor-demo',
+  name: 'Supervisor demo',
+  description: 'A bounded, reproducible tour of the two-provider Edge–Cloud continuum.',
+  version: 1,
+} as const;
+
+/**
+ * Replace every scientifically relevant field with a known demonstration value
+ * while retaining machine-local execution targets and their readiness checks.
+ *
+ * The preset is intentionally a one-seed, one-minute pilot. It is designed to
+ * explain CES safely and quickly; it must not be presented as publication
+ * evidence. The ordinary pre-run review continues to flag that distinction.
+ */
+export function createSupervisorDemoConfig(current: SharedConfig): SharedConfig {
+  const localTarget = current.computeTargets.find(target => target.mode === 'local');
+
+  return {
+    ...current,
+    experimentName: 'supervisor-demo',
+    campaignName: 'ces-guided-tour',
+    controlArchitecture: 'Centralized',
+    orchestration: 'EDGE_AND_CLOUD',
+    serverCount: 6,
+    customServerCount: 6,
+
+    // The legacy/global selector is retained in the submission contract for
+    // backward compatibility. Provider mode uses the explicit per-provider
+    // pricing rules below, and the GUI labels that distinction.
+    pricingModel: 'Fixed',
+    pricingCategory: 'classic',
+    executionMode: 'eval',
+    ddpgConfig: {
+      randomDecisionSteps: 0,
+      replayBufferSize: 2000,
+      batchSize: 128,
+      discountFactor: 0.99,
+      learningRateActor: 0.001,
+      learningRateCritic: 0.001,
+      tau: 0.005,
+      modelUpdates: 1,
+      noiseSD: 0.5,
+      noiseDecay: 0.000001,
+    },
+    greedyConfig: { lowThreshold: 0.30, highThreshold: 0.70 },
+    lyapunovConfig: { v: 10.0 },
+    fixedPrice: 0.45,
+
+    cloudConfig: {
+      count: 2,
+      cores: 64,
+      mips: 50000,
+      ram: 262144,
+      storage: 10000000,
+      idleConsumption: 400,
+      maxConsumption: 900,
+      priceAction: 0.50,
+    },
+    economicsConfig: {
+      currencyCode: 'USD',
+      electricityPricePerKWh: 0.1341,
+      powerUsageEffectiveness: 1.56,
+      maxTariffPerGi: 0.000005555555555555556,
+      referencePriceAction: 0.50,
+      ingressCostPerGb: 0.0,
+      egressCostPerGb: 0.09,
+      slaPenaltyFraction: 0.10,
+      edgeInfrastructureCostPerServerHour: 0.16,
+      cloudInfrastructureCostPerServerHour: 0.50,
+      pricingIntervalSeconds: 5.0,
+    },
+    decisionConfig: { policy: 'CARBON_FIRST' },
+    sloConfig: {
+      enforceDeadline: true,
+      completionSafetyMargin: 1.10,
+      maxPaymentPerTask: null,
+      maxCarbonPerTaskGco2: null,
+      minSuccessRate: 0.95,
+      maxOperationalCarbonRateGco2PerHour: null,
+    },
+    carbonConfig: {
+      enabled: true,
+      deviceIntensityGco2PerKWh: 250,
+      edgeIntensityGco2PerKWh: 200,
+      defaultCloudIntensityGco2PerKWh: 300,
+      sourceLabel: 'Supervisor demo placeholder fixed intensities; not publication evidence',
+    },
+
+    providerMode: true,
+    providers: [
+      {
+        id: 'provider-a',
+        name: 'Provider A',
+        serverCount: 3,
+        controlTopology: 'CENTRALIZED',
+        pricing: {
+          model: 'FIXED',
+          fixed: { price: 0.45 },
+          greedy: {
+            lowThreshold: 0.30,
+            highThreshold: 0.70,
+            minimumPrice: 0.30,
+            maximumPrice: 1.00,
+          },
+        },
+      },
+      {
+        id: 'provider-b',
+        name: 'Provider B',
+        serverCount: 3,
+        controlTopology: 'DECENTRALIZED',
+        pricing: {
+          model: 'LOAD_PROPORTIONAL',
+          fixed: { price: 0.45 },
+          greedy: {
+            lowThreshold: 0.30,
+            highThreshold: 0.70,
+            minimumPrice: 0.30,
+            maximumPrice: 1.00,
+          },
+        },
+      },
+    ],
+    brokerConfig: {
+      enabled: true,
+      tieBreaking: 'SEEDED_UNIFORM',
+      requireSymmetricInfrastructure: true,
+      allowLocalExecution: false,
+    },
+    workloadCalibration: {
+      mode: 'TARGET_EDGE_UTILIZATION',
+      targetEdgeUtilization: 0.10,
+    },
+
+    mapLength: 1000,
+    mapWidth: 1000,
+    coverageRadius: 130,
+    placement: {
+      coordinateSystem: 'cartesian_meters',
+      devices: {
+        mode: 'weighted_zones',
+        zones: [
+          {
+            id: 'campus-users',
+            name: 'Campus users',
+            x: 280,
+            y: 350,
+            radius: 180,
+            weight: 0.65,
+          },
+          {
+            id: 'mobile-users',
+            name: 'Mobile users',
+            x: 720,
+            y: 650,
+            radius: 210,
+            weight: 0.35,
+          },
+        ],
+      },
+      edgeSites: [],
+      cloudRegions: [
+        {
+          id: 'cloud-provider-a',
+          name: 'Provider A Cloud',
+          providerId: 'provider-a',
+          serverCount: 1,
+          accessLatency: 0.06,
+          accessBandwidth: 200,
+          carbonIntensityGco2PerKWh: 300,
+          priceAction: 0.50,
+        },
+        {
+          id: 'cloud-provider-b',
+          name: 'Provider B Cloud',
+          providerId: 'provider-b',
+          serverCount: 1,
+          accessLatency: 0.06,
+          accessBandwidth: 200,
+          carbonIntensityGco2PerKWh: 300,
+          priceAction: 0.50,
+        },
+      ],
+    },
+
+    heteroConfigs: {
+      A: {
+        cores: 20,
+        mips: 23809,
+        ram: 115663,
+        storage: 1893492,
+        idleConsumption: 125,
+        maxConsumption: 220,
+        count: 2,
+      },
+      B: {
+        cores: 15,
+        mips: 19048,
+        ram: 77108,
+        storage: 1211834,
+        idleConsumption: 105,
+        maxConsumption: 185,
+        count: 2,
+      },
+      C: {
+        cores: 10,
+        mips: 14286,
+        ram: 48193,
+        storage: 757396,
+        idleConsumption: 85,
+        maxConsumption: 150,
+        count: 2,
+      },
+    },
+    homoConfig: {
+      cores: 15,
+      mips: 20000,
+      ram: 80000,
+      storage: 1280000,
+      idleConsumption: 105,
+      maxConsumption: 185,
+    },
+    linkStrategy: 'tree',
+    placementStrategy: 'degree',
+    loadPattern: 'steady',
+    seed: 42,
+    duration: 1,
+    iterations: 1,
+    parallelSimulation: false,
+    updateInterval: 1.0,
+    simBatchSize: 100,
+    waitForAllTasks: true,
+    deviceCount: 20,
+    resourceMode: 'auto',
+    resourceSpec: null,
+    pretrainedModelPath: undefined,
+    networkConfig: {
+      wan: { bandwidth: 200, latency: 0.06 },
+      man: { bandwidth: 1000, latency: 0.005 },
+      wifi: { bandwidth: 1300, latency: 0.0025 },
+      cellular: { bandwidth: 100, latency: 0.03 },
+      ethernet: { bandwidth: 1000, latency: 0.005 },
+    },
+    deviceClasses: {
+      smartphone_high: {
+        percentage: 30,
+        cores: 6,
+        mips: 6000,
+        ram: 6000,
+        storage: 128000,
+        battery: true,
+        batteryCapacity: 19.25,
+        idleConsumption: 0.9,
+        maxConsumption: 6.2,
+        mobility: true,
+        speed: 1.1,
+      },
+      smartphone_low: {
+        percentage: 40,
+        cores: 4,
+        mips: 4000,
+        ram: 4000,
+        storage: 64000,
+        battery: true,
+        batteryCapacity: 15.4,
+        idleConsumption: 0.6,
+        maxConsumption: 5.5,
+        mobility: true,
+        speed: 1.1,
+      },
+      tablet: {
+        percentage: 20,
+        cores: 4,
+        mips: 3000,
+        ram: 2000,
+        storage: 32000,
+        battery: true,
+        batteryCapacity: 25.9,
+        idleConsumption: 1.1,
+        maxConsumption: 6.5,
+        mobility: true,
+        speed: 0.6,
+      },
+      laptop: {
+        percentage: 10,
+        cores: 6,
+        mips: 7000,
+        ram: 8000,
+        storage: 256000,
+        battery: true,
+        batteryCapacity: 56.5,
+        idleConsumption: 1.7,
+        maxConsumption: 23.6,
+        mobility: false,
+        speed: 0.0,
+      },
+    },
+    applications: [
+      {
+        name: 'Interactive AR',
+        rate: 0.20,
+        usagePercentage: 40,
+        latency: 0.8,
+        requestSizeMin: 400,
+        requestSizeMax: 1200,
+        resultRatioMin: 0.20,
+        resultRatioMax: 0.50,
+        taskLength: 3000,
+      },
+      {
+        name: 'Sensor analytics',
+        rate: 0.35,
+        usagePercentage: 35,
+        latency: 1.5,
+        requestSizeMin: 100,
+        requestSizeMax: 600,
+        resultRatioMin: 0.10,
+        resultRatioMax: 0.30,
+        taskLength: 1500,
+      },
+      {
+        name: 'Batch inference',
+        rate: 0.10,
+        usagePercentage: 25,
+        latency: 3.0,
+        requestSizeMin: 600,
+        requestSizeMax: 1800,
+        resultRatioMin: 0.20,
+        resultRatioMax: 0.60,
+        taskLength: 6000,
+      },
+    ],
+
+    // Keep target definitions and readiness evidence local, but make the demo
+    // safe by selecting the first configured local target when one exists.
+    computeTargets: current.computeTargets,
+    selectedTargetId: localTarget?.id ?? current.selectedTargetId,
+    targetCheckResults: current.targetCheckResults,
+  };
+}

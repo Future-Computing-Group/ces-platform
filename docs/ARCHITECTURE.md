@@ -1,0 +1,13 @@
+# Architecture and model scope
+
+The Java engine in `ces/` owns the event queue, task generation, node resources, network transfers, orchestration, and accounting. Runs accept JSON directly through `fi.oulu.fcg.ces.Main --config`. The simulation core retains the EISim and PureEdgeSim lineage described in `NOTICE.md`.
+
+The FastAPI backend in `gui/backend/` validates requests, resolves configurations, manages experiment records, and reads results. Redis and RQ manage background jobs and streaming metrics. Execution adapters support local Docker, remote SSH with Docker or Apptainer, and OpenShift. A React and TypeScript frontend in `gui/frontend/` provides configuration, queue, and result views. The developer CLI in `tools/ces_dev.py` starts local services and prepares runtimes.
+
+The engine supports static and temporal directional links, shared-bandwidth transfers, and an optional FIFO transfer mode. Direct JSON runs also support empirical service timing, process CPU profiles, application transport overhead, and worker turnover delays. These abstract measured timing effects; they do not simulate an operating-system scheduler or a complete TCP stack. Worker turnover requires the supported single-worker, workload-matched configuration. Placement estimates do not include every calibrated delay.
+
+The backend and GUI expose a narrower configuration contract. Absolute and trace service modes, process CPU profiles, worker turnover profiles, and certain transport settings are not carried through that contract. Use direct Java JSON for those configurations. Both supported paths are preserved during the publication freeze.
+
+The scientific-workflow API can inspect protocols and construct plans for recognized runners. This software repository contains no paper campaign protocols or runners, so its initial protocol catalog is empty. Importing a protocol for inspection does not register it for execution. Use the companion artifact package to reproduce the paper.
+
+Paper campaigns must pin their own source, configuration, seed, runtime, and data versions. A later software release is not evidence that earlier results were produced by that release.

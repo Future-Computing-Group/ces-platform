@@ -1,0 +1,182 @@
+name: Publish CES runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  attestations: write
+  id-token: write
+
+concurrency:
+  group: ces-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/frontend/package-lock.json
+      - name: Install runtime resolver test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r gui/backend/requirements.txt -r gui/backend/tests/requirements.txt
+      - name: Verify runtime resolution and simulator
+        run: |
+          python -m pytest gui/backend/tests -m "not integration" -q
+          cd ces
+          mvn -Pnative test -B -ntp
+      - name: Verify frontend submission contract
+        working-directory: gui/frontend
+        run: |
+          npm ci
+          npm test -- --run
+          npm run build
+
+  publish:
+    name: Publish ${{ matrix.flavor }} image
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: native-multiarch
+            tag_prefix: native
+            maven_profile: native
+            target: runtime-native
+            architecture: multi-arch
+            platforms: linux/amd64,linux/arm64
+          - flavor: cuda11-amd64
+            tag_prefix: cuda11
+            maven_profile: cuda
+            target: runtime-cuda11
+            architecture: amd64
+            platforms: linux/amd64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Resolve lowercase GHCR repository
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ces-platform-sim"
+          short_sha="${GITHUB_SHA:0:12}"
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+      - name: Reclaim runner disk for container build
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/local/.ghcup \
+            /usr/share/dotnet \
+            /opt/ghc
+          sudo apt-get clean
+          docker system prune --all --force --volumes
+          available_kib="$(df --output=avail -k / | tail -n 1 | tr -d ' ')"
+          minimum_kib="$((20 * 1024 * 1024))"
+          df -h /
+          if (( available_kib < minimum_kib )); then
+            echo "At least 20 GiB of runner disk is required; found ${available_kib} KiB" >&2
+            exit 1
+          fi
+      - uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8 # v4
+      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish immutable runtime
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: .
+          file: Dockerfile.simulation
+          target: ${{ matrix.target }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          build-args: |
+            CES_MAVEN_PROFILE=${{ matrix.maven_profile }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.ces.runtime.flavor=${{ matrix.flavor }}
+          tags: |
+            ${{ steps.image.outputs.repository }}:${{ matrix.tag_prefix }}-${{ steps.image.outputs.short_sha }}
+            ${{ steps.image.outputs.repository }}:${{ matrix.tag_prefix }}-${{ github.ref_name }}
+          cache-from: type=gha,scope=ces-runtime-${{ matrix.flavor }}
+          cache-to: type=gha,mode=max,scope=ces-runtime-${{ matrix.flavor }}
+      - name: Attest published runtime
+        if: ${{ github.event.repository.visibility == 'public' }}
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-name: ${{ steps.image.outputs.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Write runtime release descriptor
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          FLAVOR: ${{ matrix.flavor }}
+          ARCHITECTURE: ${{ matrix.architecture }}
+          SHORT_SHA: ${{ steps.image.outputs.short_sha }}
+          REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+          WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          digest = os.environ["IMAGE_DIGEST"]
+          repository = os.environ["IMAGE_REPOSITORY"]
+          visibility = os.environ["REPOSITORY_VISIBILITY"]
+          if visibility not in {"public", "private", "internal"}:
+              raise SystemExit(f"Unsupported repository visibility: {visibility!r}")
+          payload = {
+              "schema": "ces-runtime-release/v1",
+              "release": os.environ["GITHUB_REF_NAME"],
+              "gitRevision": os.environ["GITHUB_SHA"],
+              "flavor": os.environ["FLAVOR"],
+              "architecture": os.environ["ARCHITECTURE"],
+              "ociReference": f"{repository}@{digest}",
+              "ociDigest": digest,
+              "provenance": {
+                  "githubAttestation": (
+                      "published"
+                      if visibility == "public"
+                      else "not-requested-non-public-repository"
+                  ),
+                  "repositoryVisibility": visibility,
+                  "workflowRunUrl": os.environ["WORKFLOW_RUN_URL"],
+              },
+          }
+          path = Path(f"ces-runtime-{os.environ['FLAVOR']}-{os.environ['SHORT_SHA']}.json")
+          path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ces-runtime-${{ matrix.flavor }}-${{ steps.image.outputs.short_sha }}
+          path: ces-runtime-${{ matrix.flavor }}-${{ steps.image.outputs.short_sha }}.json
+          if-no-files-found: error

@@ -1,0 +1,152 @@
+{
+  "homogeneous_specs": {
+    "20": {
+      "cores": 15,
+      "mips": 20000,
+      "ram": 80000,
+      "storage": 1280000,
+      "idleConsumption": 105,
+      "maxConsumption": 185
+    },
+    "50": {
+      "cores": 9,
+      "mips": 13333.333333333334,
+      "ram": 32000,
+      "storage": 512000,
+      "idleConsumption": 66,
+      "maxConsumption": 129
+    },
+    "100": {
+      "cores": 6,
+      "mips": 10000,
+      "ram": 16000,
+      "storage": 256000,
+      "idleConsumption": 45,
+      "maxConsumption": 95
+    },
+    "200": {
+      "cores": 4,
+      "mips": 7500,
+      "ram": 8000,
+      "storage": 128000,
+      "idleConsumption": 32,
+      "maxConsumption": 73
+    }
+  },
+  "server_specs_20": {
+    "A": {
+      "cores": 20,
+      "mips": 23809,
+      "ram": 115663,
+      "storage": 1893492,
+      "idleConsumption": 125,
+      "maxConsumption": 220,
+      "count": 6
+    },
+    "B": {
+      "cores": 15,
+      "mips": 19048,
+      "ram": 77108,
+      "storage": 1211834,
+      "idleConsumption": 105,
+      "maxConsumption": 185,
+      "count": 8
+    },
+    "C": {
+      "cores": 10,
+      "mips": 14286,
+      "ram": 48193,
+      "storage": 757396,
+      "idleConsumption": 85,
+      "maxConsumption": 150,
+      "count": 6
+    }
+  },
+  "server_specs_50": {
+    "A": {
+      "cores": 12,
+      "mips": 16162.25,
+      "ram": 48604,
+      "storage": 800000,
+      "idleConsumption": 81,
+      "maxConsumption": 157,
+      "count": 10
+    },
+    "B": {
+      "cores": 9,
+      "mips": 13466,
+      "ram": 32406,
+      "storage": 512000,
+      "idleConsumption": 66,
+      "maxConsumption": 129,
+      "count": 25
+    },
+    "C": {
+      "cores": 7,
+      "mips": 9816,
+      "ram": 20254,
+      "storage": 320000,
+      "idleConsumption": 52,
+      "maxConsumption": 102,
+      "count": 15
+    }
+  },
+  "server_specs_100": {
+    "A": {
+      "cores": 9,
+      "mips": 10885.333333333334,
+      "ram": 24302,
+      "storage": 400000,
+      "idleConsumption": 55,
+      "maxConsumption": 115,
+      "count": 20
+    },
+    "B": {
+      "cores": 6,
+      "mips": 10204,
+      "ram": 16203,
+      "storage": 256000,
+      "idleConsumption": 45,
+      "maxConsumption": 95,
+      "count": 50
+    },
+    "C": {
+      "cores": 4,
+      "mips": 8162,
+      "ram": 10127,
+      "storage": 160000,
+      "idleConsumption": 35,
+      "maxConsumption": 75,
+      "count": 30
+    }
+  },
+  "server_specs_200": {
+    "A": {
+      "cores": 7,
+      "mips": 7737.714285714285,
+      "ram": 12152,
+      "storage": 200000,
+      "idleConsumption": 39,
+      "maxConsumption": 88,
+      "count": 40
+    },
+    "B": {
+      "cores": 4,
+      "mips": 7729,
+      "ram": 8102,
+      "storage": 128000,
+      "idleConsumption": 32,
+      "maxConsumption": 73,
+      "count": 100
+    },
+    "C": {
+      "cores": 2,
+      "mips": 6182,
+      "ram": 5062,
+      "storage": 80000,
+      "idleConsumption": 25,
+      "maxConsumption": 57,
+      "count": 60
+    }
+  }
+}

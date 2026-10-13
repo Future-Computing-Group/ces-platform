@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Future-Computing-Group/ces/schemas/ces-task-trace-v3.schema.json",
+  "title": "CES resource-aware task trace v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "traceId",
+    "split",
+    "generatedAt",
+    "seed",
+    "durationSeconds",
+    "deviceCount",
+    "tasksSha256",
+    "taskCount",
+    "generation",
+    "tasks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "ces-task-trace/v3"
+    },
+    "traceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "split": {
+      "enum": [
+        "analytical",
+        "pilot",
+        "calibration",
+        "holdout",
+        "evaluation"
+      ]
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "durationSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "deviceCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tasksSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "taskCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "generation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "arrivalMode",
+            "aggregateRatePerSecond",
+            "workload",
+            "scale"
+          ],
+          "properties": {
+            "arrivalMode": {
+              "enum": [
+                "FIXED",
+                "POISSON"
+              ]
+            },
+            "aggregateRatePerSecond": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "workload": {
+              "enum": [
+                "scalar",
+                "image",
+                "compression"
+              ]
+            },
+            "scale": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "intervalSeconds"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "application-fixtures-v1",
+                "memory-page-touch-replay-v1"
+              ]
+            },
+            "intervalSeconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    }
+  },
+  "$defs": {
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "taskId",
+        "applicationId",
+        "application",
+        "workload",
+        "scale",
+        "originDeviceIndex",
+        "arrivalSeconds",
+        "workUnits",
+        "requestBytes",
+        "resultBytes",
+        "containerBytes",
+        "deadlineSeconds",
+        "expectedChecksum",
+        "workingRamMiB"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "applicationId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "application": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "workload": {
+          "enum": [
+            "scalar",
+            "image",
+            "compression",
+            "memory-page-touch"
+          ]
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "originDeviceIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "arrivalSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "workUnits": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "requestBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1152921504606846975
+        },
+        "resultBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1152921504606846975
+        },
+        "containerBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1152921504606846975
+        },
+        "deadlineSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "expectedChecksum": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "workingRamMiB": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
