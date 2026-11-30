@@ -7,10 +7,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import fi.oulu.fcg.ces.CesSimulationParameters;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
-import fi.oulu.fcg.ces.core.network.NetworkTraceProfile;
-import fi.oulu.fcg.ces.core.network.NetworkTransportOverheadProfile;
+import fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile;
+import fi.oulu.fcg.ces.extensions.network.NetworkTransportOverheadProfile;
+import fi.oulu.fcg.ces.extensions.network.FirstFlowWeightProfile;
 import fi.oulu.fcg.ces.core.taskgenerator.Application;
-import fi.oulu.fcg.ces.core.taskgenerator.TaskTraceEntry;
+import fi.oulu.fcg.ces.extensions.trace.TaskTraceEntry;
 import fi.oulu.fcg.ces.economics.ProviderEconomics;
 
 
@@ -28,9 +29,7 @@ import fi.oulu.fcg.ces.providers.ProviderConfiguration.PricingModel;
 /**
  * Loads JSON configuration and maps it to CES simulation parameters.
  * <p>
- * This class provides a single JSON configuration format that replaces the
- * multi-format system (CLI args, properties, XML fragments) while maintaining
- * backward compatibility.
+ * The resolved document supplies experiment inputs for every CES launch.
  * <p>
  *
  * @author Nam Do
@@ -47,7 +46,7 @@ public class JsonConfigLoader {
     private static JsonObject cloudConfig = null;
     private static JsonObject placementConfig = null;
     private static JsonObject devicePlacement = null;
-    private static boolean isJsonMode = false;
+    private static boolean configurationLoaded = false;
 
     public static JsonArray getNodes() { return nodes; }
     public static JsonArray getLinks() { return links; }
@@ -57,16 +56,8 @@ public class JsonConfigLoader {
     public static JsonObject getCloudConfig() { return cloudConfig; }
     public static JsonObject getPlacementConfig() { return placementConfig; }
     public static JsonObject getDevicePlacement() { return devicePlacement; }
-    public static boolean isJsonMode() {
-        return isJsonMode || getEnvironmentConfigJson() != null;
-    }
-
-    public static String getEnvironmentConfigJson() {
-		String configJson = System.getenv("CES_CONFIG_JSON");
-        if (configJson == null || configJson.isEmpty()) {
-            configJson = System.getenv("EISIM_CONFIG_JSON");
-        }
-        return (configJson == null || configJson.isEmpty()) ? null : configJson;
+    public static boolean isConfigurationLoaded() {
+        return configurationLoaded;
     }
 
     /**
@@ -119,8 +110,10 @@ public class JsonConfigLoader {
      * @param reader Reader containing JSON configuration
      */
     public void loadFromReader(Reader reader) {
+        configurationLoaded = false;
         JsonObject config = JsonParser.parseReader(reader).getAsJsonObject();
         applyConfig(config);
+        configurationLoaded = true;
     }
 
     /**
@@ -129,7 +122,6 @@ public class JsonConfigLoader {
      * @param config The root JSON configuration object
      */
     private void applyConfig(JsonObject config) {
-        isJsonMode = true;
         // Reset static parameters to prevent state leakage between loads
         nodes = null;
         links = null;
@@ -176,11 +168,8 @@ public class JsonConfigLoader {
 		CesSimulationParameters.tcpInitialCongestionWindowBytes = 0L;
 		CesSimulationParameters.networkServiceDiscipline = "FLUID";
 		CesSimulationParameters.networkChunkBytes = 16_384;
-
-        // Default setting folder to empty string in JSON mode if not provided
-        if (fi.oulu.fcg.ces.CesSimulationParameters.settingFolder == null) {
-            fi.oulu.fcg.ces.CesSimulationParameters.settingFolder = "";
-        }
+		CesSimulationParameters.networkFirstFlowWeight = 1.0;
+		CesSimulationParameters.networkFirstFlowWeightProfile = FirstFlowWeightProfile.NONE;
 
         // Default dimensions to prevent Random.nextInt(0) crash
         if (SimulationParameters.simulationMapWidth == 0) SimulationParameters.simulationMapWidth = 2000;
@@ -313,7 +302,7 @@ public class JsonConfigLoader {
             SimulationParameters.parallelism_enabled = sim.get("parallelSimulation").getAsBoolean();
         }
 
-        // JSON mode bypasses ParametersParser. Explicitly initialize the link
+        // Initialize the link
         // model instead of inheriting Java's false default or a previous run.
         if (sim.has("realisticNetworkModel") && (!sim.get("realisticNetworkModel").isJsonPrimitive()
                 || !sim.getAsJsonPrimitive("realisticNetworkModel").isBoolean())) {
@@ -491,8 +480,53 @@ public class JsonConfigLoader {
 
 	private void parseTransportProtocol(JsonObject protocol) {
 		String context = "network.transportProtocol";
-		rejectUnknownKeys(protocol, Set.of("mode", "initialCongestionWindowBytes", "chunkBytes"), context);
+		rejectUnknownKeys(protocol, Set.of("mode", "initialCongestionWindowBytes", "chunkBytes", "firstFlowWeight", "firstFlowWeights", "serviceSeed"), context);
 		String mode = requiredNonBlankString(protocol, "mode", context);
+		if ("VARIABLE_WEIGHTED_FLUID".equals(mode)) {
+			if (!SimulationParameters.realisticNetworkModel || protocol.has("firstFlowWeight")
+					|| protocol.has("chunkBytes") || protocol.has("initialCongestionWindowBytes")
+					|| !protocol.has("firstFlowWeights") || !protocol.get("firstFlowWeights").isJsonArray()
+					|| !protocol.has("serviceSeed") || !protocol.get("serviceSeed").isJsonPrimitive()
+					|| !protocol.getAsJsonPrimitive("serviceSeed").isNumber())
+				throw new IllegalArgumentException(context + " VARIABLE_WEIGHTED_FLUID requires only numeric firstFlowWeights and integer serviceSeed");
+			var array = protocol.getAsJsonArray("firstFlowWeights");
+			if (array.size() < 1 || array.size() > 100000)
+				throw new IllegalArgumentException(context + " firstFlowWeights bank must contain 1..100000 samples");
+			double[] samples = new double[array.size()];
+			for (int i = 0; i < samples.length; i++) {
+				if (!array.get(i).isJsonPrimitive() || !array.get(i).getAsJsonPrimitive().isNumber())
+					throw new IllegalArgumentException(context + " firstFlowWeights must be numeric");
+				samples[i] = array.get(i).getAsDouble();
+			}
+			long seed;
+			try { seed = protocol.get("serviceSeed").getAsBigDecimal().longValueExact(); }
+			catch (ArithmeticException | NumberFormatException error) {
+				throw new IllegalArgumentException(context + " serviceSeed must be an exact nonnegative long", error);
+			}
+			var profile = new FirstFlowWeightProfile(samples, seed);
+			CesSimulationParameters.networkFirstFlowWeightProfile = profile;
+			CesSimulationParameters.networkServiceDiscipline = mode;
+			CesSimulationParameters.tcpInitialCongestionWindowBytes = 0L;
+			return;
+		}
+		if (protocol.has("firstFlowWeights") || protocol.has("serviceSeed"))
+			throw new IllegalArgumentException(context + " empirical weights and serviceSeed require VARIABLE_WEIGHTED_FLUID");
+		if ("WEIGHTED_FLUID".equals(mode)) {
+			if (!SimulationParameters.realisticNetworkModel || protocol.has("chunkBytes")
+					|| protocol.has("initialCongestionWindowBytes") || !protocol.has("firstFlowWeight")
+					|| !protocol.get("firstFlowWeight").isJsonPrimitive()
+					|| !protocol.getAsJsonPrimitive("firstFlowWeight").isNumber())
+				throw new IllegalArgumentException(context + " WEIGHTED_FLUID requires an explicit numeric firstFlowWeight and no other parameters");
+			double weight = protocol.get("firstFlowWeight").getAsDouble();
+			if (!Double.isFinite(weight) || weight < 1.0 || weight > 16.0)
+				throw new IllegalArgumentException(context + " firstFlowWeight must be finite and in [1, 16]");
+			CesSimulationParameters.networkServiceDiscipline = mode;
+			CesSimulationParameters.networkFirstFlowWeight = weight;
+			CesSimulationParameters.tcpInitialCongestionWindowBytes = 0L;
+			return;
+		}
+		if (protocol.has("firstFlowWeight"))
+			throw new IllegalArgumentException(context + " firstFlowWeight requires WEIGHTED_FLUID");
 		if ("FLUID".equals(mode)) {
 			if (protocol.has("chunkBytes") || protocol.has("initialCongestionWindowBytes")) {
 				throw new IllegalArgumentException(context + " FLUID has no extra parameters");
@@ -527,7 +561,7 @@ public class JsonConfigLoader {
 			return;
 		}
 		if (!"TCP_SLOW_START".equals(mode)) {
-			throw new IllegalArgumentException(context + " mode must be FLUID, FIFO_CHUNKED, FIFO_TRANSFER, or TCP_SLOW_START");
+			throw new IllegalArgumentException(context + " mode must be FLUID, WEIGHTED_FLUID, VARIABLE_WEIGHTED_FLUID, FIFO_CHUNKED, FIFO_TRANSFER, or TCP_SLOW_START");
 		}
 		if (protocol.has("chunkBytes")) {
 			throw new IllegalArgumentException(context + " TCP_SLOW_START does not use chunkBytes");
@@ -1450,17 +1484,11 @@ public class JsonConfigLoader {
      * Apply path-related configuration.
      */
     private void applyPathsConfig(JsonObject paths) {
-        if (paths.has("settingsFolder")) {
-            CesSimulationParameters.settingFolder = paths.get("settingsFolder").getAsString();
-        }
         if (paths.has("outputFolder")) {
             CesSimulationParameters.outputFolder = paths.get("outputFolder").getAsString();
         }
         if (paths.has("modelFolder")) {
             CesSimulationParameters.modelFolder = paths.get("modelFolder").getAsString();
-        }
-        if (paths.has("baseProperties")) {
-            CesSimulationParameters.basePropertiesFile = paths.get("baseProperties").getAsString();
         }
     }
 
@@ -1774,14 +1802,13 @@ public class JsonConfigLoader {
     }
 
     /**
-     * Load config from CES_CONFIG_JSON. EISIM_CONFIG_JSON remains a compatibility
-     * alias for campaigns created before the CES codebase migration.
+     * Load configuration from CES_CONFIG_JSON.
      *
      * @return true if config was loaded from environment, false otherwise
      */
     public boolean loadFromEnvironment() {
-        String configJson = getEnvironmentConfigJson();
-        if (configJson != null) {
+        String configJson = System.getenv("CES_CONFIG_JSON");
+        if (configJson != null && !configJson.isBlank()) {
             loadFromString(configJson);
             return true;
         }

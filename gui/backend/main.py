@@ -2,7 +2,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Requ
 import asyncio
 import posixpath
 import re
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import services.queue_manager as queue_manager
@@ -68,7 +68,6 @@ from collections import deque
 from datetime import datetime
 import pandas as pd
 
-
 SYNC_STOP_EVENT = asyncio.Event()
 
 
@@ -86,7 +85,9 @@ async def lifespan(_: FastAPI):
         SYNC_STOP_EVENT.set()
         sync_task.cancel()
         await asyncio.gather(sync_task, return_exceptions=True)
-        cancelled = await queue_manager.cleanup_all_running_experiments(reason="shutdown")
+        cancelled = await queue_manager.cleanup_all_running_experiments(
+            reason="shutdown"
+        )
         print(f"Cleaned up {cancelled} running experiment(s)", flush=True)
         await metrics_manager.stop()
         await metrics_streamer.close_redis()
@@ -95,7 +96,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="CES Backend", version="1.0.0", lifespan=lifespan)
 
-# Define allowed origins for CORS. 
+# Define allowed origins for CORS.
 # allow_origins=["*"] cannot be used with allow_credentials=True.
 origins = [
     "http://localhost:5173",
@@ -122,7 +123,6 @@ app.include_router(scientific_workflows_router)
 from typing import Dict, Optional, List, Any, Literal
 
 
-
 class HeteroConfig(BaseModel):
     cores: int = Field(gt=0)
     mips: float = Field(gt=0)
@@ -135,8 +135,11 @@ class HeteroConfig(BaseModel):
     @model_validator(mode="after")
     def valid_power_range(self) -> "HeteroConfig":
         if self.maxConsumption < self.idleConsumption:
-            raise ValueError("maxConsumption must be greater than or equal to idleConsumption")
+            raise ValueError(
+                "maxConsumption must be greater than or equal to idleConsumption"
+            )
         return self
+
 
 class HomoConfig(BaseModel):
     cores: int = Field(gt=0)
@@ -149,8 +152,11 @@ class HomoConfig(BaseModel):
     @model_validator(mode="after")
     def valid_power_range(self) -> "HomoConfig":
         if self.maxConsumption < self.idleConsumption:
-            raise ValueError("maxConsumption must be greater than or equal to idleConsumption")
+            raise ValueError(
+                "maxConsumption must be greater than or equal to idleConsumption"
+            )
         return self
+
 
 class DdpgConfig(BaseModel):
     randomDecisionSteps: int
@@ -164,15 +170,19 @@ class DdpgConfig(BaseModel):
     noiseSD: float
     noiseDecay: float
 
+
 class LyapunovConfig(BaseModel):
     v: float = 10.0
+
 
 class StackelbergConfig(BaseModel):
     gamma: float = 1.0
 
+
 class LoadProportionalConfig(BaseModel):
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
+
 
 class FixedPricingConfig(BaseModel):
     price: float = 0.5
@@ -183,6 +193,7 @@ class FixedPricingConfig(BaseModel):
         if not 0.0 <= value <= 1.0:
             raise ValueError("fixed price must be in [0, 1]")
         return value
+
 
 class CloudConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -289,7 +300,9 @@ class EconomicsConfig(BaseModel):
     @classmethod
     def unit_interval(cls, value: float) -> float:
         if not math.isfinite(value) or not 0 <= value <= 1:
-            raise ValueError("normalized economic parameters must be finite and in [0, 1]")
+            raise ValueError(
+                "normalized economic parameters must be finite and in [0, 1]"
+            )
         return value
 
     @field_validator("pricingIntervalSeconds")
@@ -319,19 +332,27 @@ class LinkCalibrationSourceRequest(BaseModel):
     @model_validator(mode="after")
     def calibrated_source_is_complete(self) -> "LinkCalibrationSourceRequest":
         if self.kind in {"MEASURED", "PUBLIC_DATASET"}:
-            missing = [name for name, value in (
-                ("uri", self.uri), ("sha256", self.sha256),
-                ("observationStart", self.observationStart),
-                ("observationEnd", self.observationEnd), ("method", self.method),
-                ("sourceLocation", self.sourceLocation),
-                ("targetLocation", self.targetLocation),
-            ) if not value.strip()]
+            missing = [
+                name
+                for name, value in (
+                    ("uri", self.uri),
+                    ("sha256", self.sha256),
+                    ("observationStart", self.observationStart),
+                    ("observationEnd", self.observationEnd),
+                    ("method", self.method),
+                    ("sourceLocation", self.sourceLocation),
+                    ("targetLocation", self.targetLocation),
+                )
+                if not value.strip()
+            ]
             if missing:
                 raise ValueError(
                     "measured/public link sources require " + ", ".join(missing)
                 )
             try:
-                start = datetime.fromisoformat(self.observationStart.replace("Z", "+00:00"))
+                start = datetime.fromisoformat(
+                    self.observationStart.replace("Z", "+00:00")
+                )
                 end = datetime.fromisoformat(self.observationEnd.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise ValueError("link observation times must be ISO-8601") from exc
@@ -363,15 +384,21 @@ class LinkVariabilityRequest(BaseModel):
     def paired_finite_samples(self) -> "LinkVariabilityRequest":
         if len(self.latencySamplesSeconds) != len(self.bandwidthSamplesMbps):
             raise ValueError("latency and bandwidth samples must have equal length")
-        if any(not math.isfinite(value) or value < 0
-               for value in self.latencySamplesSeconds):
+        if any(
+            not math.isfinite(value) or value < 0
+            for value in self.latencySamplesSeconds
+        ):
             raise ValueError("link latency samples must be finite and non-negative")
-        if any(not math.isfinite(value) or value <= 0
-               for value in self.bandwidthSamplesMbps):
+        if any(
+            not math.isfinite(value) or value <= 0
+            for value in self.bandwidthSamplesMbps
+        ):
             raise ValueError("link bandwidth samples must be finite and positive")
         if self.fixedOffset >= len(self.latencySamplesSeconds):
             raise ValueError("fixedOffset must index an available trace sample")
-        if self.realizedOffset is not None and self.realizedOffset >= len(self.latencySamplesSeconds):
+        if self.realizedOffset is not None and self.realizedOffset >= len(
+            self.latencySamplesSeconds
+        ):
             raise ValueError("realizedOffset must index an available trace sample")
         return self
 
@@ -466,7 +493,9 @@ class ApplicationConfigRequest(BaseModel):
     @classmethod
     def positive_workload_value(cls, value: float) -> float:
         if value <= 0:
-            raise ValueError("application rate, latency, and request sizes must be positive")
+            raise ValueError(
+                "application rate, latency, and request sizes must be positive"
+            )
         return value
 
     @field_validator("taskLength")
@@ -493,9 +522,13 @@ class ApplicationConfigRequest(BaseModel):
     @model_validator(mode="after")
     def valid_ranges(self) -> "ApplicationConfigRequest":
         if self.requestSizeMax < self.requestSizeMin:
-            raise ValueError("requestSizeMax must be greater than or equal to requestSizeMin")
+            raise ValueError(
+                "requestSizeMax must be greater than or equal to requestSizeMin"
+            )
         if self.resultRatioMax < self.resultRatioMin:
-            raise ValueError("resultRatioMax must be greater than or equal to resultRatioMin")
+            raise ValueError(
+                "resultRatioMax must be greater than or equal to resultRatioMin"
+            )
         return self
 
 
@@ -522,7 +555,9 @@ class DevicePlacementConfig(BaseModel):
     @model_validator(mode="after")
     def zones_match_mode(self) -> "DevicePlacementConfig":
         if self.mode == "weighted_zones" and not self.zones:
-            raise ValueError("weighted_zones device placement requires at least one zone")
+            raise ValueError(
+                "weighted_zones device placement requires at least one zone"
+            )
         ids = [zone.id for zone in self.zones]
         if len(ids) != len(set(ids)):
             raise ValueError("device zone ids must be unique")
@@ -590,8 +625,12 @@ class ProviderLoadPricingRequest(BaseModel):
 class ProviderPricingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: Literal["FIXED", "LOAD_PROPORTIONAL"] = "FIXED"
-    fixed: ProviderFixedPricingRequest = Field(default_factory=ProviderFixedPricingRequest)
-    greedy: ProviderLoadPricingRequest = Field(default_factory=ProviderLoadPricingRequest)
+    fixed: ProviderFixedPricingRequest = Field(
+        default_factory=ProviderFixedPricingRequest
+    )
+    greedy: ProviderLoadPricingRequest = Field(
+        default_factory=ProviderLoadPricingRequest
+    )
 
 
 class ProviderConfigRequest(BaseModel):
@@ -613,7 +652,9 @@ class BrokerConfigRequest(BaseModel):
 
 class WorkloadCalibrationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["EXPLICIT_RATE", "TARGET_EDGE_UTILIZATION"] = "TARGET_EDGE_UTILIZATION"
+    mode: Literal["EXPLICIT_RATE", "TARGET_EDGE_UTILIZATION"] = (
+        "TARGET_EDGE_UTILIZATION"
+    )
     targetEdgeUtilization: float = Field(default=0.65, ge=0.01, le=2.0)
 
 
@@ -641,7 +682,9 @@ class CarbonConfigRequest(BaseModel):
     edgeIntensityGco2PerKWh: float = Field(default=200.0, ge=0)
     defaultCloudIntensityGco2PerKWh: float = Field(default=300.0, ge=0)
     sourceLabel: str = Field(
-        default="User-specified fixed location-based intensity", min_length=1, max_length=200
+        default="User-specified fixed location-based intensity",
+        min_length=1,
+        max_length=200,
     )
 
 
@@ -664,11 +707,15 @@ class PlacementConfigRequest(BaseModel):
             raise ValueError("Cloud region ids must be unique")
         overlap = set(site_ids).intersection(region_ids)
         if overlap:
-            raise ValueError(f"placement ids must be globally unique: {sorted(overlap)}")
+            raise ValueError(
+                f"placement ids must be globally unique: {sorted(overlap)}"
+            )
         return self
+
 
 class ResourceSpecRequest(BaseModel):
     """Request model for custom resource specification."""
+
     memory_mb: int
     cpu_cores: float
     storage_mb: int
@@ -691,22 +738,24 @@ class ResourceSpecRequest(BaseModel):
 
 class ResourceEstimateRequest(BaseModel):
     """Request model for resource estimation."""
-    pricing_model: str = "Stackelberg"
-    device_count: int = 1000
+
+    pricing_model: str = "Fixed"
+    device_count: int = 50
     server_count: int = 20
     topology: str = "C"
     load_pattern: str = "steady"
-    duration: int = 60
-    iterations: int = 100
+    duration: int = 5
+    iterations: int = 1
 
     @field_validator("pricing_model")
     @classmethod
     def normalize_pricing_model(cls, v: str) -> str:
-        return canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+        return canonicalize_pricing_model(v, default="Fixed") or "Fixed"
 
 
 class ResourceValidateRequest(BaseModel):
     """Request model for resource validation."""
+
     requested: ResourceSpecRequest
     target: str = "local"
 
@@ -716,15 +765,15 @@ class ConfigRequest(BaseModel):
     server_count: int
     heterogeneous: bool = False
     iterations: int = 1
-    duration: int = 60
+    duration: int = 5
     parallel_simulation: bool = False
     update_interval: float = 1.0
     wait_for_all_tasks: bool = True
     sim_batch_size: int = 100
     execution_mode: str = "both"
-    pricing_model: str = "Stackelberg"
+    pricing_model: str = "Fixed"
 
-    device_count: int = 1000
+    device_count: int = 50
     ddpg_config: Optional[DdpgConfig] = None
     stackelberg_config: Optional[StackelbergConfig] = None
     greedy_config: Optional[LoadProportionalConfig] = None
@@ -769,7 +818,9 @@ class ConfigRequest(BaseModel):
     backend_target: Optional[Dict[str, Any]] = None
     use_ssh_config: bool = False
     docker_image: Optional[str] = None
-    use_sudo: bool = True  # Passwordless sudo only. Password-based sudo is intentionally unsupported.
+    use_sudo: bool = (
+        True  # Passwordless sudo only. Password-based sudo is intentionally unsupported.
+    )
     container_runtime: Optional[str] = None
     container_image: Optional[str] = None
     container_digest: Optional[str] = Field(
@@ -824,6 +875,7 @@ class ConfigRequest(BaseModel):
     @classmethod
     def normalize_pricing_model(cls, v: str) -> str:
         return canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+
     pretrained_model_remote_path: Optional[str] = None
 
     @field_validator(
@@ -850,35 +902,43 @@ class ConfigRequest(BaseModel):
             return normalized or None
         return value
 
-    @field_validator('iterations', 'duration', 'server_count', 'map_length', 'map_width', 'coverage_radius', 'sim_batch_size')
+    @field_validator(
+        "iterations",
+        "duration",
+        "server_count",
+        "map_length",
+        "map_width",
+        "coverage_radius",
+        "sim_batch_size",
+    )
     @classmethod
     def must_be_positive(cls, v):
         if v <= 0:
-            raise ValueError('must be positive')
+            raise ValueError("must be positive")
 
         return v
 
-    @field_validator('update_interval')
+    @field_validator("update_interval")
     @classmethod
     def update_interval_must_be_positive(cls, v):
         if v <= 0:
-            raise ValueError('must be positive')
+            raise ValueError("must be positive")
         return v
 
-    @field_validator('seed', 'evaluation_seed')
+    @field_validator("seed", "evaluation_seed")
     @classmethod
     def must_be_non_negative(cls, v):
         if v is None:
             return v
         if v < 0:
-            raise ValueError('must be non-negative')
+            raise ValueError("must be non-negative")
         return v
 
-    @field_validator('fixed_price')
+    @field_validator("fixed_price")
     @classmethod
     def fixed_price_must_be_normalized(cls, v):
         if not 0.0 <= v <= 1.0:
-            raise ValueError('must be in [0, 1]')
+            raise ValueError("must be in [0, 1]")
         return v
 
     @model_validator(mode="after")
@@ -888,9 +948,10 @@ class ConfigRequest(BaseModel):
         slo = self.slo_config or SloConfigRequest()
         if decision.policy == "CARBON_FIRST" and not carbon.enabled:
             raise ValueError("CARBON_FIRST requires carbon accounting to be enabled")
-        if (not carbon.enabled
-                and (slo.maxCarbonPerTaskGco2 is not None
-                     or slo.maxOperationalCarbonRateGco2PerHour is not None)):
+        if not carbon.enabled and (
+            slo.maxCarbonPerTaskGco2 is not None
+            or slo.maxOperationalCarbonRateGco2PerHour is not None
+        ):
             raise ValueError("carbon SLOs require carbon accounting to be enabled")
         if self.device_classes:
             total = sum(spec.percentage for spec in self.device_classes.values())
@@ -899,18 +960,24 @@ class ConfigRequest(BaseModel):
                     f"device class percentages must sum to 100; received {total:g}"
                 )
         if self.applications:
-            usage_total = sum(application.usagePercentage for application in self.applications)
+            usage_total = sum(
+                application.usagePercentage for application in self.applications
+            )
             if abs(usage_total - 100.0) > 1e-6:
                 raise ValueError(
                     f"application usage percentages must sum to 100; received {usage_total:g}"
                 )
         if self.providers:
             if len(self.providers) != 2:
-                raise ValueError("The validated provider experiment currently requires exactly two providers")
+                raise ValueError(
+                    "The validated provider experiment currently requires exactly two providers"
+                )
             ids = [provider.id for provider in self.providers]
             if len(ids) != len(set(ids)):
                 raise ValueError("Provider ids must be unique")
-            configured_servers = sum(provider.serverCount for provider in self.providers)
+            configured_servers = sum(
+                provider.serverCount for provider in self.providers
+            )
             if configured_servers != self.server_count:
                 raise ValueError(
                     "Provider server counts must sum to server_count; "
@@ -918,11 +985,16 @@ class ConfigRequest(BaseModel):
                 )
             broker = self.broker_config or BrokerConfigRequest()
             if not broker.enabled:
-                raise ValueError("Explicit providers require the global SLO-aware broker")
-            if broker.requireSymmetricInfrastructure and len(
-                {provider.serverCount for provider in self.providers}
-            ) != 1:
-                raise ValueError("Symmetric providers must have equal Edge server counts")
+                raise ValueError(
+                    "Explicit providers require the global SLO-aware broker"
+                )
+            if (
+                broker.requireSymmetricInfrastructure
+                and len({provider.serverCount for provider in self.providers}) != 1
+            ):
+                raise ValueError(
+                    "Symmetric providers must have equal Edge server counts"
+                )
         if self.heterogeneous and self.hetero_configs:
             class_total = sum(spec.count for spec in self.hetero_configs.values())
             if class_total != self.server_count:
@@ -933,7 +1005,8 @@ class ConfigRequest(BaseModel):
             broker = self.broker_config or BrokerConfigRequest()
             if self.providers and broker.requireSymmetricInfrastructure:
                 odd_classes = sorted(
-                    name for name, spec in self.hetero_configs.items()
+                    name
+                    for name, spec in self.hetero_configs.items()
                     if spec.count % 2 != 0
                 )
                 if odd_classes:
@@ -958,7 +1031,9 @@ class ConfigRequest(BaseModel):
                         f"Edge site {site.id!r} lies outside the configured map"
                     )
             if self.placement.edgeSites:
-                placed_servers = sum(site.serverCount for site in self.placement.edgeSites)
+                placed_servers = sum(
+                    site.serverCount for site in self.placement.edgeSites
+                )
                 if placed_servers != self.server_count:
                     raise ValueError(
                         "Edge site server counts must sum to server_count; "
@@ -978,7 +1053,9 @@ class ConfigRequest(BaseModel):
                     )
             if self.placement.cloudRegions:
                 expected_clouds = self.cloud_config.count if self.cloud_config else 0
-                placed_clouds = sum(region.serverCount for region in self.placement.cloudRegions)
+                placed_clouds = sum(
+                    region.serverCount for region in self.placement.cloudRegions
+                )
                 if placed_clouds != expected_clouds:
                     raise ValueError(
                         "Cloud region server counts must match cloud_config.count; "
@@ -986,9 +1063,11 @@ class ConfigRequest(BaseModel):
                     )
         return self
 
+
 # Legacy store for live metrics - now backed by metrics_manager
 # Keeping for backwards compatibility but metrics_manager is the source of truth
 LIVE_METRICS: Dict[str, List[dict]] = {}
+
 
 class LiveMetricsUpdate(BaseModel):
     metrics: List[dict]
@@ -996,11 +1075,11 @@ class LiveMetricsUpdate(BaseModel):
 
 from pydantic import Field
 from pydantic.alias_generators import to_camel
+
+
 class TargetCheckRequest(BaseModel):
     model_config = ConfigDict(
-        alias_generator=to_camel,
-        populate_by_name=True,
-        from_attributes=True
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
     )
 
     name: Optional[str] = None
@@ -1013,14 +1092,18 @@ class TargetCheckRequest(BaseModel):
     target_user: Optional[str] = None
     ssh_key_path: Optional[str] = None
     remote_dir: Optional[str] = ""
-    use_ssh_config: bool = False  # When True, target_host is SSH config Host alias (e.g. eisim-gpu-9)
+    use_ssh_config: bool = (
+        False  # When True, target_host is SSH config Host alias (e.g. compute-example)
+    )
     docker_image: Optional[str] = None
     container_image: Optional[str] = None
     container_digest: Optional[str] = Field(
         default=None,
         pattern=r"^(?:sha256:)?[0-9a-fA-F]{64}$",
     )
-    use_sudo: bool = True  # Default to True for remote targets since Docker typically requires sudo
+    use_sudo: bool = (
+        True  # Default to True for remote targets since Docker typically requires sudo
+    )
     container_runtime: Optional[str] = "docker"
     remote_scheduler: Optional[str] = "direct"
     apptainer_sif_path: Optional[str] = None
@@ -1043,7 +1126,9 @@ class TargetCheckRequest(BaseModel):
         return value
 
 
-async def _run_subprocess(command: List[str], timeout_sec: float = 12.0) -> Dict[str, Any]:
+async def _run_subprocess(
+    command: List[str], timeout_sec: float = 12.0
+) -> Dict[str, Any]:
     """Run subprocess command and return rc/stdout/stderr safely."""
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -1059,7 +1144,12 @@ async def _run_subprocess(command: List[str], timeout_sec: float = 12.0) -> Dict
             "stderr": stderr.decode("utf-8", errors="replace"),
         }
     except asyncio.TimeoutError:
-        return {"ok": False, "returncode": -1, "stdout": "", "stderr": "Command timed out"}
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "Command timed out",
+        }
     except Exception as e:
         return {"ok": False, "returncode": -1, "stdout": "", "stderr": str(e)}
 
@@ -1083,6 +1173,7 @@ def _get_local_specs_sync() -> tuple:
     """Sync helper to get CPU/memory (may block)."""
     try:
         import psutil  # type: ignore
+
         mem_bytes = int(psutil.virtual_memory().total)
         cpu_cores = int(psutil.cpu_count(logical=True) or 0)
         return mem_bytes, cpu_cores
@@ -1094,6 +1185,7 @@ async def _probe_local_target() -> Dict[str, Any]:
     """Collect local machine reachability and basic specs."""
     print("DEBUG: _probe_local_target started")
     import platform
+
     loop = asyncio.get_event_loop()
     mem_bytes, cpu_cores = 0, os.cpu_count() or 0
     try:
@@ -1111,7 +1203,9 @@ async def _probe_local_target() -> Dict[str, Any]:
     try:
         print("DEBUG: checking docker version")
         docker_check = await _run_subprocess(["docker", "--version"], timeout_sec=5.0)
-        docker_version = docker_check["stdout"].strip() if docker_check["ok"] else "not-available"
+        docker_version = (
+            docker_check["stdout"].strip() if docker_check["ok"] else "not-available"
+        )
         print(f"DEBUG: docker version: {docker_version}")
     except Exception as e:
         print(f"DEBUG: docker check failed: {e}")
@@ -1194,17 +1288,17 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
         "if command -v tmux >/dev/null 2>&1; then "
         "echo TMUX=$(tmux -V); "
         "else echo TMUX=not-installed; fi; "
-        "APPTAINER_BIN=\"\"; "
-        "if [ -n \"$CHECK_APPTAINER_CMD\" ] && command -v \"$CHECK_APPTAINER_CMD\" >/dev/null 2>&1; then APPTAINER_BIN=\"$CHECK_APPTAINER_CMD\"; fi; "
-        "if [ -z \"$APPTAINER_BIN\" ]; then for c in apptainer singularity appcontainer; do command -v \"$c\" >/dev/null 2>&1 && APPTAINER_BIN=\"$c\" && break; done; fi; "
-        "if [ -n \"$APPTAINER_BIN\" ]; then echo APPTAINER=$($APPTAINER_BIN --version 2>/dev/null | head -n1); else echo APPTAINER=not-installed; fi; "
+        'APPTAINER_BIN=""; '
+        'if [ -n "$CHECK_APPTAINER_CMD" ] && command -v "$CHECK_APPTAINER_CMD" >/dev/null 2>&1; then APPTAINER_BIN="$CHECK_APPTAINER_CMD"; fi; '
+        'if [ -z "$APPTAINER_BIN" ]; then for c in apptainer singularity appcontainer; do command -v "$c" >/dev/null 2>&1 && APPTAINER_BIN="$c" && break; done; fi; '
+        'if [ -n "$APPTAINER_BIN" ]; then echo APPTAINER=$($APPTAINER_BIN --version 2>/dev/null | head -n1); else echo APPTAINER=not-installed; fi; '
         "if command -v sbatch >/dev/null 2>&1; then echo SLURM_SBATCH=$(command -v sbatch); else echo SLURM_SBATCH=not-installed; fi; "
         "if command -v squeue >/dev/null 2>&1; then echo SLURM_SQUEUE=$(command -v squeue); else echo SLURM_SQUEUE=not-installed; fi; "
-        "if [ \"$CHECK_RUNTIME\" = \"docker\" ] && [ -n \"$CHECK_IMAGE\" ]; then "
-        f"if {sudo_pfx}docker image inspect \"$CHECK_DOCKER_IMAGE\" >/dev/null 2>&1; then "
+        'if [ "$CHECK_RUNTIME" = "docker" ] && [ -n "$CHECK_IMAGE" ]; then '
+        f'if {sudo_pfx}docker image inspect "$CHECK_DOCKER_IMAGE" >/dev/null 2>&1; then '
         "echo IMAGE_FOUND=yes; else echo IMAGE_FOUND=no; fi; "
-        "elif [ \"$CHECK_RUNTIME\" = \"apptainer\" ] && [ -n \"$CHECK_IMAGE\" ]; then "
-        "if [ -f \"$CHECK_IMAGE\" ]; then echo IMAGE_FOUND=yes; else echo IMAGE_FOUND=no; fi; "
+        'elif [ "$CHECK_RUNTIME" = "apptainer" ] && [ -n "$CHECK_IMAGE" ]; then '
+        'if [ -f "$CHECK_IMAGE" ]; then echo IMAGE_FOUND=yes; else echo IMAGE_FOUND=no; fi; '
         "else echo IMAGE_FOUND=n/a; fi"
     )
     env_prefix = (
@@ -1216,12 +1310,15 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
     )
 
     if req.use_ssh_config:
-        # Use SSH config Host alias (e.g. eisim-gpu-9) - config provides ProxyJump, User, IdentityFile
+        # Use SSH config Host alias (e.g. compute-example) - config provides ProxyJump, User, IdentityFile
         ssh_cmd = [
             "ssh",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=15",
-            "-o", "StrictHostKeyChecking=accept-new",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=15",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
             req.target_host,
             f"{env_prefix} {remote_probe}",
         ]
@@ -1235,9 +1332,12 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
             }
         ssh_cmd = [
             "ssh",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=15",
-            "-o", "StrictHostKeyChecking=accept-new",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=15",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
         ]
         if req.ssh_key_path:
             ssh_cmd.extend(["-i", os.path.expanduser(req.ssh_key_path)])
@@ -1252,9 +1352,13 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
     if not result["ok"]:
         err = result["stderr"].strip() or result["stdout"].strip() or "SSH probe failed"
         # If the error is about port, it often means the port is wrong in manual mode
-        if "Connection refused" in err and not req.use_ssh_config and req.bastion_port == 22:
-             err += " (Check if bastion port 222 should be used instead of 22)"
-        
+        if (
+            "Connection refused" in err
+            and not req.use_ssh_config
+            and req.bastion_port == 22
+        ):
+            err += " (Check if bastion port 222 should be used instead of 22)"
+
         return {
             "reachable": False,
             "status": "offline",
@@ -1266,17 +1370,21 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
     try:
         mem_kb_str = parsed.get("MEM_KB", "0")
         if not mem_kb_str or mem_kb_str == "0":
-             mem_kb = 0
+            mem_kb = 0
         else:
-             # Handle cases where output might have units or extra spaces
-             mem_kb_match = re.search(r'(\d+)', mem_kb_str)
-             mem_kb = int(mem_kb_match.group(1)) if mem_kb_match else 0
+            # Handle cases where output might have units or extra spaces
+            mem_kb_match = re.search(r"(\d+)", mem_kb_str)
+            mem_kb = int(mem_kb_match.group(1)) if mem_kb_match else 0
     except Exception:
         mem_kb = 0
 
     try:
         cpu_cores_str = parsed.get("CPU_CORES", "0")
-        cpu_cores = int(re.search(r'(\d+)', cpu_cores_str).group(1)) if re.search(r'(\d+)', cpu_cores_str) else 0
+        cpu_cores = (
+            int(re.search(r"(\d+)", cpu_cores_str).group(1))
+            if re.search(r"(\d+)", cpu_cores_str)
+            else 0
+        )
     except Exception:
         cpu_cores = 0
 
@@ -1322,11 +1430,14 @@ async def _probe_remote_target(req: TargetCheckRequest) -> Dict[str, Any]:
         "reachable": True,
         "status": "online",
         "specs": specs,
-        "message": "Remote target is reachable over SSH" + (
+        "message": "Remote target is reachable over SSH"
+        + (
             " (runtime will materialize on first run)"
-            if parsed.get("IMAGE_FOUND") == "no" else ""
+            if parsed.get("IMAGE_FOUND") == "no"
+            else ""
         ),
     }
+
 
 @app.post("/api/experiments/{exp_id}/metrics")
 async def post_live_metrics(exp_id: str, update: LiveMetricsUpdate):
@@ -1376,8 +1487,6 @@ async def get_experiment_objective_timeseries(exp_id: str):
     return {"status": "success", "data": data}
 
 
-
-
 async def _sync_redis_to_metrics():
     """
     Mirror Redis Streams metrics frames into metrics_manager cache.
@@ -1418,7 +1527,9 @@ async def _sync_redis_to_metrics():
                 continue
 
             for stream_name, messages in result:
-                exp_id = stream_name.split(":", 1)[1] if ":" in stream_name else stream_name
+                exp_id = (
+                    stream_name.split(":", 1)[1] if ":" in stream_name else stream_name
+                )
                 for msg_id, fields in messages:
                     last_ids[stream_name] = msg_id
                     try:
@@ -1437,22 +1548,38 @@ async def _sync_redis_to_metrics():
                     # Pass all fields through — metrics_manager handles both naming conventions
                     point = {
                         "sim_time": sim_time,
-                        "tasks_sent": data.get("tasks_sent", data.get("total_tasks", 0)),
-                        "tasks_failed": data.get("tasks_failed", data.get("failed_delay_tasks", 0)),
+                        "tasks_sent": data.get(
+                            "tasks_sent", data.get("total_tasks", 0)
+                        ),
+                        "tasks_failed": data.get(
+                            "tasks_failed", data.get("failed_delay_tasks", 0)
+                        ),
                         "offloaded_tasks": data.get("offloaded_tasks", 0),
                         "executed_count": data.get("executed_count", 0),
-                        "execution_delay": data.get("execution_delay", data.get("total_execution_delay", 0.0)),
-                        "waiting_time": data.get("waiting_time", data.get("total_waiting_time", 0.0)),
-                        "energy_wh": data.get("energy_wh", data.get("energy_consumption", 0.0)),
+                        "execution_delay": data.get(
+                            "execution_delay", data.get("total_execution_delay", 0.0)
+                        ),
+                        "waiting_time": data.get(
+                            "waiting_time", data.get("total_waiting_time", 0.0)
+                        ),
+                        "energy_wh": data.get(
+                            "energy_wh", data.get("energy_consumption", 0.0)
+                        ),
                         "energy_cloud_wh": data.get("energy_cloud_wh", 0.0),
                         "energy_edge_wh": data.get("energy_edge_wh", 0.0),
                         "energy_mist_wh": data.get("energy_mist_wh", 0.0),
-                        "avg_cpu_usage": data.get("avg_cpu_usage", data.get("avgCpuUsage", 0.0)),
-                        "avg_cpu_usage_edge": data.get("avg_cpu_usage_edge", data.get("avgCpuUsageEdge", 0.0)),
+                        "avg_cpu_usage": data.get(
+                            "avg_cpu_usage", data.get("avgCpuUsage", 0.0)
+                        ),
+                        "avg_cpu_usage_edge": data.get(
+                            "avg_cpu_usage_edge", data.get("avgCpuUsageEdge", 0.0)
+                        ),
                         "edge_profit": data.get("edge_profit"),
                         "marginal_profit": data.get("marginal_profit"),
                         "cumulative_net_profit": data.get("cumulative_net_profit"),
-                        "user_utility": data.get("user_utility", data.get("avg_user_utility")),
+                        "user_utility": data.get(
+                            "user_utility", data.get("avg_user_utility")
+                        ),
                         "active_ues": data.get("active_ues"),
                         "tasks_cloud": data.get("tasks_cloud", 0),
                         "tasks_cloud_ok": data.get("tasks_cloud_ok", 0),
@@ -1461,22 +1588,31 @@ async def _sync_redis_to_metrics():
                         "tasks_mist": data.get("tasks_mist", 0),
                         "tasks_mist_ok": data.get("tasks_mist_ok", 0),
                         "network_usage": data.get("network_usage", 0.0),
-                        "total_network_traffic_mb": data.get("total_network_traffic_mb", 0.0),
+                        "total_network_traffic_mb": data.get(
+                            "total_network_traffic_mb", 0.0
+                        ),
                         "avg_bandwidth_mbps": data.get("avg_bandwidth_mbps", 0.0),
                         "progress": data.get("progress", 0.0),
                     }
                     metrics_manager.add_timeseries_point(exp_id, point)
 
                     if data.get("edge_profit") is not None:
-                        metrics_manager.add_profit_point(exp_id, float(sim_time), float(data["edge_profit"]))
+                        metrics_manager.add_profit_point(
+                            exp_id, float(sim_time), float(data["edge_profit"])
+                        )
 
-                    utility_value = data.get("user_utility", data.get("avg_user_utility"))
+                    utility_value = data.get(
+                        "user_utility", data.get("avg_user_utility")
+                    )
                     if utility_value is not None:
-                        metrics_manager.add_utility_point(exp_id, float(sim_time), float(utility_value))
+                        metrics_manager.add_utility_point(
+                            exp_id, float(sim_time), float(utility_value)
+                        )
 
         except Exception as e:
             print(f"Error in stream metrics sync loop: {e}", flush=True)
             await asyncio.sleep(1.0)
+
 
 @app.get("/")
 async def read_root():
@@ -1544,6 +1680,7 @@ async def generate_config(req: ConfigRequest):
 
 class ConfigPayload(BaseModel):
     """Request model for JSON configuration."""
+
     config: dict
 
 
@@ -1574,7 +1711,6 @@ async def convert_config(req: ConfigPayload):
             "status": "success",
             "config": json.loads(ConfigAdapter.to_json_for_java(config)),
             "legacy": ConfigAdapter.to_legacy_dict(config),
-            "cli_args": ConfigAdapter.to_cli_args(config),
         }
     except Exception as e:
         return {"status": "error", "message": str(e)}
@@ -1631,7 +1767,8 @@ async def check_backend_target(req: TargetCheckRequest):
     return {
         "status": "success" if result.get("reachable") else "error",
         "data": {
-            "name": req.name or ("Local" if req.mode == "local" else req.target_host or "Remote"),
+            "name": req.name
+            or ("Local" if req.mode == "local" else req.target_host or "Remote"),
             "mode": req.mode,
             "access_method": req.access_method,
             "reachable": result.get("reachable", False),
@@ -1644,6 +1781,7 @@ async def check_backend_target(req: TargetCheckRequest):
 
 
 # Resource Estimation Endpoints
+
 
 @app.post("/api/resources/estimate")
 async def estimate_resources(req: ResourceEstimateRequest):
@@ -1699,7 +1837,7 @@ async def get_host_resources(req: TargetCheckRequest):
                 bastion_host=req.bastion_host,
                 bastion_user=req.bastion_user,
                 bastion_port=req.bastion_port,
-                use_ssh_config=req.use_ssh_config
+                use_ssh_config=req.use_ssh_config,
             )
 
         return {
@@ -1811,7 +1949,7 @@ async def get_default_config():
             "default_apptainer_sif": get_default_apptainer_sif(),
             "runtime_artifacts": get_runtime_artifact_defaults(),
             "runtime_paths": get_runtime_paths(),
-        }
+        },
     }
 
 
@@ -1828,7 +1966,11 @@ async def run_preflight_checks(req: ResourceEstimateRequest, target: str = "loca
     checker = get_preflight_checker()
 
     config = req.model_dump()
-    image_name = os.getenv("CES_DOCKER_IMAGE") or os.getenv("EISIM_DOCKER_IMAGE") or get_default_docker_image()
+    image_name = (
+        os.getenv("CES_DOCKER_IMAGE")
+        or os.getenv("EISIM_DOCKER_IMAGE")
+        or get_default_docker_image()
+    )
 
     results = await checker.run_all_checks(config, target, image_name)
 
@@ -1964,18 +2106,29 @@ def build_slurm_resource_plan(config: dict) -> dict:
 
 def _hydrate_runtime_artifact_defaults(data: dict) -> None:
     """Resolve system-managed runtime fields without overriding explicit input."""
-    mode = str(_remote_submission_value(data, "runtime_artifact_mode", "auto") or "auto").lower()
+    mode = str(
+        _remote_submission_value(data, "runtime_artifact_mode", "auto") or "auto"
+    ).lower()
     if mode != "auto":
         return
     defaults = get_runtime_artifact_defaults()
-    runtime = str(_remote_submission_value(data, "container_runtime", "docker") or "docker").lower()
+    runtime = str(
+        _remote_submission_value(data, "container_runtime", "docker") or "docker"
+    ).lower()
     if runtime == "docker":
-        if not _remote_submission_value(data, "container_image") and not _remote_submission_value(data, "docker_image"):
+        if not _remote_submission_value(
+            data, "container_image"
+        ) and not _remote_submission_value(data, "docker_image"):
             image = defaults["remote_docker_image"]
             _set_remote_submission_value(data, "container_image", image)
             _set_remote_submission_value(data, "docker_image", image)
-        if not _remote_submission_value(data, "container_digest") and defaults["remote_docker_digest"]:
-            _set_remote_submission_value(data, "container_digest", defaults["remote_docker_digest"])
+        if (
+            not _remote_submission_value(data, "container_digest")
+            and defaults["remote_docker_digest"]
+        ):
+            _set_remote_submission_value(
+                data, "container_digest", defaults["remote_docker_digest"]
+            )
         return
 
     if runtime != "apptainer":
@@ -1984,11 +2137,17 @@ def _hydrate_runtime_artifact_defaults(data: dict) -> None:
     sif_path = _remote_submission_value(data, "apptainer_sif_path")
     if not source and not sif_path:
         if defaults["apptainer_source"]:
-            _set_remote_submission_value(data, "container_image", defaults["apptainer_source"])
+            _set_remote_submission_value(
+                data, "container_image", defaults["apptainer_source"]
+            )
         elif defaults["apptainer_sif_path"]:
-            _set_remote_submission_value(data, "apptainer_sif_path", defaults["apptainer_sif_path"])
+            _set_remote_submission_value(
+                data, "apptainer_sif_path", defaults["apptainer_sif_path"]
+            )
         else:
-            remote_dir = str(_remote_submission_value(data, "remote_dir", "") or "").rstrip("/")
+            remote_dir = str(
+                _remote_submission_value(data, "remote_dir", "") or ""
+            ).rstrip("/")
             if remote_dir:
                 derived = posixpath.join(
                     remote_dir,
@@ -1996,20 +2155,38 @@ def _hydrate_runtime_artifact_defaults(data: dict) -> None:
                     defaults["apptainer_sif_filename"],
                 )
                 _set_remote_submission_value(data, "apptainer_sif_path", derived)
-    if not _remote_submission_value(data, "apptainer_sif_sha256") and defaults["apptainer_sif_sha256"]:
-        _set_remote_submission_value(data, "apptainer_sif_sha256", defaults["apptainer_sif_sha256"])
-    if not _remote_submission_value(data, "runtime_artifact_cache_dir") and defaults["runtime_artifact_cache_dir"]:
-        _set_remote_submission_value(data, "runtime_artifact_cache_dir", defaults["runtime_artifact_cache_dir"])
+    if (
+        not _remote_submission_value(data, "apptainer_sif_sha256")
+        and defaults["apptainer_sif_sha256"]
+    ):
+        _set_remote_submission_value(
+            data, "apptainer_sif_sha256", defaults["apptainer_sif_sha256"]
+        )
+    if (
+        not _remote_submission_value(data, "runtime_artifact_cache_dir")
+        and defaults["runtime_artifact_cache_dir"]
+    ):
+        _set_remote_submission_value(
+            data, "runtime_artifact_cache_dir", defaults["runtime_artifact_cache_dir"]
+        )
 
 
 def _hydrate_slurm_defaults(data: dict) -> None:
     if data.get("target") != "remote":
         return
-    scheduler = str(_remote_submission_value(data, "remote_scheduler", "direct") or "direct").strip().lower()
+    scheduler = (
+        str(_remote_submission_value(data, "remote_scheduler", "direct") or "direct")
+        .strip()
+        .lower()
+    )
     if scheduler != "slurm":
         return
 
-    mode = str(_remote_submission_value(data, "slurm_resource_mode", "auto") or "auto").strip().lower()
+    mode = (
+        str(_remote_submission_value(data, "slurm_resource_mode", "auto") or "auto")
+        .strip()
+        .lower()
+    )
     if mode == "manual":
         return
 
@@ -2027,7 +2204,9 @@ def _hydrate_slurm_defaults(data: dict) -> None:
             _set_remote_submission_value(data, "slurm_workdir", remote_dir)
     if not _remote_submission_has_key(data, "slurm_gres_gpu"):
         model = str(data.get("pricing_model") or "").upper()
-        _set_remote_submission_value(data, "slurm_gres_gpu", "v100:1" if model == "DDPG" else "")
+        _set_remote_submission_value(
+            data, "slurm_gres_gpu", "v100:1" if model == "DDPG" else ""
+        )
 
 
 def _validate_remote_config(data: dict) -> None:
@@ -2053,7 +2232,9 @@ def _validate_publication_runtime_config(data: dict) -> None:
     """Reject mutable or incomplete runtime identities before costly publication runs."""
     if not bool(data.get("publication_evidence_required", False)):
         return
-    runtime = str(_remote_submission_value(data, "container_runtime", "docker") or "docker").lower()
+    runtime = str(
+        _remote_submission_value(data, "container_runtime", "docker") or "docker"
+    ).lower()
     if bool(_remote_submission_value(data, "runtime_artifact_allow_mutable", False)):
         raise HTTPException(
             status_code=400,
@@ -2083,7 +2264,9 @@ def _validate_publication_runtime_config(data: dict) -> None:
                     "publication Docker runs require container_digest or an @sha256 image reference"
                 )
         else:
-            raise RuntimeArtifactError(f"unsupported publication container runtime: {runtime}")
+            raise RuntimeArtifactError(
+                f"unsupported publication container runtime: {runtime}"
+            )
     except RuntimeArtifactError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -2102,7 +2285,9 @@ async def enqueue_experiment(req: ConfigRequest):
     _validate_publication_runtime_config(data)
 
     if req.hetero_configs:
-        data["hetero_configs"] = {k: v.model_dump() for k, v in req.hetero_configs.items()}
+        data["hetero_configs"] = {
+            k: v.model_dump() for k, v in req.hetero_configs.items()
+        }
     if req.homo_config:
         data["homo_config"] = req.homo_config.model_dump()
     if req.ddpg_config:
@@ -2139,6 +2324,7 @@ async def enqueue_experiment(req: ConfigRequest):
 
 class BatchEnqueueRequest(BaseModel):
     """Request model for batch-enqueueing one experiment per pricing model."""
+
     topology: str = "C"
     server_count: int = 20
     heterogeneous: bool = False
@@ -2160,7 +2346,11 @@ class BatchEnqueueRequest(BaseModel):
     @classmethod
     def normalize_pricing_models(cls, values: List[str]) -> List[str]:
         normalized = [canonicalize_pricing_model(v) for v in values]
-        invalid = [orig for orig, norm in zip(values, normalized) if norm not in PUBLIC_PRICING_MODELS]
+        invalid = [
+            orig
+            for orig, norm in zip(values, normalized)
+            if norm not in PUBLIC_PRICING_MODELS
+        ]
         if invalid:
             raise ValueError(f"Invalid pricing models: {invalid}")
         return [norm for norm in normalized if norm]
@@ -2178,7 +2368,9 @@ async def batch_enqueue_experiments(req: BatchEnqueueRequest):
     base["action"] = "both"
 
     if req.hetero_configs:
-        base["hetero_configs"] = {k: v.model_dump() for k, v in req.hetero_configs.items()}
+        base["hetero_configs"] = {
+            k: v.model_dump() for k, v in req.hetero_configs.items()
+        }
     if req.homo_config:
         base["homo_config"] = req.homo_config.model_dump()
     if req.resource_spec:
@@ -2192,14 +2384,6 @@ async def batch_enqueue_experiments(req: BatchEnqueueRequest):
         exp_ids.append(exp_id)
 
     return {"exp_ids": exp_ids, "status": "batched_queued", "count": len(exp_ids)}
-
-
-
-
-
-
-
-
 
 
 @app.get("/api/queue/batch-metrics")
@@ -2237,9 +2421,13 @@ async def get_batch_metrics(ids: str = ""):
             "topology": config.get("topology"),
             "serverCount": config.get("server_count"),
             "deviceCount": config.get("device_count"),
-            "targetName": config.get("target_name") or backend_target.get("name") or backend_target.get("targetName"),
-            "containerRuntime": config.get("container_runtime") or backend_target.get("containerRuntime"),
-            "remoteScheduler": config.get("remote_scheduler") or backend_target.get("remoteScheduler"),
+            "targetName": config.get("target_name")
+            or backend_target.get("name")
+            or backend_target.get("targetName"),
+            "containerRuntime": config.get("container_runtime")
+            or backend_target.get("containerRuntime"),
+            "remoteScheduler": config.get("remote_scheduler")
+            or backend_target.get("remoteScheduler"),
             "experimentName": config.get("experiment_name") or config.get("experiment"),
             "campaignName": config.get("campaign_name"),
             "executionMode": config.get("execution_mode") or config.get("mode"),
@@ -2274,24 +2462,30 @@ async def get_batch_metrics(ids: str = ""):
 async def list_experiments():
     return await queue_manager.get_all_experiments()
 
+
 @app.get("/api/queue/active")
 async def get_active_experiments(limit: int = 2000):
     """Get IDs of currently running experiments."""
     try:
         safe_limit = max(1, min(int(limit), 5000))
-        experiments = await get_experiments_by_statuses(["running", "queued"], limit=safe_limit)
+        experiments = await get_experiments_by_statuses(
+            ["running", "queued"], limit=safe_limit
+        )
         active_ids = [exp.get("id") for exp in experiments if exp.get("id")]
     except Exception as e:
         print(f"Error fetching active experiments: {e}")
         active_ids = []
     return {"status": "success", "data": active_ids}
 
+
 @app.get("/api/queue/active-status")
 async def get_active_experiments_status(limit: int = 500):
     """Get status details for all running/queued experiments."""
     try:
         safe_limit = max(1, min(int(limit), 5000))
-        experiments = await get_experiments_by_statuses(["running", "queued"], limit=safe_limit)
+        experiments = await get_experiments_by_statuses(
+            ["running", "queued"], limit=safe_limit
+        )
     except Exception as e:
         print(f"Error fetching active status: {e}")
         return {"status": "success", "data": []}
@@ -2303,37 +2497,48 @@ async def get_active_experiments_status(limit: int = 500):
         if not isinstance(backend_target, dict):
             backend_target = {}
         container_id = exp.get("container_id") or ""
-        remote_job_id = container_id.split("slurm:", 1)[1].strip() if isinstance(container_id, str) and container_id.startswith("slurm:") else ""
+        remote_job_id = (
+            container_id.split("slurm:", 1)[1].strip()
+            if isinstance(container_id, str) and container_id.startswith("slurm:")
+            else ""
+        )
         target_name = (
             config.get("target_name")
             or backend_target.get("name")
             or backend_target.get("targetName")
         )
-        result.append({
-            "id": exp.get("id"),
-            "status": exp.get("status"),
-            "pricingModel": config.get("pricing_model", "N/A"),
-            "duration": config.get("duration", 0),
-            "createdAt": exp.get("created_at"),
-            "startedAt": exp.get("started_at"),
-            "completedAt": exp.get("completed_at"),
-            "loadPattern": config.get("load_pattern", "steady"),
-            "targetName": target_name,
-            "targetHost": config.get("target_host") or backend_target.get("targetHost") or backend_target.get("host"),
-            "containerRuntime": config.get("container_runtime") or backend_target.get("containerRuntime"),
-            "remoteScheduler": config.get("remote_scheduler") or backend_target.get("remoteScheduler"),
-            "remoteJobId": remote_job_id,
-            # Enriched fields for filtering / display
-            "topology": config.get("topology"),
-            "serverCount": config.get("server_count"),
-            "deviceCount": config.get("device_count"),
-            "heterogeneous": config.get("heterogeneous"),
-            "executionMode": config.get("execution_mode") or config.get("mode"),
-            "seed": config.get("seed"),
-            "experimentName": config.get("experiment_name") or config.get("experiment"),
-            "campaignName": config.get("campaign_name"),
-            "batchId": config.get("batch_id") or config.get("batchId"),
-        })
+        result.append(
+            {
+                "id": exp.get("id"),
+                "status": exp.get("status"),
+                "pricingModel": config.get("pricing_model", "N/A"),
+                "duration": config.get("duration", 0),
+                "createdAt": exp.get("created_at"),
+                "startedAt": exp.get("started_at"),
+                "completedAt": exp.get("completed_at"),
+                "loadPattern": config.get("load_pattern", "steady"),
+                "targetName": target_name,
+                "targetHost": config.get("target_host")
+                or backend_target.get("targetHost")
+                or backend_target.get("host"),
+                "containerRuntime": config.get("container_runtime")
+                or backend_target.get("containerRuntime"),
+                "remoteScheduler": config.get("remote_scheduler")
+                or backend_target.get("remoteScheduler"),
+                "remoteJobId": remote_job_id,
+                # Enriched fields for filtering / display
+                "topology": config.get("topology"),
+                "serverCount": config.get("server_count"),
+                "deviceCount": config.get("device_count"),
+                "heterogeneous": config.get("heterogeneous"),
+                "executionMode": config.get("execution_mode") or config.get("mode"),
+                "seed": config.get("seed"),
+                "experimentName": config.get("experiment_name")
+                or config.get("experiment"),
+                "campaignName": config.get("campaign_name"),
+                "batchId": config.get("batch_id") or config.get("batchId"),
+            }
+        )
     return {"status": "success", "data": result}
 
 
@@ -2351,7 +2556,9 @@ async def get_experiment(exp_id: str):
         raise HTTPException(status_code=404, detail="Experiment not found")
     experiment = dict(experiment)
     _attach_queue_runtime_metadata(experiment)
-    artifacts_dir = os.path.join(os.path.dirname(__file__), "data", "simulations", exp_id)
+    artifacts_dir = os.path.join(
+        os.path.dirname(__file__), "data", "simulations", exp_id
+    )
     experiment["container_log_file"] = os.path.join(
         os.path.dirname(__file__), "data", "container_logs", f"{exp_id}.log"
     )
@@ -2378,7 +2585,9 @@ def _attach_queue_runtime_metadata(experiment: Dict[str, Any]) -> None:
 
 
 def _container_log_file_path(exp_id: str) -> str:
-    return os.path.join(os.path.dirname(__file__), "data", "container_logs", f"{exp_id}.log")
+    return os.path.join(
+        os.path.dirname(__file__), "data", "container_logs", f"{exp_id}.log"
+    )
 
 
 def _read_container_log_tail(exp_id: str, limit: int = 10000) -> List[str]:
@@ -2404,18 +2613,28 @@ async def get_experiment_snapshot(exp_id: str):
     Returns: meta, summary, logs, timeseries, profit — all in one response.
     The frontend should call this ONCE on mount, then rely on WebSocket for updates.
     """
-    experiment = await queue_manager.get_experiment_status(exp_id)
+    try:
+        experiment = await queue_manager.get_experiment_status(exp_id)
+    except Exception:
+        from services.database import get_experiment
+
+        experiment = await get_experiment(exp_id)
     if not experiment:
         raise HTTPException(status_code=404, detail="Experiment not found")
 
     experiment = dict(experiment)
     _attach_queue_runtime_metadata(experiment)
-    artifacts_dir = os.path.join(os.path.dirname(__file__), "data", "simulations", exp_id)
+    artifacts_dir = os.path.join(
+        os.path.dirname(__file__), "data", "simulations", exp_id
+    )
     experiment["container_log_file"] = _container_log_file_path(exp_id)
     experiment["artifacts_dir"] = artifacts_dir
 
     # Logs from Redis, with host-file fallback for historical runs.
-    logs_list = await metrics_streamer.get_logs_for_experiment(exp_id, limit=10000)
+    try:
+        logs_list = await metrics_streamer.get_logs_for_experiment(exp_id, limit=10000)
+    except Exception:
+        logs_list = []
     if not logs_list:
         logs_list = _read_container_log_tail(exp_id, limit=10000)
 
@@ -2492,6 +2711,94 @@ async def get_experiment_logs(exp_id: str, limit: int = 10000):
     return {"status": "success", "logs": logs}
 
 
+@app.get("/api/queue/{exp_id}/failure-diagnostics")
+async def get_experiment_failure_diagnostics(exp_id: str):
+    """Return the durable automatic diagnosis without downloading logs."""
+    from services import database
+    from services.diagnostics import capture_failure_safely
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", exp_id):
+        raise HTTPException(status_code=400, detail="Invalid experiment ID")
+    experiment = await database.get_experiment(exp_id)
+    if not experiment:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    if str(experiment.get("status", "")).lower() != "failed":
+        return {"status": "not_failed", "data": None}
+    report = await database.get_failure_diagnostics(exp_id)
+    if not report or not report.get("capture", {}).get("live_attempted"):
+        # Backfill historical failures and recover a capture interrupted by a restart.
+        report = await capture_failure_safely(exp_id, include_live=True)
+    if not report:
+        return {"status": "pending", "data": None}
+    return {
+        "status": "ready",
+        "data": {
+            "failure": report["failure"],
+            "collected_at": report["collected_at"],
+            "first_captured_at": report.get("first_captured_at"),
+            "capture": report["capture"],
+        },
+    }
+
+
+@app.get("/api/queue/{exp_id}/diagnostics")
+async def download_experiment_diagnostics(exp_id: str, request: Request):
+    """Export troubleshooting evidence for any run, including failed admission."""
+    from services.diagnostics import build_report
+    from services import openshift_runner, database
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", exp_id):
+        raise HTTPException(status_code=400, detail="Invalid experiment ID")
+    experiment = await queue_manager.get_experiment_status(exp_id)
+    if not experiment:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    if str(experiment.get("status", "")).lower() == "failed":
+        stored = await database.get_failure_diagnostics(exp_id)
+        if stored:
+            body = json.dumps(stored, indent=2, default=str)
+            return Response(
+                body,
+                media_type="application/json",
+                headers={
+                    "Content-Disposition": f'attachment; filename="ces-diagnostics-{exp_id}.json"',
+                    "Cache-Control": "no-store",
+                },
+            )
+    experiment = dict(experiment)
+    _attach_queue_runtime_metadata(experiment)
+    try:
+        logs = await metrics_streamer.get_logs_for_experiment(exp_id, limit=10000)
+    except Exception:
+        logs = []
+    if not logs:
+        logs = _read_container_log_tail(exp_id, limit=10000)
+    runtime = await get_runtime_status(request)
+    quota = {"status": "not_applicable"}
+    if openshift_runner.enabled():
+        try:
+            statuses = await asyncio.to_thread(
+                openshift_runner._quota_statuses, openshift_runner._namespace()
+            )
+            quota = {
+                "status": "success",
+                "quotas": [{"name": name, **status} for name, status in statuses],
+            }
+        except Exception as exc:
+            # An unavailable cluster must not prevent export of the original failure.
+            quota = {"status": "unavailable", "message": str(exc)}
+    body = json.dumps(
+        build_report(experiment, logs, runtime, quota), indent=2, default=str
+    )
+    return Response(
+        body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="ces-diagnostics-{exp_id}.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.get("/api/queue/{exp_id}/container-log-file")
 async def get_container_log_file_info(exp_id: str):
     """
@@ -2507,7 +2814,10 @@ async def get_container_log_file_info(exp_id: str):
             tail = [line.rstrip("\n") for line in tail]
         except Exception:
             tail = []
-    return {"status": "success", "data": {"path": log_path, "exists": exists, "tail": tail}}
+    return {
+        "status": "success",
+        "data": {"path": log_path, "exists": exists, "tail": tail},
+    }
 
 
 @app.get("/api/queue/{exp_id}/artifacts")
@@ -2519,8 +2829,12 @@ async def get_experiment_artifacts_info(exp_id: str):
     if not experiment:
         raise HTTPException(status_code=404, detail="Experiment not found")
 
-    artifacts_dir = os.path.join(os.path.dirname(__file__), "data", "simulations", exp_id)
-    output_dirs = experiment.get("output_dirs", []) if isinstance(experiment, dict) else []
+    artifacts_dir = os.path.join(
+        os.path.dirname(__file__), "data", "simulations", exp_id
+    )
+    output_dirs = (
+        experiment.get("output_dirs", []) if isinstance(experiment, dict) else []
+    )
 
     entries: List[str] = []
     if os.path.isdir(artifacts_dir):
@@ -2535,7 +2849,9 @@ async def get_experiment_artifacts_info(exp_id: str):
             "path": artifacts_dir,
             "exists": os.path.isdir(artifacts_dir),
             "entries": entries,
-            "container_log_file": os.path.join(os.path.dirname(__file__), "data", "container_logs", f"{exp_id}.log"),
+            "container_log_file": os.path.join(
+                os.path.dirname(__file__), "data", "container_logs", f"{exp_id}.log"
+            ),
             "output_dirs": output_dirs,
         },
     }
@@ -2627,6 +2943,7 @@ def _copy_portable_run_evidence(
         )
     return copied
 
+
 @app.get("/api/queue/{exp_id}/download")
 async def download_experiment_outputs(exp_id: str):
     experiment = await queue_manager.get_experiment_status(exp_id)
@@ -2634,11 +2951,16 @@ async def download_experiment_outputs(exp_id: str):
         raise HTTPException(status_code=404, detail="Experiment not found")
 
     if experiment.get("status") != "completed":
-        raise HTTPException(status_code=400, detail="Experiment must be completed to download outputs")
+        raise HTTPException(
+            status_code=400, detail="Experiment must be completed to download outputs"
+        )
 
     output_dirs = experiment.get("output_dirs", [])
     if not output_dirs:
-        raise HTTPException(status_code=404, detail="No output tracking information found for this experiment")
+        raise HTTPException(
+            status_code=404,
+            detail="No output tracking information found for this experiment",
+        )
 
     # Deduplicate output_dirs while preserving order
     seen = set()
@@ -2666,7 +2988,9 @@ async def download_experiment_outputs(exp_id: str):
                     total_files += len(files)
 
         # Include experiment config JSON if available in artifacts dir
-        artifacts_dir = os.path.join(os.path.dirname(__file__), "data", "simulations", exp_id)
+        artifacts_dir = os.path.join(
+            os.path.dirname(__file__), "data", "simulations", exp_id
+        )
         config_path = os.path.join(artifacts_dir, "experiment_config.json")
         if os.path.isfile(config_path):
             shutil.copy2(config_path, os.path.join(temp_dir, "experiment_config.json"))
@@ -2684,14 +3008,17 @@ async def download_experiment_outputs(exp_id: str):
         )
 
         if total_files == 0:
-            raise HTTPException(status_code=404, detail="Output directories exist but contain no files. The simulation may have failed or been stopped early.")
+            raise HTTPException(
+                status_code=404,
+                detail="Output directories exist but contain no files. The simulation may have failed or been stopped early.",
+            )
 
         # Create ZIP archive
         zip_path = os.path.join(tempfile.gettempdir(), f"eisim_simulation_{exp_id}.zip")
         if os.path.exists(zip_path):
             os.remove(zip_path)
 
-        shutil.make_archive(zip_path.replace('.zip', ''), 'zip', temp_dir)
+        shutil.make_archive(zip_path.replace(".zip", ""), "zip", temp_dir)
 
         # Calculate SHA256 checksum
         sha256_hash = hashlib.sha256()
@@ -2705,13 +3032,14 @@ async def download_experiment_outputs(exp_id: str):
             path=zip_path,
             filename=f"eisim_simulation_{exp_id}.zip",
             media_type="application/zip",
-            headers={"X-Checksum-SHA256": checksum}
+            headers={"X-Checksum-SHA256": checksum},
         )
-        
+
     finally:
         # Cleanup the temp directory used for staging
         if os.path.exists(temp_dir):
             shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 @app.get("/api/queue/{exp_id}/config")
 async def download_experiment_config(exp_id: str):
@@ -2721,7 +3049,9 @@ async def download_experiment_config(exp_id: str):
         raise HTTPException(status_code=404, detail="Experiment not found")
 
     # Look for config in artifacts dir
-    artifacts_dir = os.path.join(os.path.dirname(__file__), "data", "simulations", exp_id)
+    artifacts_dir = os.path.join(
+        os.path.dirname(__file__), "data", "simulations", exp_id
+    )
     config_path = os.path.join(artifacts_dir, "experiment_config.json")
 
     # Fallback: check symlinked config.json
@@ -2731,7 +3061,9 @@ async def download_experiment_config(exp_id: str):
             config_path = os.path.realpath(config_path)
 
     if not os.path.isfile(config_path):
-        raise HTTPException(status_code=404, detail="Configuration file not found for this experiment")
+        raise HTTPException(
+            status_code=404, detail="Configuration file not found for this experiment"
+        )
 
     # Calculate checksum
     sha256_hash = hashlib.sha256()
@@ -2744,8 +3076,9 @@ async def download_experiment_config(exp_id: str):
         path=config_path,
         filename=f"eisim_config_{exp_id}.json",
         media_type="application/json",
-        headers={"X-Checksum-SHA256": checksum}
+        headers={"X-Checksum-SHA256": checksum},
     )
+
 
 @app.get("/api/queue/{exp_id}/summary-metrics")
 async def get_experiment_summary_metrics(exp_id: str):
@@ -2760,7 +3093,11 @@ async def get_experiment_summary_metrics(exp_id: str):
     if not os.path.exists(out_eval):
         return {"status": "pending", "data": {}}
 
-    subdirs = [os.path.join(out_eval, d) for d in os.listdir(out_eval) if os.path.isdir(os.path.join(out_eval, d))]
+    subdirs = [
+        os.path.join(out_eval, d)
+        for d in os.listdir(out_eval)
+        if os.path.isdir(os.path.join(out_eval, d))
+    ]
     if not subdirs:
         return {"status": "pending", "data": {}}
 
@@ -2778,20 +3115,25 @@ async def get_experiment_summary_metrics(exp_id: str):
         row = df.iloc[0]
         total = _safe_int_num(row.get("Number of generated tasks", 0))
         successful = _safe_int_num(row.get("Tasks successfully executed", 0))
-        
+
         return {
             "status": "success",
             "data": {
                 "successRate": (successful / total * 100) if total > 0 else 0,
                 "avgDelay": _safe_num(row.get("Average execution delay (s)", 0)),
-                "energyConsumption": _safe_num(row.get("Energy consumption of computing nodes (Wh)", 0)),
-                "profit": _safe_num(row.get("Total Profit", row.get("Total profit", 0))),
+                "energyConsumption": _safe_num(
+                    row.get("Energy consumption of computing nodes (Wh)", 0)
+                ),
+                "profit": _safe_num(
+                    row.get("Total Profit", row.get("Total profit", 0))
+                ),
                 "generatedTasks": total,
-                "successfulTasks": successful
-            }
+                "successfulTasks": successful,
+            },
         }
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
 
 @app.get("/api/queue/{exp_id}/comparison")
 async def get_experiment_comparison_data(exp_id: str, other_ids: str = ""):
@@ -2803,7 +3145,8 @@ async def get_experiment_comparison_data(exp_id: str, other_ids: str = ""):
     results = {}
     for eid in all_ids:
         experiment = await queue_manager.get_experiment_status(eid)
-        if not experiment: continue
+        if not experiment:
+            continue
 
         metrics = await get_experiment_summary_metrics(eid)
         profit_data = await get_experiment_profit(eid)
@@ -2812,25 +3155,28 @@ async def get_experiment_comparison_data(exp_id: str, other_ids: str = ""):
             "config": experiment.get("config", {}),
             "metrics": metrics.get("data", {}),
             "profit": profit_data.get("data", []),
-            "status": experiment.get("status")
+            "status": experiment.get("status"),
         }
 
     return {"status": "success", "data": results}
+
 
 def is_run_completed(run_dir):
     """Check if a simulation run directory has completed successfully by looking for simulation result CSVs."""
     if not os.path.isdir(run_dir):
         return False
     # Check for Parallel or Sequential simulation CSV markers
-    markers = glob.glob(os.path.join(run_dir, "Parallel_simulation_*.csv")) + \
-              glob.glob(os.path.join(run_dir, "Sequential_simulation.csv"))
+    markers = glob.glob(os.path.join(run_dir, "Parallel_simulation_*.csv")) + glob.glob(
+        os.path.join(run_dir, "Sequential_simulation.csv")
+    )
     return len(markers) > 0
 
 
 def _get_summary_csv_files(run_dir: str) -> List[str]:
     """Return summary CSV markers for completed runs (parallel or sequential mode)."""
-    return glob.glob(os.path.join(run_dir, "Parallel_simulation_*.csv")) + \
-           glob.glob(os.path.join(run_dir, "Sequential_simulation.csv"))
+    return glob.glob(os.path.join(run_dir, "Parallel_simulation_*.csv")) + glob.glob(
+        os.path.join(run_dir, "Sequential_simulation.csv")
+    )
 
 
 def _run_dir_has_artifacts(run_dir: str) -> bool:
@@ -2923,7 +3269,9 @@ def _resolve_eval_output_dir(output_dirs: List[str]) -> Optional[str]:
     return None
 
 
-def _resolve_latest_eval_run_dir(output_dirs: List[str], *, include_incomplete: bool) -> Optional[str]:
+def _resolve_latest_eval_run_dir(
+    output_dirs: List[str], *, include_incomplete: bool
+) -> Optional[str]:
     """Resolve the most recent evaluation run leaf for GUI reads."""
     eval_root = _resolve_eval_output_dir(output_dirs)
     if not eval_root or not os.path.isdir(eval_root):
@@ -2942,6 +3290,7 @@ def _resolve_latest_eval_run_dir(output_dirs: List[str], *, include_incomplete: 
             return run_dir
     return None
 
+
 @app.get("/api/queue/{exp_id}/profit")
 async def get_experiment_profit(exp_id: str):
     experiment = await queue_manager.get_experiment_status(exp_id)
@@ -2956,62 +3305,63 @@ async def get_experiment_profit(exp_id: str):
 
     output_dirs = experiment.get("output_dirs", [])
     latest_run = _resolve_latest_eval_run_dir(output_dirs, include_incomplete=is_active)
-    
+
     if not latest_run or not os.path.exists(latest_run):
         return {"status": "pending", "data": []}
-    
+
     # Process only the latest valid round for a "self-contained" view
     full_timeseries = []
-    
+
     try:
         # Look for all Pricelogs subdirectories in this run
-        price_log_dirs = [os.path.join(latest_run, d) for d in os.listdir(latest_run) 
-                          if os.path.isdir(os.path.join(latest_run, d)) and d.startswith("Pricelogs_")]
+        price_log_dirs = [
+            os.path.join(latest_run, d)
+            for d in os.listdir(latest_run)
+            if os.path.isdir(os.path.join(latest_run, d)) and d.startswith("Pricelogs_")
+        ]
         if not price_log_dirs:
             return {"status": "success", "data": []}
-            
-        round_data = {} # SimTime -> Profit in this round
-        
+
+        round_data = {}  # SimTime -> Profit in this round
+
         config = experiment.get("config", {})
-        duration = config.get("duration", 60) # duration is in minutes in config
+        duration = config.get("duration", 60)  # duration is in minutes in config
 
         for pld in price_log_dirs:
             csv_files = glob.glob(os.path.join(pld, "dc*_log.csv"))
             for f in csv_files:
                 try:
                     df = pd.read_csv(f)
-                    if 'SimTime' in df.columns and 'Profit' in df.columns:
-                        df['SimTime'] = pd.to_numeric(df['SimTime'], errors='coerce')
-                        df['Profit'] = pd.to_numeric(df['Profit'], errors='coerce')
-                        df = df.dropna(subset=['SimTime', 'Profit'])
-                        
+                    if "SimTime" in df.columns and "Profit" in df.columns:
+                        df["SimTime"] = pd.to_numeric(df["SimTime"], errors="coerce")
+                        df["Profit"] = pd.to_numeric(df["Profit"], errors="coerce")
+                        df = df.dropna(subset=["SimTime", "Profit"])
+
                         for _, row in df.iterrows():
-                            t = float(row['SimTime'])
+                            t = float(row["SimTime"])
                             if duration > 0:
-                                t = min(t, duration * 60) 
-                            p = float(row['Profit'])
+                                t = min(t, duration * 60)
+                            p = float(row["Profit"])
                             round_data[t] = round_data.get(t, 0.0) + p
                 except Exception as e:
                     print(f"Error parsing {f}: {e}")
-        
+
         if not round_data:
             return {"status": "success", "data": []}
-            
+
         # Convert round data to sorted list
         sorted_times = sorted(round_data.keys())
-        
+
         current_cumulative = 0.0
         for t in sorted_times:
             p = round_data[t]
             current_cumulative += p
-            full_timeseries.append({
-                "time": t, 
-                "profit": current_cumulative
-            })
+            full_timeseries.append({"time": t, "profit": current_cumulative})
 
         return {"status": "success", "data": full_timeseries}
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
 
 @app.get("/api/queue/{exp_id}/metrics")
 async def get_experiment_metrics(exp_id: str):
@@ -3069,10 +3419,18 @@ async def get_experiment_metrics(exp_id: str):
             if parsed and parsed.get("summary"):
                 live_metrics = parsed["summary"]
                 metrics = _build_metrics_from_live(live_metrics)
-                metrics["totalExecutionDelay"] = live_metrics.get("totalExecutionDelay", metrics["totalExecutionDelay"])
-                metrics["totalWaitingTime"] = live_metrics.get("totalWaitingTime", metrics["totalWaitingTime"])
-                metrics["avgExecutionDelay"] = live_metrics.get("avgExecutionDelay", metrics["avgExecutionDelay"])
-                metrics["avgWaitingTime"] = live_metrics.get("avgWaitingTime", metrics["avgWaitingTime"])
+                metrics["totalExecutionDelay"] = live_metrics.get(
+                    "totalExecutionDelay", metrics["totalExecutionDelay"]
+                )
+                metrics["totalWaitingTime"] = live_metrics.get(
+                    "totalWaitingTime", metrics["totalWaitingTime"]
+                )
+                metrics["avgExecutionDelay"] = live_metrics.get(
+                    "avgExecutionDelay", metrics["avgExecutionDelay"]
+                )
+                metrics["avgWaitingTime"] = live_metrics.get(
+                    "avgWaitingTime", metrics["avgWaitingTime"]
+                )
                 return {"status": "success", "data": metrics}
         except Exception:
             pass
@@ -3113,12 +3471,26 @@ async def get_experiment_metrics(exp_id: str):
                 waiting_acc += float(m.get("TotalWaitingTime", 0.0))
                 offloaded_acc += int(m.get("OffloadedTasks", 0))
                 energy_latest = float(m.get("EnergyWh", 0.0))
-                cumulative_profit_latest = float(m.get("cumulative_net_profit", m.get("edge_profit", cumulative_profit_latest)))
-                marginal_profit_latest = float(m.get("marginal_profit", marginal_profit_latest))
+                cumulative_profit_latest = float(
+                    m.get(
+                        "cumulative_net_profit",
+                        m.get("edge_profit", cumulative_profit_latest),
+                    )
+                )
+                marginal_profit_latest = float(
+                    m.get("marginal_profit", marginal_profit_latest)
+                )
                 user_utility_latest = float(m.get("user_utility", user_utility_latest))
                 active_ues_latest = int(m.get("active_ues", active_ues_latest))
-                avg_cpu_usage_latest = float(m.get("avg_cpu_usage", m.get("avgCpuUsage", avg_cpu_usage_latest)))
-                avg_cpu_usage_edge_latest = float(m.get("avg_cpu_usage_edge", m.get("avgCpuUsageEdge", avg_cpu_usage_edge_latest)))
+                avg_cpu_usage_latest = float(
+                    m.get("avg_cpu_usage", m.get("avgCpuUsage", avg_cpu_usage_latest))
+                )
+                avg_cpu_usage_edge_latest = float(
+                    m.get(
+                        "avg_cpu_usage_edge",
+                        m.get("avgCpuUsageEdge", avg_cpu_usage_edge_latest),
+                    )
+                )
 
             live_metrics = {
                 "totalTasks": total_acc,
@@ -3166,7 +3538,8 @@ async def get_experiment_metrics(exp_id: str):
 
     # For completed experiments, also check for final stress test metrics (NOT tmp_checkpoint files)
     stress_files = [
-        f for f in glob.glob(os.path.join(latest_run, "stress_test_metrics_*.csv"))
+        f
+        for f in glob.glob(os.path.join(latest_run, "stress_test_metrics_*.csv"))
         if not os.path.basename(f).startswith("tmp_checkpoint_")
     ]
 
@@ -3191,16 +3564,40 @@ async def get_experiment_metrics(exp_id: str):
                     sdf = pd.read_csv(latest_stress)
                     if not sdf.empty:
                         # Sum up all the rows
-                        total_tasks = sdf["TotalTasks"].sum() if "TotalTasks" in sdf.columns else 0
-                        failed_tasks = sdf["FailedDelayTasks"].sum() if "FailedDelayTasks" in sdf.columns else 0
+                        total_tasks = (
+                            sdf["TotalTasks"].sum()
+                            if "TotalTasks" in sdf.columns
+                            else 0
+                        )
+                        failed_tasks = (
+                            sdf["FailedDelayTasks"].sum()
+                            if "FailedDelayTasks" in sdf.columns
+                            else 0
+                        )
                         live_metrics = {
                             "totalTasks": int(total_tasks),
                             "tasksFailedDelay": int(failed_tasks),
-                            "offloadedTasks": int(sdf["OffloadedTasks"].sum()) if "OffloadedTasks" in sdf.columns else 0,
-                            "totalExecutionDelay": float(sdf["TotalExecutionDelay"].sum()) if "TotalExecutionDelay" in sdf.columns else 0.0,
-                            "totalWaitingTime": float(sdf["TotalWaitingTime"].sum()) if "TotalWaitingTime" in sdf.columns else 0.0,
-                            "energyConsumption": float(sdf["EnergyWh"].iloc[-1]) if "EnergyWh" in sdf.columns else 0.0,
-                            "tasksSuccessful": int(total_tasks - failed_tasks)
+                            "offloadedTasks": (
+                                int(sdf["OffloadedTasks"].sum())
+                                if "OffloadedTasks" in sdf.columns
+                                else 0
+                            ),
+                            "totalExecutionDelay": (
+                                float(sdf["TotalExecutionDelay"].sum())
+                                if "TotalExecutionDelay" in sdf.columns
+                                else 0.0
+                            ),
+                            "totalWaitingTime": (
+                                float(sdf["TotalWaitingTime"].sum())
+                                if "TotalWaitingTime" in sdf.columns
+                                else 0.0
+                            ),
+                            "energyConsumption": (
+                                float(sdf["EnergyWh"].iloc[-1])
+                                if "EnergyWh" in sdf.columns
+                                else 0.0
+                            ),
+                            "tasksSuccessful": int(total_tasks - failed_tasks),
                         }
             except Exception as e:
                 print(f"Error parsing stress metrics: {e}")
@@ -3210,33 +3607,69 @@ async def get_experiment_metrics(exp_id: str):
 
         # Use legacy summary CSV values directly (no cross-file aggregation).
         if base is not None:
-            total_network_traffic = _safe_num(base.get("Total network traffic (MBytes)", 0) or 0)
+            total_network_traffic = _safe_num(
+                base.get("Total network traffic (MBytes)", 0) or 0
+            )
             if total_network_traffic == 0:
-                total_network_traffic = _safe_num(base.get(" Total network traffic (MBytes)", 0) or 0)
+                total_network_traffic = _safe_num(
+                    base.get(" Total network traffic (MBytes)", 0) or 0
+                )
             metrics = {
                 "orchestration": str(base.get("Orchestration architecture", "N/A")),
                 "algorithm": str(base.get("Orchestration algorithm", "N/A")),
                 "edgeDeviceCount": _safe_int_num(base.get("Edge devices count", 0)),
-                "totalTasks": _safe_int_num(base.get("Number of generated tasks", 0) or 0),
-                "tasksSuccessful": _safe_int_num(base.get("Tasks successfully executed", 0) or 0),
-                "tasksFailed": _safe_int_num(base.get("Task not executed (No resources available or long waiting time)", 0) or 0),
-                "tasksFailedDelay": _safe_int_num(base.get("Tasks failed (delay)", 0) or 0),
-                "totalExecutionDelay": _safe_num(base.get("Total tasks execution delay (s)", 0) or 0),
-                "avgExecutionDelay": _safe_num(base.get("Average execution delay (s)", 0) or 0),
-                "totalWaitingTime": _safe_num(base.get("Total tasks waiting time (s)", 0) or 0),
-                "avgWaitingTime": _safe_num(base.get("Average waiting time (s)", 0) or 0),
+                "totalTasks": _safe_int_num(
+                    base.get("Number of generated tasks", 0) or 0
+                ),
+                "tasksSuccessful": _safe_int_num(
+                    base.get("Tasks successfully executed", 0) or 0
+                ),
+                "tasksFailed": _safe_int_num(
+                    base.get(
+                        "Task not executed (No resources available or long waiting time)",
+                        0,
+                    )
+                    or 0
+                ),
+                "tasksFailedDelay": _safe_int_num(
+                    base.get("Tasks failed (delay)", 0) or 0
+                ),
+                "totalExecutionDelay": _safe_num(
+                    base.get("Total tasks execution delay (s)", 0) or 0
+                ),
+                "avgExecutionDelay": _safe_num(
+                    base.get("Average execution delay (s)", 0) or 0
+                ),
+                "totalWaitingTime": _safe_num(
+                    base.get("Total tasks waiting time (s)", 0) or 0
+                ),
+                "avgWaitingTime": _safe_num(
+                    base.get("Average waiting time (s)", 0) or 0
+                ),
                 "avgCpuUsage": _safe_num(base.get("Average CPU usage (%)", 0) or 0),
-                "avgCpuUsageEdge": _safe_num(base.get("Average CPU usage (Edge) (%)", 0) or 0),
-                "energyConsumption": _safe_num(base.get("Energy consumption of computing nodes (Wh)", 0) or 0),
-                "edgeEnergyConsumption": _safe_num(base.get("Edge energy consumption (Wh)", 0) or 0),
-                "avgEnergyPerNode": _safe_num(base.get("Average energy consumption (Wh/Computing node)", 0) or 0),
+                "avgCpuUsageEdge": _safe_num(
+                    base.get("Average CPU usage (Edge) (%)", 0) or 0
+                ),
+                "energyConsumption": _safe_num(
+                    base.get("Energy consumption of computing nodes (Wh)", 0) or 0
+                ),
+                "edgeEnergyConsumption": _safe_num(
+                    base.get("Edge energy consumption (Wh)", 0) or 0
+                ),
+                "avgEnergyPerNode": _safe_num(
+                    base.get("Average energy consumption (Wh/Computing node)", 0) or 0
+                ),
                 "networkUsage": _safe_num(base.get("Network usage (s)", 0) or 0),
                 "totalNetworkTraffic": _safe_num(total_network_traffic),
-                "avgBandwidth": _safe_num(base.get("Average bandwidth per task (Mbps)", 0) or 0),
+                "avgBandwidth": _safe_num(
+                    base.get("Average bandwidth per task (Mbps)", 0) or 0
+                ),
                 "userUtility": _safe_num(base.get("Average User Utility", 0) or 0),
                 "activeUes": _safe_int_num(base.get("Active UE Population", 0) or 0),
                 "marginalProfit": 0.0,
-                "cumulativeNetProfit": _safe_num(base.get("Total Profit", base.get("Total profit", 0)) or 0),
+                "cumulativeNetProfit": _safe_num(
+                    base.get("Total Profit", base.get("Total profit", 0)) or 0
+                ),
             }
         else:
             metrics = _build_metrics_from_live(live_metrics)
@@ -3274,9 +3707,11 @@ def _build_metrics_from_live(live_metrics: dict) -> dict:
         "tasksFailed": 0,
         "tasksFailedDelay": live_metrics.get("tasksFailedDelay", 0),
         "totalExecutionDelay": live_metrics.get("totalExecutionDelay", 0.0),
-        "avgExecutionDelay": live_metrics.get("totalExecutionDelay", 0.0) / max(1, successful),
+        "avgExecutionDelay": live_metrics.get("totalExecutionDelay", 0.0)
+        / max(1, successful),
         "totalWaitingTime": live_metrics.get("totalWaitingTime", 0.0),
-        "avgWaitingTime": live_metrics.get("totalWaitingTime", 0.0) / max(1, successful),
+        "avgWaitingTime": live_metrics.get("totalWaitingTime", 0.0)
+        / max(1, successful),
         "avgCpuUsage": live_metrics.get("avgCpuUsage", 0.0),
         "avgCpuUsageEdge": live_metrics.get("avgCpuUsageEdge", 0.0),
         "energyConsumption": live_metrics.get("energyConsumption", 0.0),
@@ -3289,7 +3724,11 @@ def _build_metrics_from_live(live_metrics: dict) -> dict:
         "activeUes": live_metrics.get("activeUes", 0),
         "marginalProfit": live_metrics.get("marginalProfit", 0.0),
         "cumulativeNetProfit": live_metrics.get("cumulativeNetProfit", 0.0),
-        "successRate": (successful / live_metrics.get("totalTasks", 1) * 100) if live_metrics.get("totalTasks", 0) > 0 else 0.0
+        "successRate": (
+            (successful / live_metrics.get("totalTasks", 1) * 100)
+            if live_metrics.get("totalTasks", 0) > 0
+            else 0.0
+        ),
     }
 
 
@@ -3318,7 +3757,9 @@ def _safe_int_num(value: Any, default: int = 0) -> int:
         return default
 
 
-def _build_live_from_stream_frames(frames: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _build_live_from_stream_frames(
+    frames: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
     """Build live summary + timeseries from Redis stream metrics frames."""
     if not frames:
         return None
@@ -3332,16 +3773,32 @@ def _build_live_from_stream_frames(frames: List[Dict[str, Any]]) -> Optional[Dic
             continue
 
         total_tasks = _safe_int_num(frame.get("tasks_sent", frame.get("TotalTasks", 0)))
-        failed_tasks = _safe_int_num(frame.get("tasks_failed", frame.get("FailedDelayTasks", 0)))
-        offloaded_tasks = _safe_int_num(frame.get("offloaded_tasks", frame.get("OffloadedTasks", 0)))
-        total_execution_delay = _safe_num(frame.get("execution_delay", frame.get("TotalExecutionDelay", 0.0)))
-        total_waiting_time = _safe_num(frame.get("waiting_time", frame.get("TotalWaitingTime", 0.0)))
+        failed_tasks = _safe_int_num(
+            frame.get("tasks_failed", frame.get("FailedDelayTasks", 0))
+        )
+        offloaded_tasks = _safe_int_num(
+            frame.get("offloaded_tasks", frame.get("OffloadedTasks", 0))
+        )
+        total_execution_delay = _safe_num(
+            frame.get("execution_delay", frame.get("TotalExecutionDelay", 0.0))
+        )
+        total_waiting_time = _safe_num(
+            frame.get("waiting_time", frame.get("TotalWaitingTime", 0.0))
+        )
         energy_wh = _safe_num(frame.get("energy_wh", frame.get("EnergyWh", 0.0)))
-        avg_cpu_usage = _safe_num(frame.get("avg_cpu_usage", frame.get("avgCpuUsage", 0.0)))
-        avg_cpu_usage_edge = _safe_num(frame.get("avg_cpu_usage_edge", frame.get("avgCpuUsageEdge", 0.0)))
-        cumulative_profit = _safe_num(frame.get("cumulative_net_profit", frame.get("edge_profit", 0.0)))
+        avg_cpu_usage = _safe_num(
+            frame.get("avg_cpu_usage", frame.get("avgCpuUsage", 0.0))
+        )
+        avg_cpu_usage_edge = _safe_num(
+            frame.get("avg_cpu_usage_edge", frame.get("avgCpuUsageEdge", 0.0))
+        )
+        cumulative_profit = _safe_num(
+            frame.get("cumulative_net_profit", frame.get("edge_profit", 0.0))
+        )
         marginal_profit = _safe_num(frame.get("marginal_profit", 0.0))
-        user_utility = _safe_num(frame.get("user_utility", frame.get("avg_user_utility", 0.0)))
+        user_utility = _safe_num(
+            frame.get("user_utility", frame.get("avg_user_utility", 0.0))
+        )
         active_ues = _safe_int_num(frame.get("active_ues", 0))
 
         successful = max(0, total_tasks - failed_tasks)
@@ -3380,7 +3837,8 @@ def _build_live_from_stream_frames(frames: List[Dict[str, Any]]) -> Optional[Dic
         "totalExecutionDelay": latest["_raw_totalExecutionDelay"],
         "avgExecutionDelay": latest["avgDelay"],
         "totalWaitingTime": latest["_raw_totalWaitingTime"],
-        "avgWaitingTime": latest["_raw_totalWaitingTime"] / max(1, latest["successfulTasks"]),
+        "avgWaitingTime": latest["_raw_totalWaitingTime"]
+        / max(1, latest["successfulTasks"]),
         "energyConsumption": latest["energy"],
         "avgCpuUsage": latest["avgCpuUsage"],
         "avgCpuUsageEdge": latest["avgCpuUsageEdge"],
@@ -3391,6 +3849,7 @@ def _build_live_from_stream_frames(frames: List[Dict[str, Any]]) -> Optional[Dic
         "activeUes": latest["activeUes"],
     }
     return {"summary": summary, "timeseries": timeseries}
+
 
 @app.get("/api/queue/{exp_id}/success-rate")
 async def get_experiment_success_rate(exp_id: str):
@@ -3407,7 +3866,7 @@ async def get_experiment_success_rate(exp_id: str):
                 "status": "success",
                 "successRate": summary["successRate"],
                 "totalTasks": summary["totalTasks"],
-                "successfulTasks": summary["tasksSuccessful"]
+                "successfulTasks": summary["tasksSuccessful"],
             }
         return {"status": "pending", "successRate": 0.0}
 
@@ -3446,11 +3905,12 @@ async def get_experiment_success_rate(exp_id: str):
             "status": "success",
             "successRate": success_rate,
             "totalTasks": total_tasks,
-            "successfulTasks": successful_tasks
+            "successfulTasks": successful_tasks,
         }
 
     except Exception as e:
         return {"status": "error", "message": str(e), "successRate": 0.0}
+
 
 @app.get("/api/queue/{exp_id}/timeseries")
 async def get_experiment_timeseries(exp_id: str):
@@ -3483,7 +3943,11 @@ async def get_experiment_timeseries(exp_id: str):
                 stream_ts = []
                 for entry in parsed["timeseries"]:
                     clean = {
-                        "time": min(entry["time"], duration * 60) if duration > 0 else entry["time"],
+                        "time": (
+                            min(entry["time"], duration * 60)
+                            if duration > 0
+                            else entry["time"]
+                        ),
                         "totalTasks": entry["totalTasks"],
                         "failedTasks": entry["failedTasks"],
                         "successfulTasks": entry["successfulTasks"],
@@ -3522,7 +3986,11 @@ async def get_experiment_timeseries(exp_id: str):
                 interval_total = int(row.get("TotalTasks", 0))
                 interval_failed = int(row.get("FailedDelayTasks", 0))
                 interval_offloaded = int(row.get("OffloadedTasks", 0))
-                interval_delay = float(row.get("TotalExecutionDelay", 0.0)) if "TotalExecutionDelay" in row else 0.0
+                interval_delay = (
+                    float(row.get("TotalExecutionDelay", 0.0))
+                    if "TotalExecutionDelay" in row
+                    else 0.0
+                )
 
                 total_acc += interval_total
                 failed_acc += interval_failed
@@ -3530,11 +3998,17 @@ async def get_experiment_timeseries(exp_id: str):
                 delay_acc += interval_delay
 
                 successful_acc = total_acc - failed_acc
-                cumulative_success_rate = (successful_acc / total_acc * 100) if total_acc > 0 else 0
+                cumulative_success_rate = (
+                    (successful_acc / total_acc * 100) if total_acc > 0 else 0
+                )
 
                 # Calculate per-interval success rate
                 interval_successful = interval_total - interval_failed
-                interval_success_rate = (interval_successful / interval_total * 100) if interval_total > 0 else 0
+                interval_success_rate = (
+                    (interval_successful / interval_total * 100)
+                    if interval_total > 0
+                    else 0
+                )
 
                 entry = {
                     "time": t,
@@ -3546,7 +4020,7 @@ async def get_experiment_timeseries(exp_id: str):
                     "intervalTasks": interval_total,
                     "intervalSuccessful": interval_successful,
                     "intervalFailed": interval_failed,
-                    "offloadedTasks": offloaded_acc
+                    "offloadedTasks": offloaded_acc,
                 }
                 if "EnergyWh" in row:
                     entry["energy"] = float(row["EnergyWh"])
@@ -3570,7 +4044,8 @@ async def get_experiment_timeseries(exp_id: str):
     # Look for FINAL stress_test_metrics CSV files (NOT tmp_checkpoint files)
     # tmp_checkpoint files are only for recovery and should not be read during normal operation
     csv_files = [
-        f for f in glob.glob(os.path.join(latest_run, "stress_test_metrics_*.csv"))
+        f
+        for f in glob.glob(os.path.join(latest_run, "stress_test_metrics_*.csv"))
         if not os.path.basename(f).startswith("tmp_checkpoint_")
     ]
     if not csv_files:
@@ -3603,7 +4078,11 @@ async def get_experiment_timeseries(exp_id: str):
             interval_total = int(row.get("TotalTasks", 0))
             interval_failed = int(row.get("FailedDelayTasks", 0))
             interval_offloaded = int(row.get("OffloadedTasks", 0))
-            interval_delay = float(row.get("TotalExecutionDelay", 0.0)) if "TotalExecutionDelay" in row else 0.0
+            interval_delay = (
+                float(row.get("TotalExecutionDelay", 0.0))
+                if "TotalExecutionDelay" in row
+                else 0.0
+            )
 
             total_acc += interval_total
             failed_acc += interval_failed
@@ -3611,11 +4090,17 @@ async def get_experiment_timeseries(exp_id: str):
             delay_acc += interval_delay
 
             successful_acc = total_acc - failed_acc
-            cumulative_success_rate = (successful_acc / total_acc * 100) if total_acc > 0 else 0
+            cumulative_success_rate = (
+                (successful_acc / total_acc * 100) if total_acc > 0 else 0
+            )
 
             # Calculate per-interval success rate (shows actual variation over time)
             interval_successful = interval_total - interval_failed
-            interval_success_rate = (interval_successful / interval_total * 100) if interval_total > 0 else 0
+            interval_success_rate = (
+                (interval_successful / interval_total * 100)
+                if interval_total > 0
+                else 0
+            )
 
             entry = {
                 "time": t,
@@ -3627,7 +4112,7 @@ async def get_experiment_timeseries(exp_id: str):
                 "intervalTasks": interval_total,
                 "intervalSuccessful": interval_successful,
                 "intervalFailed": interval_failed,
-                "offloadedTasks": offloaded_acc
+                "offloadedTasks": offloaded_acc,
             }
 
             if "EnergyWh" in row:
@@ -3654,9 +4139,10 @@ async def get_completed_experiments():
         {
             "id": exp.get("id"),
             "status": exp.get("status"),
-            "created_at": exp.get("created_at")
+            "created_at": exp.get("created_at"),
         }
-        for exp in experiments if exp.get("status") == "completed"
+        for exp in experiments
+        if exp.get("status") == "completed"
     ]
     return {"status": "success", "data": completed}
 
@@ -3668,7 +4154,11 @@ async def get_experiment_history():
         experiments = await db_get_all_experiments(limit=500)
     except Exception as e:
         print(f"Error fetching experiments: {e}")
-        return {"status": "error", "message": "Failed to retrieve experiment history", "data": []}
+        return {
+            "status": "error",
+            "message": "Failed to retrieve experiment history",
+            "data": [],
+        }
 
     exp_ids = [exp.get("id") for exp in experiments if exp.get("id")]
     try:
@@ -3692,17 +4182,35 @@ async def get_experiment_history():
         config = exp.get("config", {})
         eid = exp.get("id")
         hl = highlights.get(eid, {})
-        backend_target = config.get("backend_target", {}) if isinstance(config.get("backend_target", {}), dict) else {}
+        backend_target = (
+            config.get("backend_target", {})
+            if isinstance(config.get("backend_target", {}), dict)
+            else {}
+        )
         target_mode = config.get("target", _get_bt(backend_target, "mode", "local"))
-        target_name = config.get("target_name", _get_bt(backend_target, "name", "Local"))
-        access_method = config.get("target_access_method", _get_bt(backend_target, "access_method", "ssh"))
-        target_host = config.get("target_host", _get_bt(backend_target, "target_host", ""))
-        target_user = config.get("target_user", _get_bt(backend_target, "target_user", ""))
-        bastion_host = config.get("bastion_host", _get_bt(backend_target, "bastion_host", ""))
+        target_name = config.get(
+            "target_name", _get_bt(backend_target, "name", "Local")
+        )
+        access_method = config.get(
+            "target_access_method", _get_bt(backend_target, "access_method", "ssh")
+        )
+        target_host = config.get(
+            "target_host", _get_bt(backend_target, "target_host", "")
+        )
+        target_user = config.get(
+            "target_user", _get_bt(backend_target, "target_user", "")
+        )
+        bastion_host = config.get(
+            "bastion_host", _get_bt(backend_target, "bastion_host", "")
+        )
         remote_dir = config.get("remote_dir", _get_bt(backend_target, "remote_dir", ""))
         target_id = _get_bt(backend_target, "id", "")
-        container_runtime = config.get("container_runtime", _get_bt(backend_target, "container_runtime", "docker"))
-        remote_scheduler = config.get("remote_scheduler", _get_bt(backend_target, "remote_scheduler", "direct"))
+        container_runtime = config.get(
+            "container_runtime", _get_bt(backend_target, "container_runtime", "docker")
+        )
+        remote_scheduler = config.get(
+            "remote_scheduler", _get_bt(backend_target, "remote_scheduler", "direct")
+        )
         slurm_job_id = ""
         container_id = exp.get("container_id") or ""
         if isinstance(container_id, str) and container_id.startswith("slurm:"):
@@ -3758,6 +4266,7 @@ async def get_experiment_history():
 
     return {"status": "success", "data": history}
 
+
 @app.post("/api/queue/{exp_id}/stop")
 async def stop_experiment(exp_id: str):
     """Stop a running or queued experiment with cleanup."""
@@ -3765,16 +4274,22 @@ async def stop_experiment(exp_id: str):
     if not success:
         try:
             from services.task_queue import cancel_simulation_job
+
             job_cancelled = cancel_simulation_job(exp_id)
             if job_cancelled:
                 from services.database import update_experiment_status, append_log
+
                 await update_experiment_status(exp_id, "cancelled")
                 await append_log(exp_id, "Simulation stopped by user.")
                 return {"status": "success", "message": "Job cancelled"}
         except Exception as e:
             print(f"Error cancelling Redis job {exp_id}: {e}")
 
-    return {"status": "success" if success else "error", "message": "Unable to stop simulation" if not success else "Simulation stopped"}
+    return {
+        "status": "success" if success else "error",
+        "message": "Unable to stop simulation" if not success else "Simulation stopped",
+    }
+
 
 @app.get("/api/resources")
 async def get_resource_status():
@@ -3797,7 +4312,7 @@ async def clear_pending_queue():
     return {
         "status": "success",
         "message": f"Cleared {result['cleared']} pending experiments",
-        **result
+        **result,
     }
 
 
@@ -3817,7 +4332,7 @@ async def clear_incomplete_queue():
     return {
         "status": "success",
         "message": f"Cleared {result['total_cleared']} incomplete experiments",
-        **result
+        **result,
     }
 
 
@@ -3842,10 +4357,13 @@ async def websocket_simulation_stream(websocket: WebSocket, exp_id: str):
     try:
         # SimulationDetail already loads initial snapshots via REST endpoints.
         # Stream only new frames to avoid replaying full history on every refresh.
-        async for frame in metrics_streamer.subscribe_experiment(exp_id, include_history=False):
+        async for frame in metrics_streamer.subscribe_experiment(
+            exp_id, include_history=False
+        ):
             await websocket.send_json(frame)
     except WebSocketDisconnect:
         return
+
 
 @app.websocket("/ws/logs")
 async def websocket_logs_broadcaster(websocket: WebSocket):
@@ -3854,7 +4372,7 @@ async def websocket_logs_broadcaster(websocket: WebSocket):
     Expects multiple "watch:<exp_id>" messages and streams prefixed strings.
     """
     await websocket.accept()
-    
+
     watched_ids: Set[str] = set()
     subscription_tasks: Dict[str, asyncio.Task] = {}
 
@@ -3866,7 +4384,9 @@ async def websocket_logs_broadcaster(websocket: WebSocket):
                 elif frame["type"] == "state":
                     status = frame.get("status", "").lower()
                     if status in ["completed", "failed", "cancelled"]:
-                        await websocket.send_text(f"[{exp_id}] Simulation completed normally")
+                        await websocket.send_text(
+                            f"[{exp_id}] Simulation completed normally"
+                        )
         except Exception:
             pass
         finally:
@@ -3879,7 +4399,9 @@ async def websocket_logs_broadcaster(websocket: WebSocket):
                 exp_id = data.split(":")[1].strip()
                 if exp_id and exp_id not in watched_ids:
                     watched_ids.add(exp_id)
-                    subscription_tasks[exp_id] = asyncio.create_task(stream_logs(exp_id))
+                    subscription_tasks[exp_id] = asyncio.create_task(
+                        stream_logs(exp_id)
+                    )
     except WebSocketDisconnect:
         pass
     except Exception:
@@ -3888,6 +4410,8 @@ async def websocket_logs_broadcaster(websocket: WebSocket):
         for task in subscription_tasks.values():
             task.cancel()
 
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

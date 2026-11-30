@@ -6,7 +6,9 @@ The FastAPI backend in `gui/backend/` validates requests, resolves configuration
 
 The engine supports static and temporal directional links, shared-bandwidth transfers, and an optional FIFO transfer mode. Direct JSON runs also support empirical service timing, process CPU profiles, application transport overhead, and worker turnover delays. These abstract measured timing effects; they do not simulate an operating-system scheduler or a complete TCP stack. Worker turnover requires the supported single-worker, workload-matched configuration. Placement estimates do not include every calibrated delay.
 
-The backend and GUI expose a narrower configuration contract. Absolute and trace service modes, process CPU profiles, worker turnover profiles, and certain transport settings are not carried through that contract. Use direct Java JSON for those configurations. Both supported paths are preserved during the publication freeze.
+The JSON engine can reserve workers through dispatch, execution and result collection. The lifecycle, HTTP and link components live under `fi.oulu.fcg.ces.extensions`. Variable weighted fluid sharing draws the first flow's weight from a configured empirical bank using a service seed. To repeat a simulation, keep that bank and seed with the directional link and worker configuration.
+
+The backend and GUI expose a narrower configuration contract. Use the Java entry point directly for the calibrated worker lifecycle and HTTP configurations. Absolute and trace service modes, process CPU profiles, worker turnover profiles, and certain transport settings are not carried through that contract. Use direct Java JSON for those configurations. Both supported paths are preserved during the publication freeze.
 
 The scientific-workflow API can inspect protocols and construct plans for recognized runners. This software repository contains no paper campaign protocols or runners, so its initial protocol catalog is empty. Importing a protocol for inspection does not register it for execution. Use the companion artifact package to reproduce the paper.
 

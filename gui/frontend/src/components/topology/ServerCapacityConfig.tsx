@@ -165,6 +165,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                     <div className="text-[11px] text-[var(--ink3)] mt-1">Scale of the simulated edge pool.</div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                    <div role="group" aria-label="Server count" className="segmented-control">
                     {[20, 100, 'Custom'].map((opt) => {
                         const active = sharedConfig.serverCount === opt;
                         return (
@@ -173,11 +174,12 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                             type="button"
                             onClick={() => updateServerCount(opt as number | 'Custom')}
                             aria-pressed={active}
-                            className={`option-card ${active ? 'option-card-active' : ''}`}
+                            className={`segmented-item ${active ? 'active' : ''}`}
                         >
                             {opt === 'Custom' ? 'Custom' : `${opt} servers`}
                         </button>
                     )})}
+                    </div>
                     {sharedConfig.serverCount === 'Custom' && (
                         <label className="sr-only" htmlFor="custom-server-count">Custom server count</label>
                     )}
@@ -249,13 +251,13 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                     </label>
                 )}
                 <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                    <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] p-3"><div className="section-label !text-[8px]">Class assignment</div><div className="mt-1 font-mono text-xs">{classCount} / {resolvedServerCount}</div></div>
-                    <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] p-3"><div className="section-label !text-[8px]">Edge capacity</div><div className="mt-1 font-mono text-xs">{(edgeCapacity / 1_000_000).toFixed(3)} M MI/s</div></div>
-                    <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] p-3"><div className="section-label !text-[8px]">Base offered load</div><div className="mt-1 font-mono text-xs">{(targetUtilization * 100).toFixed(1)}%</div></div>
-                    <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] p-3"><div className="section-label !text-[8px]">Pattern peak</div><div className={`mt-1 font-mono text-xs ${peakUtilization > 1 ? 'text-amber-600' : ''}`}>{(peakUtilization * 100).toFixed(1)}%</div></div>
+                    <div className="stat-tile"><div className="stat-tile-label">Assigned</div><div className="stat-tile-value">{classCount} / {resolvedServerCount}</div></div>
+                    <div className="stat-tile"><div className="stat-tile-label">Edge capacity</div><div className="stat-tile-value">{(edgeCapacity / 1_000_000).toFixed(3)} M MI/s</div></div>
+                    <div className="stat-tile"><div className="stat-tile-label">Offered load</div><div className="stat-tile-value">{(targetUtilization * 100).toFixed(1)}%</div></div>
+                    <div className="stat-tile"><div className="stat-tile-label">Pattern peak</div><div className={`stat-tile-value ${peakUtilization > 1 ? 'text-[var(--warning-ink)]' : ''}`}>{(peakUtilization * 100).toFixed(1)}%</div></div>
                 </div>
                 {classCount !== resolvedServerCount && (
-                    <p className="text-[11px] text-red-600" role="alert">
+                    <p className="text-[11px] text-[var(--red)]" role="alert">
                         Class counts must equal the server count before this experiment can be reviewed.
                     </p>
                 )}
@@ -267,7 +269,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                     <div className="font-semibold text-[var(--ink)]">Capacity model</div>
                     <div className="text-[11px] text-[var(--ink3)] mt-1">Use one class or tiered server classes.</div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Capacity model" className="segmented-control justify-self-start">
                     {['Homogeneous', 'Heterogeneous'].map((opt) => {
                         const active = (opt === 'Heterogeneous' && sharedConfig.heteroConfigs) || (opt === 'Homogeneous' && !sharedConfig.heteroConfigs);
                         return (
@@ -288,8 +290,8 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                                     });
                                 }
                             }
-                        }} aria-pressed={Boolean(active)} className={`option-card ${active ? 'option-card-active' : ''}`}>
-                            {opt}
+                        }} aria-pressed={Boolean(active)} className={`segmented-item ${active ? 'active' : ''}`}>
+                            {opt === 'Homogeneous' ? 'One class' : 'Tiered classes'}
                         </button>
                     )})}
                 </div>
@@ -298,7 +300,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
             {/* Specification Details */}
             {!sharedConfig.heteroConfigs && (
                 <div className="mt-4 pt-4 border-t border-[var(--line)]">
-                    <div className="section-label mb-4">Homogeneous Server Specifications</div>
+                    <div className="text-[15px] font-semibold font-display text-[var(--ink)] mb-4">Server specification</div>
                     <div className="field-panel p-5 space-y-3 relative overflow-hidden">
                         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 text-xs">
                             {([
@@ -332,7 +334,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                 <div className="mt-4 pt-4 border-t border-[var(--line)]">
                     <div className="flex items-center justify-between mb-4">
                         <div>
-                            <div className="section-label">Heterogeneous Class Specifications</div>
+                            <div className="text-[15px] font-semibold font-display text-[var(--ink)]">Server classes</div>
                             <div className="text-[11px] text-[var(--ink3)] mt-1">Each class becomes a server tier in generated CES infrastructure.</div>
                         </div>
                         <button
@@ -344,13 +346,13 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                             <span>ADD CLASS</span>
                         </button>
                     </div>
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 gap-4">
                         {(Object.entries(sharedConfig.heteroConfigs) as [string, HeteroConfig][]).sort(([a], [b]) => a.localeCompare(b)).map(([cls, specs]) => (
-                            <div key={cls} className="field-panel p-5 space-y-4 relative group min-w-0">
+                            <div key={cls} className="field-panel p-4 space-y-3 relative group min-w-0">
                                 <div className="flex items-start justify-between gap-4">
                                     <div>
-                                        <div className="text-[15px] font-black text-[var(--ink)]">Class {cls}</div>
-                                        <div className="text-[10px] text-[var(--ink3)] mt-0.5 uppercase tracking-widest">Server capacity tier</div>
+                                        <div className="font-display text-[15px] font-semibold text-[var(--ink)]">Class {cls}</div>
+
                                     </div>
                                     <div className="flex items-center space-x-2">
                                         <span className="soft-chip">{cls}</span>
@@ -358,7 +360,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                                         <button
                                             type="button"
                                             onClick={() => removeHeteroClass(cls)}
-                                            className="text-[#b0ada8] hover:text-red-400 transition-colors"
+                                            className="text-[var(--ink4)] hover:text-[var(--red)] transition-colors"
                                             aria-label={`Remove server class ${cls}`}
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
@@ -367,7 +369,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs pt-1">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-7 gap-3 text-xs">
                                     {([
                                         { label: 'Count', field: 'count' },
                                         { label: 'Cores', field: 'cores' },
@@ -379,7 +381,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
                                     ] as const satisfies readonly { label: string; field: keyof HeteroConfig }[]).map(({ label, field }) => {
                                         const inputId = `heterogeneous-${cls}-${field}`;
                                         return (
-                                        <div key={field} className={field === 'count' ? 'col-span-2 md:col-span-4' : ''}>
+                                        <div key={field}>
                                             <label htmlFor={inputId} className="text-[var(--ink2)] font-semibold block mb-1.5">{label}</label>
                                             <input
                                                 id={inputId}

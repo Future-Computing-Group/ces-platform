@@ -43,10 +43,9 @@ export default function MapConfig({ sharedConfig, setSharedConfig }: Props) {
 
     return (
         <div className="space-y-3">
-            <div className="section-label">Map</div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                    <label htmlFor="map-length" className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">Length (m)</label>
+                    <label htmlFor="map-length" className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">Length (m)</label>
                     <input
                         id="map-length"
                         type="number"
@@ -57,7 +56,7 @@ export default function MapConfig({ sharedConfig, setSharedConfig }: Props) {
                     />
                 </div>
                 <div>
-                    <label htmlFor="map-width" className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">Width (m)</label>
+                    <label htmlFor="map-width" className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">Width (m)</label>
                     <input
                         id="map-width"
                         type="number"
@@ -68,7 +67,7 @@ export default function MapConfig({ sharedConfig, setSharedConfig }: Props) {
                     />
                 </div>
                 <div>
-                    <label htmlFor="map-coverage-radius" className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">Coverage Radius (m)</label>
+                    <label htmlFor="map-coverage-radius" className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">Coverage Radius (m)</label>
                     <input
                         id="map-coverage-radius"
                         type="number"

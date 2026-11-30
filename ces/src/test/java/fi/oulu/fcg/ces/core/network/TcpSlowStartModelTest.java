@@ -1,5 +1,7 @@
 package fi.oulu.fcg.ces.core.network;
 
+import fi.oulu.fcg.ces.extensions.network.TcpSlowStartModel;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 

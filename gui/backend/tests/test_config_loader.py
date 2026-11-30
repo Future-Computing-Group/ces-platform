@@ -3,12 +3,23 @@ import pytest
 from unittest.mock import patch
 from services import config_loader
 
+
 def test_config_loader_fallbacks():
     # Force mock missing config file by mocking load_config to return empty dict
     with patch("services.config_loader.load_config", return_value={}):
-        assert config_loader.get_default_docker_image() == config_loader.FALLBACK_DOCKER_IMAGE
-        assert config_loader.get_default_apptainer_sif() == config_loader.FALLBACK_APPTAINER_SIF
-        assert config_loader.get_remote_model_library_root() == config_loader.DEFAULT_RUNTIME_PATHS["remote_model_library_root"]
+        assert (
+            config_loader.get_default_docker_image()
+            == config_loader.FALLBACK_DOCKER_IMAGE
+        )
+        assert (
+            config_loader.get_default_apptainer_sif()
+            == config_loader.FALLBACK_APPTAINER_SIF
+        )
+        assert (
+            config_loader.get_remote_model_library_root()
+            == config_loader.DEFAULT_RUNTIME_PATHS["remote_model_library_root"]
+        )
+
 
 def test_config_loader_valid_values():
     # Mock load_config to return custom config values
@@ -25,6 +36,7 @@ def test_config_loader_valid_values():
         assert config_loader.get_default_apptainer_sif() == "test_image.sif"
         assert config_loader.get_container_data_root() == "/srv/eisim"
         assert config_loader.get_remote_model_library_root() == "/srv/models/trained"
+
 
 def test_config_loader_load_from_disk():
     # Verify that load_config reads config.json or returns a dict
@@ -45,11 +57,16 @@ def test_runtime_paths_normalize_relative_local_paths():
     }
     with patch("services.config_loader.load_config", return_value=custom_config):
         runtime_paths = config_loader.get_runtime_paths(repo_root="/repo/root")
-    assert runtime_paths["local_settings_dir"] == "/repo/root/custom/settings"
-    assert runtime_paths["local_output_revision_root"] == "/repo/root/custom/output/revision"
+    assert "local_settings_dir" not in runtime_paths
+    assert (
+        runtime_paths["local_output_revision_root"]
+        == "/repo/root/custom/output/revision"
+    )
 
 
-def test_runtime_artifact_defaults_are_centralized_and_environment_overridable(monkeypatch):
+def test_runtime_artifact_defaults_are_centralized_and_environment_overridable(
+    monkeypatch,
+):
     custom_config = {
         "default_docker_image": "local:dev",
         "default_apptainer_sif": "default.sif",

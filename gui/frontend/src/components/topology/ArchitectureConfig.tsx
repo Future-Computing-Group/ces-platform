@@ -1,11 +1,23 @@
 import type { DecisionPolicy, SharedConfig } from '../../App';
 
+export type ArchitectureSection = 'control' | 'objective' | 'slo' | 'carbon' | 'cloud' | 'economics';
+
+const ALL_SECTIONS: ArchitectureSection[] = ['control', 'objective', 'slo', 'carbon', 'cloud', 'economics'];
+
 interface Props {
     sharedConfig: SharedConfig;
     setSharedConfig: React.Dispatch<React.SetStateAction<SharedConfig>>;
+    /** Which groups of controls to render, in their fixed order. Defaults to all. */
+    sections?: ArchitectureSection[];
 }
 
-export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Props) {
+export default function ArchitectureConfig({ sharedConfig, setSharedConfig, sections = ALL_SECTIONS }: Props) {
+    const show = (section: ArchitectureSection) => sections.includes(section);
+    // A single section is rendered as the body of its own card: no divider,
+    // and its legend becomes the card title.
+    const single = sections.length === 1;
+    const groupClass = single ? '' : 'border-t border-[var(--line)] pt-4';
+    const legendClass = single ? 'card-title mb-4' : 'text-sm font-medium text-[var(--ink2)] mb-3';
     const updateConfig = <K extends keyof SharedConfig>(key: K, value: SharedConfig[K]) => {
         setSharedConfig(prev => ({ ...prev, [key]: value }));
     };
@@ -59,7 +71,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
 
     const architectures = ['Centralized', 'Hybrid', 'Decentralized'] as const;
     const decisionPolicies: Array<{ value: DecisionPolicy; label: string; detail: string }> = [
-        { value: 'WEIGHTED', label: 'Balanced', detail: 'Device latency, battery energy, and payment weights.' },
+        { value: 'WEIGHTED', label: 'Balanced', detail: 'Weighs latency, device battery energy and payment.' },
         { value: 'LATENCY_FIRST', label: 'Latency first', detail: 'Lowest feasible predicted completion time.' },
         { value: 'CARBON_FIRST', label: 'Carbon first', detail: 'Lowest feasible marginal operational emissions.' },
         { value: 'ENERGY_FIRST', label: 'Energy first', detail: 'Lowest device plus facility energy.' },
@@ -70,8 +82,10 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
 
     return (
         <div className="space-y-5">
+            {show('control') && <>
+            {single && <h2 className="card-title">Control</h2>}
             <fieldset className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-x-6 gap-y-3 items-center text-sm">
-                <legend className="font-medium text-[var(--ink2)] md:float-left">Control Architecture:</legend>
+                <legend className="font-semibold text-[var(--ink2)] md:float-left">Control topology</legend>
                 <div className="flex flex-wrap items-center gap-2">
                     {architectures.map((opt) => {
                         const active = sharedConfig.controlArchitecture === opt;
@@ -91,7 +105,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
             </fieldset>
 
             <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-x-6 gap-y-3 items-center text-sm">
-                <label htmlFor="scenario-orchestration" className="font-medium text-[var(--ink2)]">Orchestration:</label>
+                <label htmlFor="scenario-orchestration" className="font-semibold text-[var(--ink2)]">Execution destinations</label>
                 <div>
                     <select
                         id="scenario-orchestration"
@@ -122,18 +136,19 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                         })}
                         className="field-input min-w-[220px]"
                     >
-                        <option value="EDGE_ONLY">EDGE_ONLY</option>
-                        <option value="EDGE_AND_CLOUD">EDGE_AND_CLOUD</option>
+                        <option value="EDGE_ONLY">Edge only</option>
+                        <option value="EDGE_AND_CLOUD">Edge and Cloud</option>
                     </select>
                     <p className="text-[10px] text-[var(--ink3)] mt-1.5">
-                        Defines where orchestration decisions are taken in the infrastructure hierarchy.
+                        Where tasks may run. Edge and Cloud adds the Cloud tier.
                     </p>
                 </div>
             </div>
+            </>}
 
-            <fieldset className="border-t border-[var(--line)] pt-4">
-                <legend className="text-sm font-medium text-[var(--ink2)] mb-3">Placement decision objective</legend>
-                <div className="grid grid-cols-1 sm:grid-cols-2 min-[1600px]:grid-cols-5 gap-2">
+            {show('objective') && <fieldset className={groupClass}>
+                <legend className={legendClass}>Placement objective</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {decisionPolicies.map(policy => {
                         const active = sharedConfig.decisionConfig.policy === policy.value;
                         return (
@@ -143,9 +158,11 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                     decisionConfig: { ...previous.decisionConfig, policy: policy.value },
                                 }))}
                                 aria-pressed={active}
-                                className={`choice-button text-left min-h-[74px] ${active ? 'choice-button-active' : ''}`}>
-                                <span className="block text-xs font-semibold">{policy.label}</span>
-                                <span className="block text-[10px] leading-4 mt-1 opacity-80">{policy.detail}</span>
+                                className={`text-left min-h-[76px] rounded-xl px-4 py-3 transition-colors ${active
+                                    ? 'border-2 border-[var(--accent-deep)] bg-[var(--surface2)]'
+                                    : 'border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line2)]'}`}>
+                                <span className="block text-[14px] font-semibold text-[var(--ink)]">{policy.label}</span>
+                                <span className="block text-[12.5px] leading-snug mt-1 text-[var(--ink3)]">{policy.detail}</span>
                             </button>
                         );
                     })}
@@ -153,11 +170,11 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                 <p className="text-[10px] text-[var(--ink3)] mt-2">
                     CES filters infeasible candidates first, then applies exactly one objective. Ties are deterministic.
                 </p>
-            </fieldset>
+            </fieldset>}
 
-            <fieldset className="border-t border-[var(--line)] pt-4">
-                <legend className="text-sm font-medium text-[var(--ink2)] mb-3">Service-level objectives</legend>
-                <label className="flex items-start gap-2 text-xs text-[var(--ink2)] mb-3">
+            {show('slo') && <fieldset className={groupClass}>
+                <legend className={legendClass}>Service-level objectives</legend>
+                <label className="flex items-start gap-2 text-[14px] text-[var(--ink2)] mb-4">
                     <input type="checkbox" className="mt-0.5" checked={sharedConfig.sloConfig.enforceDeadline}
                         onChange={event => setSharedConfig(previous => ({
                             ...previous,
@@ -166,7 +183,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                     <span>Reject placements whose predicted completion time, including the safety margin, exceeds the application deadline.</span>
                 </label>
                 <div className="grid grid-cols-2 md:grid-cols-3 min-[1600px]:grid-cols-6 gap-3">
-                    <label className="text-[11px] text-[var(--ink3)]">Completion margin
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">Completion margin
                         <input type="number" className="field-input mt-1 w-full" min={1} max={10} step={0.05}
                             value={sharedConfig.sloConfig.completionSafetyMargin}
                             onChange={event => setSharedConfig(previous => ({
@@ -174,7 +191,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                 sloConfig: { ...previous.sloConfig, completionSafetyMargin: Number(event.target.value) },
                             }))} />
                     </label>
-                    <label className="text-[11px] text-[var(--ink3)]">Success target (%)
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">Success target (%)
                         <input type="number" className="field-input mt-1 w-full" min={0} max={100} step={0.1}
                             value={sharedConfig.sloConfig.minSuccessRate * 100}
                             onChange={event => setSharedConfig(previous => ({
@@ -182,7 +199,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                 sloConfig: { ...previous.sloConfig, minSuccessRate: Number(event.target.value) / 100 },
                             }))} />
                     </label>
-                    <label className="text-[11px] text-[var(--ink3)]">Payment cap / task
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">Payment cap / task
                         <input type="number" className="field-input mt-1 w-full" min={0} step="any" placeholder="No cap"
                             value={sharedConfig.sloConfig.maxPaymentPerTask ?? ''}
                             onChange={event => setSharedConfig(previous => ({
@@ -190,7 +207,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                 sloConfig: { ...previous.sloConfig, maxPaymentPerTask: optionalNumber(event.target.value) },
                             }))} />
                     </label>
-                    <label className="text-[11px] text-[var(--ink3)]">Carbon cap / task (g)
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">Carbon cap / task (g)
                         <input type="number" className="field-input mt-1 w-full" min={0} step="any" placeholder="No cap"
                             value={sharedConfig.sloConfig.maxCarbonPerTaskGco2 ?? ''}
                             onChange={event => setSharedConfig(previous => ({
@@ -198,7 +215,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                 sloConfig: { ...previous.sloConfig, maxCarbonPerTaskGco2: optionalNumber(event.target.value) },
                             }))} />
                     </label>
-                    <label className="text-[11px] text-[var(--ink3)] md:col-span-2">Carbon-rate target (gCO₂e/h)
+                    <label className="text-[13px] font-semibold text-[var(--ink2)] md:col-span-2">Carbon-rate target (gCO₂e/h)
                         <input type="number" className="field-input mt-1 w-full" min={0} step="any" placeholder="Report only"
                             value={sharedConfig.sloConfig.maxOperationalCarbonRateGco2PerHour ?? ''}
                             onChange={event => setSharedConfig(previous => ({
@@ -210,11 +227,11 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                 <p className="text-[10px] text-[var(--ink3)] mt-2">
                     Deadline, battery, payment, and per-task carbon are admission constraints. Success and carbon-rate targets are evaluated from completed run metrics.
                 </p>
-            </fieldset>
+            </fieldset>}
 
-            <fieldset className="border-t border-[var(--line)] pt-4">
-                <legend className="text-sm font-medium text-[var(--ink2)] mb-3">Operational carbon assumptions</legend>
-                <label className="flex items-center gap-2 text-xs text-[var(--ink2)] mb-3">
+            {show('carbon') && <fieldset className={groupClass}>
+                <legend className={legendClass}>Operational carbon</legend>
+                <label className="flex items-center gap-2 text-[14px] text-[var(--ink2)] mb-4">
                     <input type="checkbox" checked={sharedConfig.carbonConfig.enabled}
                         onChange={event => setSharedConfig(previous => ({
                             ...previous,
@@ -236,7 +253,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                         ['edgeIntensityGco2PerKWh', 'Edge gCO₂e/kWh'],
                         ['defaultCloudIntensityGco2PerKWh', 'Default Cloud gCO₂e/kWh'],
                     ] as const).map(([key, label]) => (
-                        <label key={key} className="text-[11px] text-[var(--ink3)]">{label}
+                        <label key={key} className="text-[13px] font-semibold text-[var(--ink2)]">{label}
                             <input type="number" className="field-input mt-1 w-full" min={0} step={1}
                                 disabled={!sharedConfig.carbonConfig.enabled}
                                 value={sharedConfig.carbonConfig[key]}
@@ -246,7 +263,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                                 }))} />
                         </label>
                     ))}
-                    <label className="text-[11px] text-[var(--ink3)]">Evidence / trace label
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">Evidence / trace label
                         <input type="text" className="field-input mt-1 w-full" maxLength={200}
                             disabled={!sharedConfig.carbonConfig.enabled}
                             value={sharedConfig.carbonConfig.sourceLabel}
@@ -259,11 +276,11 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                 <p className="text-[10px] text-[var(--ink3)] mt-2">
                     Intensities are fixed for one seeded run. Cloud-region overrides are configured in Locations. Facility PUE is applied to Edge and Cloud IT energy; network-link carbon is reported as outside the present boundary.
                 </p>
-            </fieldset>
+            </fieldset>}
 
-            {sharedConfig.orchestration === 'EDGE_AND_CLOUD' && (
-                <fieldset className="border-t border-[var(--line)] pt-4">
-                    <legend className="text-sm font-medium text-[var(--ink2)] mb-3">Cloud compute tier</legend>
+            {show('cloud') && sharedConfig.orchestration === 'EDGE_AND_CLOUD' && (
+                <fieldset className={groupClass}>
+                    <legend className={legendClass}>Cloud compute tier</legend>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         {([
                             ['count', 'Instances', 1],
@@ -275,7 +292,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                             ['maxConsumption', 'Max power (W)', 1],
                             ['priceAction', 'Normalized price action', 0.01],
                         ] as const).map(([key, label, step]) => (
-                            <label key={key} className="text-[11px] text-[var(--ink3)]">
+                            <label key={key} className="text-[13px] font-semibold text-[var(--ink2)]">
                                 {label}
                                 <input
                                     type="number"
@@ -295,10 +312,10 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                 </fieldset>
             )}
 
-            <fieldset className="border-t border-[var(--line)] pt-4">
-                <legend className="text-sm font-medium text-[var(--ink2)] mb-3">Provider economics</legend>
+            {show('economics') && <fieldset className={groupClass}>
+                <legend className={legendClass}>Provider economics</legend>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <label className="text-[11px] text-[var(--ink3)]">
+                    <label className="text-[13px] font-semibold text-[var(--ink2)]">
                         Currency code
                         <input
                             type="text"
@@ -326,7 +343,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                         ['cloudInfrastructureCostPerServerHour', 'Cloud server / hour', 0.01, 0, undefined],
                         ['pricingIntervalSeconds', 'Pricing interval (s)', 0.5, 0.001, 3600],
                     ] as const).map(([key, label, step, min, max]) => (
-                        <label key={key} className="text-[11px] text-[var(--ink3)]">
+                        <label key={key} className="text-[13px] font-semibold text-[var(--ink2)]">
                             {label}
                             <input
                                 type="number"
@@ -343,7 +360,7 @@ export default function ArchitectureConfig({ sharedConfig, setSharedConfig }: Pr
                 <p className="text-[10px] text-[var(--ink3)] mt-2">
                     These assumptions define task tariffs, facility energy, traffic, infrastructure, and SLA costs. Record the evidence source and sensitivity range for publication runs.
                 </p>
-            </fieldset>
+            </fieldset>}
         </div>
     );
 }

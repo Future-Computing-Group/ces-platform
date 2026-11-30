@@ -8,7 +8,8 @@ import fi.oulu.fcg.ces.defaultclasses.CesSimulationManager;
 import fi.oulu.fcg.ces.economics.ProviderEconomics;
 import fi.oulu.fcg.ces.helpers.ArgumentParser;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration;
-import fi.oulu.fcg.ces.core.network.NetworkTransportOverheadProfile;
+import fi.oulu.fcg.ces.extensions.network.NetworkTransportOverheadProfile;
+import fi.oulu.fcg.ces.extensions.network.FirstFlowWeightProfile;
 
 /**
  * Holds the CES simulation parameters. These specify where the simulation
@@ -32,16 +33,14 @@ public class CesSimulationParameters {
 	/** Link service discipline; the diagnostic chunk mode is opt-in. */
 	public static String networkServiceDiscipline = "FLUID";
 	public static int networkChunkBytes = 16_384;
-
-	/**
-	 * Setting folder path.
-	 */
-	public static String settingFolder;
+	/** First-flow weight for the optional busy-period weighted-fluid approximation. */
+	public static double networkFirstFlowWeight = 1.0;
+	public static FirstFlowWeightProfile networkFirstFlowWeightProfile = FirstFlowWeightProfile.NONE;
 
 	/**
 	 * Output folder path.
 	 */
-	public static String outputFolder;
+	public static String outputFolder = "output/";
 
 	/**
 	 * Folder path for agent models. Used for saving and loading agent states.
@@ -50,21 +49,13 @@ public class CesSimulationParameters {
 	 * Each edge server
 	 * agent in the scenario creates its own subfolder into this scenario folder.
 	 * The name of the
-	 * subfolder is the same as the agent's name (the name is specified in
-	 * edge_datacenters.xml
-	 * setting file).
+	 * subfolder is the same as the agent’s configured node name.
 	 */
-	public static String modelFolder;
-
-	/**
-	 * Path to the centralized simulation_parameters.properties file.
-	 * If specified, the simulation overrides the default setting behavior.
-	 */
-	public static String basePropertiesFile;
+	public static String modelFolder = "models/";
 
 	/**
 	 * The orchestration algorithm topology character (C, H, or D) passed to
-	 * override simulation_parameters.properties.
+	 * override the JSON configuration.
 	 */
 	public static String topology;
 

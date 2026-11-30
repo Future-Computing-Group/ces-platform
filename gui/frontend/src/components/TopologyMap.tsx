@@ -177,41 +177,45 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
 
     return (
         <div className="continuum-editor h-full flex flex-col bg-[var(--surface)]" data-testid="continuum-editor">
-            <div className="border-b border-[var(--line)] px-3 py-3 bg-[var(--surface2)]">
-                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                    <div>
-                        <div className="section-label">Component palette</div>
-                        <p className="text-[10px] text-[var(--ink3)] mt-0.5">Drag onto the canvas, or select a component to add it at a sensible default position.</p>
-                    </div>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2" role="toolbar" aria-label="Continuum components">
-                        {PALETTE.map(item => {
-                            const Icon = item.icon;
-                            return (
-                                <button
-                                    key={item.type}
-                                    type="button"
-                                    draggable
-                                    onDragStart={event => {
-                                        event.dataTransfer.effectAllowed = 'copy';
-                                        event.dataTransfer.setData('application/x-ces-component', item.type);
-                                    }}
-                                    onClick={() => addComponent(item.type)}
-                                    className="continuum-palette-item"
-                                    aria-label={`Add ${item.label}`}
-                                >
-                                    <Icon size={16} aria-hidden="true" />
-                                    <span className="min-w-0 text-left">
-                                        <span className="block text-[11px] font-semibold text-[var(--ink)]">{item.label}</span>
-                                        <span className="block text-[9px] text-[var(--ink3)] truncate">{item.description}</span>
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
+            <div className="border-b border-[var(--line)] px-4 py-3 bg-[var(--surface)] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2" role="toolbar" aria-label="Continuum components">
+                    {PALETTE.map(item => {
+                        const Icon = item.icon;
+                        return (
+                            <button
+                                key={item.type}
+                                type="button"
+                                draggable
+                                onDragStart={event => {
+                                    event.dataTransfer.effectAllowed = 'copy';
+                                    event.dataTransfer.setData('application/x-ces-component', item.type);
+                                }}
+                                onClick={() => addComponent(item.type)}
+                                className="continuum-palette-item"
+                                aria-label={`Add ${item.label}`}
+                                title={`${item.description}. Drag onto the map or click to add.`}
+                            >
+                                <Icon size={16} aria-hidden="true" />
+                                <span className="text-[13px] font-medium">{item.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="flex flex-wrap gap-1.5" aria-hidden="true">
+                    <span className="continuum-legend-chip"><span className="inline-block h-2 w-2 rounded-full bg-[var(--map-device)]" /> Device</span>
+                    <span className="continuum-legend-chip"><span className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[var(--map-edge)]" /> Edge server</span>
+                    <span className="continuum-legend-chip"><span className="inline-block h-0 w-4 border-t-2 border-[var(--map-link)]" /> Link</span>
+                    <span className="continuum-legend-chip"><span className="inline-block h-0 w-4 border-t-2 border-dashed border-[var(--map-cloud)]" /> WAN</span>
+                    {sharedConfig.providerMode && (
+                        <>
+                            <span className="continuum-legend-chip"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--blue)]" /> Provider A</span>
+                            <span className="continuum-legend-chip"><span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-[var(--accent-deep)]" /> Provider B</span>
+                        </>
+                    )}
                 </div>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-[var(--bg)]">
+            <div className="relative min-h-0 flex-1 bg-[var(--bg3)]">
                 <svg
                     ref={svgRef}
                     viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
@@ -223,7 +227,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                 >
                     <defs>
                         <pattern id="continuum-grid" width="36" height="36" patternUnits="userSpaceOnUse">
-                            <path d="M 36 0 L 0 0 0 36" fill="none" stroke="var(--line)" strokeWidth="0.7" opacity="0.42" />
+                            <path d="M 36 0 L 0 0 0 36" fill="none" stroke="var(--map-grid)" strokeWidth="1" />
                         </pattern>
                         <marker id="path-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                             <path d="M0,0 L8,4 L0,8 Z" fill="var(--ink4)" />
@@ -233,7 +237,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                     <rect x={LOCAL_LEFT} y={LOCAL_TOP} width={LOCAL_RIGHT - LOCAL_LEFT} height={LOCAL_BOTTOM - LOCAL_TOP}
                         rx="10" fill="url(#continuum-grid)" stroke="var(--line)" />
                     <rect x={CLOUD_LEFT} y={LOCAL_TOP} width={CLOUD_RIGHT - CLOUD_LEFT} height={LOCAL_BOTTOM - LOCAL_TOP}
-                        rx="10" fill="var(--surface2)" stroke="var(--line)" />
+                        rx="10" fill="var(--surface)" stroke="var(--line)" strokeDasharray="5 5" />
 
                     <text x={LOCAL_LEFT + 14} y={LOCAL_TOP + 22} className="continuum-canvas-label">LOCAL + REGIONAL MAP · CARTESIAN METRES</text>
                     <text x={CLOUD_LEFT + 14} y={LOCAL_TOP + 22} className="continuum-canvas-label">REMOTE CLOUD · WAN</text>
@@ -245,7 +249,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                         const start = mapToCanvas(source.x, source.y);
                         const end = mapToCanvas(target.x, target.y);
                         return <line key={`network-${index}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y}
-                            stroke="var(--ink4)" strokeWidth="1.2" opacity="0.42" data-link-kind="infrastructure" />;
+                            stroke="var(--map-link)" strokeWidth="1.4" data-link-kind="infrastructure" />;
                     })}
 
                     {deviceZones.map(zone => {
@@ -257,7 +261,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                         const destination = closestSite ? explicitSitePoints.get(closestSite.id) : fallbackGateway;
                         return destination ? (
                             <line key={`access-${zone.id}`} x1={point.x} y1={point.y} x2={destination.x} y2={destination.y}
-                                stroke="#0f8db8" strokeWidth="2" strokeDasharray="6 5" opacity="0.68"
+                                stroke="var(--map-device)" strokeWidth="2" strokeDasharray="6 5" opacity="0.8"
                                 markerEnd="url(#path-arrow)" data-link-kind="device-access" />
                         ) : null;
                     })}
@@ -277,7 +281,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                             const end = explicitSitePoints.get(regional.id);
                             if (!start || !end) return null;
                             return <line key={`man-${site.id}-${regional.id}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y}
-                                stroke="#315bb8" strokeWidth="2.2" opacity="0.72" markerEnd="url(#path-arrow)" data-link-kind="man" />;
+                                stroke="var(--map-edge)" strokeWidth="2.2" opacity="0.7" markerEnd="url(#path-arrow)" data-link-kind="man" />;
                         })}
 
                     {sharedConfig.placement.cloudRegions.map((region, index) => {
@@ -285,7 +289,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                         const cloudY = 130 + index * 106;
                         return <path key={`wan-${region.id}`}
                             d={`M ${gateway.x} ${gateway.y} C 770 ${gateway.y}, 770 ${cloudY}, ${CLOUD_LEFT + 12} ${cloudY}`}
-                            fill="none" stroke="#5d6f86" strokeWidth="2" strokeDasharray="8 5" opacity="0.72"
+                            fill="none" stroke="var(--map-cloud)" strokeWidth="2" strokeDasharray="8 5" opacity="0.85"
                             markerEnd="url(#path-arrow)" data-link-kind="wan" />;
                     })}
 
@@ -300,9 +304,9 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                                 onPointerDown={event => beginDrag(event, 'device-zone', zone.id)}
                                 onPointerMove={continueDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
                                 onClick={() => setSelection({ type: 'device-zone', id: zone.id })}>
-                                <circle r={radius} fill="#0ea5e9" fillOpacity="0.08" stroke="#0f8db8" strokeWidth={selected ? 3 : 1.5} strokeDasharray="7 5" />
-                                <rect x="-8" y="-13" width="16" height="26" rx="3" fill="var(--surface)" stroke="#0f8db8" strokeWidth="2" />
-                                <line x1="-3" y1="9" x2="3" y2="9" stroke="#0f8db8" strokeWidth="1.5" />
+                                <circle r={radius} fill="var(--map-device)" fillOpacity="0.1" stroke={selected ? 'var(--accent-deep)' : 'var(--map-device)'} strokeWidth={selected ? 3 : 1.5} strokeDasharray="7 5" />
+                                <rect x="-8" y="-13" width="16" height="26" rx="3" fill="var(--surface)" stroke="var(--map-device)" strokeWidth="2" />
+                                <line x1="-3" y1="9" x2="3" y2="9" stroke="var(--map-device)" strokeWidth="1.5" />
                                 <text y={radius + 16} textAnchor="middle" className="continuum-node-label">{zone.name}</text>
                             </g>
                         );
@@ -311,7 +315,7 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                     {accessPoints.map(node => {
                         const point = mapToCanvas(node.x, node.y);
                         return <g key={node.id} transform={`translate(${point.x},${point.y})`} aria-label={`Access relay ${node.id}`}>
-                            <path d="M0,-5 L5,0 L0,5 L-5,0 Z" fill="var(--surface)" stroke="var(--ink4)" strokeWidth="1.4" />
+                            <path d="M0,-5 L5,0 L0,5 L-5,0 Z" fill="var(--bg3)" stroke="var(--map-link)" strokeWidth="1.4" />
                         </g>;
                     })}
 
@@ -328,17 +332,17 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                                 onClick={() => setSelection({ type, id: site.id })}>
                                 {site.tier === 'LOCAL_EDGE' ? (
                                     <>
-                                        <circle r={selected ? 23 : 20} fill="#e0f2fe" stroke="#0f8db8" strokeWidth={selected ? 3 : 2} />
-                                        <rect x="-9" y="-7" width="18" height="16" rx="3" fill="#0f8db8" />
-                                        <path d="M-5,-11 Q0,-17 5,-11 M-8,-14 Q0,-23 8,-14" fill="none" stroke="#0f8db8" strokeWidth="2" />
+                                        <circle r={selected ? 23 : 20} fill="var(--surface)" stroke={selected ? 'var(--accent-deep)' : 'var(--map-edge)'} strokeWidth={selected ? 3 : 2} />
+                                        <rect x="-9" y="-7" width="18" height="16" rx="3" fill="var(--map-edge)" />
+                                        <path d="M-5,-11 Q0,-17 5,-11 M-8,-14 Q0,-23 8,-14" fill="none" stroke="var(--map-edge)" strokeWidth="2" />
                                     </>
                                 ) : (
                                     <>
                                         <path d="M0,-22 L19,-11 L19,11 L0,22 L-19,11 L-19,-11 Z"
-                                            fill="#e8edff" stroke="#315bb8" strokeWidth={selected ? 3 : 2} />
-                                        <rect x="-9" y="-9" width="18" height="18" rx="2" fill="#315bb8" />
-                                        <line x1="-5" y1="-3" x2="5" y2="-3" stroke="white" strokeWidth="1.5" />
-                                        <line x1="-5" y1="3" x2="5" y2="3" stroke="white" strokeWidth="1.5" />
+                                            fill="var(--surface)" stroke={selected ? 'var(--accent-deep)' : 'var(--map-edge)'} strokeWidth={selected ? 3 : 2} />
+                                        <rect x="-9" y="-9" width="18" height="18" rx="2" fill="var(--map-edge)" />
+                                        <line x1="-5" y1="-3" x2="5" y2="-3" stroke="var(--surface)" strokeWidth="1.5" />
+                                        <line x1="-5" y1="3" x2="5" y2="3" stroke="var(--surface)" strokeWidth="1.5" />
                                     </>
                                 )}
                                 <text y="36" textAnchor="middle" className="continuum-node-label">{site.name}</text>
@@ -355,16 +359,16 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                         const transform = `translate(${point.x + pairedOffset},${point.y + localOffset})`;
                         if (providerIndex === 0) {
                             return <g key={node.id} transform={transform} aria-label={`${node.id}, Provider A Edge server`}>
-                                <circle r="5" fill="#0f6f78" stroke="white" strokeWidth="1.2" />
+                                <circle r="5" fill="var(--blue)" stroke="var(--map-edge-ring)" strokeWidth="1.2" />
                             </g>;
                         }
                         if (providerIndex === 1) {
                             return <g key={node.id} transform={transform} aria-label={`${node.id}, Provider B Edge server`}>
-                                <rect x="-4.7" y="-4.7" width="9.4" height="9.4" rx="1.2" fill="#405a85" stroke="white" strokeWidth="1.2" />
+                                <rect x="-4.7" y="-4.7" width="9.4" height="9.4" rx="1.2" fill="var(--accent-deep)" stroke="var(--map-edge-ring)" strokeWidth="1.2" />
                             </g>;
                         }
                         return <g key={node.id} transform={transform}>
-                            <rect x="-5" y="-5" width="10" height="10" rx="2" fill="#315bb8" stroke="white" strokeWidth="1.2" />
+                            <rect x="-5" y="-5" width="10" height="10" rx="2" fill="var(--map-edge)" stroke="var(--map-edge-ring)" strokeWidth="1.5" />
                         </g>;
                     })}
 
@@ -378,9 +382,9 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                                 onClick={() => setSelection({ type: 'cloud-region', id: region.id })}
                                 className="cursor-pointer">
                                 <rect width={CLOUD_RIGHT - CLOUD_LEFT - 24} height="88" rx="8"
-                                    fill="var(--surface)" stroke={selected ? '#0f8db8' : 'var(--line2)'} strokeWidth={selected ? 3 : 1.5} />
+                                    fill="var(--surface2)" stroke={selected ? 'var(--accent-deep)' : 'var(--line2)'} strokeWidth={selected ? 3 : 1.5} />
                                 <path d="M23,31 C17,31 14,27 14,23 C14,18 18,14 23,14 C26,8 36,7 41,14 C48,13 53,17 53,23 C53,28 49,31 44,31 Z"
-                                    fill="#e8edff" stroke="#315bb8" strokeWidth="1.8" />
+                                    fill="none" stroke="var(--map-cloud)" strokeWidth="2.2" />
                                 <text x="62" y="22" className="continuum-cloud-title">{region.name}</text>
                                 <text x="62" y="39" className="continuum-cloud-meta">
                                     {region.serverCount} instance{region.serverCount === 1 ? '' : 's'}
@@ -408,19 +412,6 @@ export default function TopologyMap({ data, sharedConfig, setSharedConfig }: Pro
                         </g>
                     )}
                 </svg>
-
-                <div className="absolute left-3 top-3 flex flex-wrap gap-1.5 pointer-events-none" aria-hidden="true">
-                    <span className="continuum-legend-chip"><Smartphone size={12} /> Device region</span>
-                    <span className="continuum-legend-chip"><RadioTower size={12} /> Local Edge</span>
-                    <span className="continuum-legend-chip"><Server size={12} /> Regional Edge</span>
-                    <span className="continuum-legend-chip"><Cloud size={12} /> Cloud</span>
-                    {sharedConfig.providerMode && (
-                        <>
-                            <span className="continuum-legend-chip"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#0f6f78]" /> Provider A</span>
-                            <span className="continuum-legend-chip"><span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-[#405a85]" /> Provider B</span>
-                        </>
-                    )}
-                </div>
 
                 {selection && selectedItem && (
                     <div className="absolute left-3 bottom-3 right-3 sm:right-auto sm:min-w-[300px] bg-[var(--surface)] border border-[var(--line2)] rounded-lg shadow-xl p-3"

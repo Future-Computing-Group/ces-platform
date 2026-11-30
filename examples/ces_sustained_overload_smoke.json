@@ -83,7 +83,6 @@
   "pricing": {"model": "Fixed", "fixed": {"price": 0.5}},
   "execution": {"mode": "eval", "train": false, "iterations": 1},
   "paths": {
-    "settingsFolder": "",
     "outputFolder": "/tmp/ces-sustained-overload-output",
     "modelFolder": "/tmp/ces-sustained-overload-models"
   },

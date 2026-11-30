@@ -146,8 +146,8 @@ export default function RunReviewDialog({
           </div>
 
           {review.warnings.length > 0 && (
-            <section aria-labelledby="run-review-warnings" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-              <div className="flex items-center gap-2 text-amber-300">
+            <section aria-labelledby="run-review-warnings" className="mb-4 rounded-lg border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[var(--warning-bg)] p-4">
+              <div className="flex items-center gap-2 text-[var(--warning-ink)]">
                 <AlertTriangle className="h-4 w-4" />
                 <h3 id="run-review-warnings" className="text-xs font-semibold uppercase tracking-[0.1em]">
                   Review {review.warnings.length} reproducibility warning{review.warnings.length === 1 ? '' : 's'}

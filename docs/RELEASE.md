@@ -13,3 +13,9 @@ The source migration preserves all 147 Java source and test files, both examples
 The Java package and direct example, frontend build, and component tests were checked locally. Docker was unavailable, so container builds and a complete GUI-submitted run remain unverified. One Java parity test depends on a legacy settings fixture and is skipped; the backend also has an opt-in real-runtime smoke test. The local receipt in the research workspace records the complete test counts and environments.
 
 The unchanged frontend dependency lock has 10 npm audit findings (6 high, 4 moderate) as of this check. Direct affected packages include Axios and Vitest. Resolve and retest these before the public release. Dependency versions were preserved during the feature freeze; these findings are not a statement that every advisory is exploitable in the browser deployment.
+
+## Platform verification on 2026-11-30
+
+The native Maven package passed 260 Java tests. The backend passed 617 tests, with one skipped and 43 live integration tests deselected. The CLI and container entrypoint passed 49 tests. All 168 frontend tests passed, and Vite built the production bundle. The native smoke example generated 25 tasks and recorded 10 successful completions and 15 deadline failures.
+
+The newly built platform JAR also replayed the 25 four-worker object retrieval traces from the 2026.11.28 network archive. Each task, worker and HTTP CSV matched its archived counterpart byte for byte (75 files). This check covers simulation replay for that cohort. It reuses the existing physical measurements. The separate FGCS artifact package owns those measurements, campaign runtimes, scoring scripts and expected results. Record both the maintained platform commit and each campaign's original source or runtime identity in that package.

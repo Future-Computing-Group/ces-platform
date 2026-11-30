@@ -393,8 +393,7 @@ public class DefaultSimulationManager extends SimulationManager {
 		// If storage and ram are not sufficient to perform the task
 		if (phase == 2 && (task.getOffloadingDestination().getAvailableStorage() < task.getContainerSizeInMBytes()
 				|| (task.hasExplicitWorkingRam()
-                    ? (task.getOffloadingDestination() instanceof fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode node
-                        ? node.getWorkingMemoryCapacityMBytes() : task.getOffloadingDestination().getRamCapacity()) < task.getWorkingRamInMBytes()
+                    ? task.getOffloadingDestination().getWorkingMemoryCapacityMBytes() < task.getWorkingRamInMBytes()
                     : task.getOffloadingDestination().getAvailableRam() < task.getWorkingRamInMBytes()))) {
 			task.setFailureReason(Task.FailureReason.INSUFFICIENT_RESOURCES);
 			simLog.incrementTasksFailedLackOfRessources(task);

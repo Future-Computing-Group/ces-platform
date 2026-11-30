@@ -6,7 +6,7 @@ import java.util.List;
 
 import org.junit.Test;
 
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
 import fi.oulu.fcg.ces.core.taskgenerator.DefaultTask;
@@ -40,7 +40,7 @@ public class SimLogQueueWorkloadTest {
 		return task;
 	}
 
-	private static final class TestComputingNode extends DefaultComputingNode {
+	private static final class TestComputingNode extends CesExecutionNode {
 		private TestComputingNode(CesSimulationManager manager) {
 			super(manager, 1000.0, 2, 10_000.0, 4_096.0);
 		}

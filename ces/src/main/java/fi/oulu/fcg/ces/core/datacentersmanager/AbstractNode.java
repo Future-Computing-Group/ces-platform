@@ -40,7 +40,7 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	 * The type of this node, whether a cloud data center, an edge data center, or
 	 * an edge/IoT device.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDatacentersAndDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateDatacentersAndDevices()
 	 */
 	protected SimulationParameters.TYPES nodeType;
 
@@ -51,9 +51,9 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 
 	/**
 	 * The name of this computing node (used when generating the topology). It is
-	 * defined by the user in the edge_datacenters.xml.
+	 * defined by the user in the JSON infrastructure configuration.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#getDataCenterByName(String
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#getDataCenterByName(String
 	 *      name)
 	 */
 	protected String name;
@@ -123,9 +123,9 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	/**
 	 * It defines the name of this edge data center node. Called only if the type of
 	 * this node is "Edge". The name is given by the user in the
-	 * edge_datacenters.xml file. It will be used when creating the topology.
+	 * JSON infrastructure configuration. It will be used when creating the topology.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#getDataCenterByName(String
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#getDataCenterByName(String
 	 *      name)
 	 * 
 	 * @param name The name of this edge data center.
@@ -140,7 +140,7 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	 * 
 	 * @return name: The name of this computing node.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#getDataCenterByName(String
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#getDataCenterByName(String
 	 *      name)
 	 */
 	public String getName() {
@@ -185,7 +185,7 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	/**
 	 * Whether this computing node generates tasks (e.g. an IoT sensor).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateEdgeDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateEdgeDevices()
 	 */
 	public void enableTaskGeneration(boolean generateTasks) {
 		this.isGeneratingTasks = generateTasks;
@@ -195,7 +195,7 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	 * @return isGeneratingTasks: If this computing node generates tasks (e.g. an
 	 *         IoT sensor), or not.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateEdgeDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateEdgeDevices()
 	 */
 	public boolean isGeneratingTasks() {
 		return this.isGeneratingTasks;

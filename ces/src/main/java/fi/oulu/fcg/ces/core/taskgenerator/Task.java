@@ -20,18 +20,34 @@
  **/
 package fi.oulu.fcg.ces.core.taskgenerator;
 
+import fi.oulu.fcg.ces.extensions.lifecycle.timing.WorkerLifecycleTiming;
+
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
 import fi.oulu.fcg.ces.core.simulationengine.QueueElement;
 
 public interface Task extends QueueElement {
+    default fi.oulu.fcg.ces.extensions.http.HttpWorkerTiming getHttpWorkerTiming() { return null; }
+    default void setHttpWorkerTiming(fi.oulu.fcg.ces.extensions.http.HttpWorkerTiming value) {
+        throw new UnsupportedOperationException("Task does not support HTTP lifecycle timing");
+    }
 
 
-    enum FailureReason {
+	// An absent snapshot means this task has no analytical lifecycle timing.
+	default WorkerLifecycleTiming getWorkerLifecycleTiming() {
+		return null;
+	}
+
+	// Tasks used by the lifecycle must be able to retain its snapshot.
+	default void setWorkerLifecycleTiming(WorkerLifecycleTiming value) {
+		throw new UnsupportedOperationException("Task does not support worker lifecycle timing");
+	}
+
+	enum FailureReason {
 		FAILED_DUE_TO_LATENCY, FAILED_BECAUSE_DEVICE_DEAD, FAILED_DUE_TO_DEVICE_MOBILITY,
 		NOT_GENERATED_BECAUSE_DEVICE_DEAD, NO_OFFLOADING_DESTINATIONS, INSUFFICIENT_RESOURCES, INSUFFICIENT_POWER
 	}
 
-    enum Status {
+	enum Status {
 		SUCCESS, FAILED
 	}
 
@@ -39,39 +55,62 @@ public interface Task extends QueueElement {
 		DEVICE_TO_ORCHESTRATOR, ORCHESTRATOR_TO_DESTINATION, CONTAINER,
 		DESTINATION_TO_ORCHESTRATOR, ORCHESTRATOR_TO_DEVICE
 	}
-	
-	/** Runtime working set in MiB, independent of container artifact bytes. */
-    double getWorkingRamMiB();
-    void setWorkingRamMiB(double value);
-    boolean hasExplicitWorkingRam();
-    /** Node capacities use decimal MB; trace reservations use binary MiB. */
-    default double getWorkingRamInMBytes() {
-        return hasExplicitWorkingRam() ? getWorkingRamMiB() * (1048576.0 / 1000000.0)
-                                      : getContainerSizeInMBytes();
-    }
-    double getResourceWaitSeconds();
-    void setResourceWaitSeconds(double value);
-    double getResidentRamReservationMiB();
-    void setResidentRamReservationMiB(double value);
-    double getSwapReservationMiB();
-    void setSwapReservationMiB(double value);
-    double getStartupOverheadSeconds();
-    void setStartupOverheadSeconds(double value);
-    double getRuntimeOverheadSeconds();
-    void setRuntimeOverheadSeconds(double value);
-    /** Calibrated process CPU demand, excluding sharing and non-CPU waits. */
-    double getProcessCpuDemandSeconds();
-    void setProcessCpuDemandSeconds(double value);
-    void setResourceStateAtArrival(int activeWorkers, int queueDepth, double recentPressure);
-    int getActiveWorkersAtArrival();
-    int getQueueDepthAtArrival();
-    double getRecentQueuePressure();
-    void setActiveWorkersAtDispatch(int value);
-    int getActiveWorkersAtDispatch();
-    void setResourceQueued(boolean value);
-    boolean wasResourceQueued();
 
-    double getMaxLatency();
+	/** Runtime working set in MiB, independent of container artifact bytes. */
+	double getWorkingRamMiB();
+
+	void setWorkingRamMiB(double value);
+
+	boolean hasExplicitWorkingRam();
+
+	/** Node capacities use decimal MB; trace reservations use binary MiB. */
+	default double getWorkingRamInMBytes() {
+		return hasExplicitWorkingRam() ? getWorkingRamMiB() * (1048576.0 / 1000000.0)
+				: getContainerSizeInMBytes();
+	}
+
+	double getResourceWaitSeconds();
+
+	void setResourceWaitSeconds(double value);
+
+	double getResidentRamReservationMiB();
+
+	void setResidentRamReservationMiB(double value);
+
+	double getSwapReservationMiB();
+
+	void setSwapReservationMiB(double value);
+
+	double getStartupOverheadSeconds();
+
+	void setStartupOverheadSeconds(double value);
+
+	double getRuntimeOverheadSeconds();
+
+	void setRuntimeOverheadSeconds(double value);
+
+	/** Calibrated process CPU demand, excluding sharing and non-CPU waits. */
+	double getProcessCpuDemandSeconds();
+
+	void setProcessCpuDemandSeconds(double value);
+
+	void setResourceStateAtArrival(int activeWorkers, int queueDepth, double recentPressure);
+
+	int getActiveWorkersAtArrival();
+
+	int getQueueDepthAtArrival();
+
+	double getRecentQueuePressure();
+
+	void setActiveWorkersAtDispatch(int value);
+
+	int getActiveWorkersAtDispatch();
+
+	void setResourceQueued(boolean value);
+
+	boolean wasResourceQueued();
+
+	double getMaxLatency();
 
 	void setMaxLatency(double maxLatency);
 
@@ -182,7 +221,7 @@ public interface Task extends QueueElement {
 	String getExpectedChecksum();
 
 	int getOriginDeviceIndex();
-	
+
 	void setSerial(long l);
 
 	long getSerial();

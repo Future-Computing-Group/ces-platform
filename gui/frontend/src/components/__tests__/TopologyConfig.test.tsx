@@ -183,7 +183,7 @@ describe('TopologyConfig', () => {
       })
   })
 
-  it('renders the main heading', () => {
+  it('renders the infrastructure step cards', () => {
     render(
       <TopologyConfig
         sharedConfig={defaultSharedConfig}
@@ -191,7 +191,9 @@ describe('TopologyConfig', () => {
       />
     )
 
-    expect(screen.getByText('Configure experiment')).toBeInTheDocument()
+    for (const heading of ['Topology', 'Edge servers', 'Network', 'Map bounds', 'Deployment locations']) {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
     expect(screen.queryByText('Experiment identity')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Experiment name')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Campaign')).not.toBeInTheDocument()
@@ -208,9 +210,12 @@ describe('TopologyConfig', () => {
       />
     )
 
-    expect(screen.getByTestId('architecture-config')).toBeInTheDocument()
-    expect(screen.queryByTestId('server-capacity-config')).toBeInTheDocument()
+    expect(screen.getByTestId('server-capacity-config')).toBeInTheDocument()
     expect(screen.getByTestId('strategy-config')).toBeInTheDocument()
+    expect(screen.getByTestId('map-config')).toBeInTheDocument()
+    expect(screen.getByTestId('location-config')).toBeInTheDocument()
+    // Control and placement policy live in the Placement & SLOs step.
+    expect(screen.queryByTestId('architecture-config')).not.toBeInTheDocument()
   })
 
   it('does not show DDPG config when pricing model is not DDPG', () => {

@@ -7,12 +7,10 @@ FALLBACK_DOCKER_IMAGE = "ces-sim:latest"
 FALLBACK_APPTAINER_SIF = "ces-runtime.sif"
 DEFAULT_RUNTIME_PATHS = {
     "container_data_root": "/tmp/ces",
-    "local_settings_dir": "ces_settings",
     "local_output_revision_root": "ces_output/revision",
     "remote_job_root": "/tmp/ces_jobs",
     "remote_model_library_root": "/tmp/ces_models/trained",
 }
-LEGACY_CONTAINER_BIND_ROOTS = ("/tmp/eisim", "/opt/eisim")
 
 _config_cache: Dict[str, Any] = {}
 
@@ -52,6 +50,7 @@ def load_config() -> Dict[str, Any]:
             pass
 
     return {}
+
 
 def get_default_docker_image() -> str:
     """Get the default docker image tag, fallback if not configured."""
@@ -135,13 +134,14 @@ def get_runtime_paths(repo_root: Optional[str] = None) -> Dict[str, str]:
     raw = load_config().get("runtime_paths") or {}
     merged = {**DEFAULT_RUNTIME_PATHS, **raw}
     env_overrides = {
-        "container_data_root": os.getenv("CES_CONTAINER_DATA_ROOT") or os.getenv("EISIM_CONTAINER_DATA_ROOT"),
-        "local_settings_dir": os.getenv("CES_LOCAL_SETTINGS_DIR") or os.getenv("EISIM_LOCAL_SETTINGS_DIR"),
+        "container_data_root": os.getenv("CES_CONTAINER_DATA_ROOT")
+        or os.getenv("EISIM_CONTAINER_DATA_ROOT"),
         "local_output_revision_root": (
             os.getenv("CES_LOCAL_OUTPUT_REVISION_ROOT")
             or os.getenv("EISIM_LOCAL_OUTPUT_REVISION_ROOT")
         ),
-        "remote_job_root": os.getenv("CES_REMOTE_JOB_ROOT") or os.getenv("EISIM_REMOTE_JOB_ROOT"),
+        "remote_job_root": os.getenv("CES_REMOTE_JOB_ROOT")
+        or os.getenv("EISIM_REMOTE_JOB_ROOT"),
         "remote_model_library_root": (
             os.getenv("CES_REMOTE_MODEL_LIBRARY_ROOT")
             or os.getenv("EISIM_REMOTE_MODEL_LIBRARY_ROOT")
@@ -154,10 +154,6 @@ def get_runtime_paths(repo_root: Optional[str] = None) -> Dict[str, str]:
         "container_data_root": _normalize_runtime_root(
             merged.get("container_data_root"),
             DEFAULT_RUNTIME_PATHS["container_data_root"],
-        ),
-        "local_settings_dir": _normalize_local_path(
-            merged.get("local_settings_dir", DEFAULT_RUNTIME_PATHS["local_settings_dir"]),
-            repo_root=repo_root,
         ),
         "local_output_revision_root": _normalize_local_path(
             merged.get(
@@ -179,30 +175,6 @@ def get_runtime_paths(repo_root: Optional[str] = None) -> Dict[str, str]:
 
 def get_container_data_root() -> str:
     return get_runtime_paths()["container_data_root"]
-
-
-def get_container_bind_roots() -> list[str]:
-    roots = [get_container_data_root(), *LEGACY_CONTAINER_BIND_ROOTS]
-    uniq = []
-    seen = set()
-    for root in roots:
-        normalized = _normalize_runtime_root(root, DEFAULT_RUNTIME_PATHS["container_data_root"])
-        if normalized not in seen:
-            uniq.append(normalized)
-            seen.add(normalized)
-    return uniq
-
-
-def get_local_settings_dir(repo_root: Optional[str] = None) -> str:
-    root = os.path.abspath(repo_root or get_repo_root())
-    configured = get_runtime_paths(repo_root=root)["local_settings_dir"]
-    if os.path.exists(configured):
-        return configured
-    for legacy_rel in ("EISim_settings", os.path.join("EISim", "EISim_settings")):
-        legacy = os.path.abspath(os.path.join(root, legacy_rel))
-        if os.path.exists(legacy):
-            return legacy
-    return configured
 
 
 def get_local_output_revision_root(repo_root: Optional[str] = None) -> str:

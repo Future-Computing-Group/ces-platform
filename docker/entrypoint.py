@@ -14,27 +14,13 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
-JAVA_CLASSPATH = "/app/ces.jar:/app/eisim.jar:/app/lib/*"
+JAVA_CLASSPATH = "/app/ces.jar:/app/lib/*"
 
 
-def _env(name: str, legacy_name: str | None = None, default: str = "") -> str:
-    value = os.environ.get(name)
-    if value is None and legacy_name:
-        value = os.environ.get(legacy_name)
-    return value if value is not None else default
-
-
-CONTAINER_DATA_ROOT = _env(
-    "CES_CONTAINER_DATA_ROOT", "EISIM_CONTAINER_DATA_ROOT", "/tmp/ces"
-).strip().rstrip("/") or "/tmp/ces"
-
-ENTRYPOINT_VERSION = "2026-08-11_hashed_atomic_round_checkpoint"
-
-USE_JSON_CONFIG = (
-    os.environ.get("USE_JSON_CONFIG", "").lower() in ("true", "1", "yes")
-    or "CES_CONFIG_JSON" in os.environ
-    or "EISIM_CONFIG_JSON" in os.environ
+CONTAINER_DATA_ROOT = (
+    os.getenv("CES_CONTAINER_DATA_ROOT", "/tmp/ces").strip().rstrip("/") or "/tmp/ces"
 )
+ENTRYPOINT_VERSION = "2026-11-09_json_only"
 
 
 def _get(config: dict, *keys, default=None):
@@ -47,7 +33,9 @@ def _get(config: dict, *keys, default=None):
 def _get_ddpg(config: dict, key: str, default=None):
     ddpg = config.get("ddpg_config") or {}
     # Try camelCase then snake_case
-    camel = "".join(w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_")))
+    camel = "".join(
+        w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_"))
+    )
     for k in (key, camel, key.replace("_", "")):
         if k in ddpg and ddpg[k] is not None:
             return ddpg[k]
@@ -87,7 +75,7 @@ def _convert_to_json_config(config: dict) -> dict:
     pricing = config.get("pricing_model")
     if pricing is None and isinstance(config.get("pricing"), dict):
         pricing = config["pricing"].get("model")
-    
+
     # Final fallback to DDPG if absolutely nothing found
     if pricing is None:
         pricing = "DDPG"
@@ -118,21 +106,24 @@ def _convert_to_json_config(config: dict) -> dict:
                 "batchSize": _get_ddpg(config, "batch_size", 64),
             },
             "greedy": {
-                "highThreshold": _get(greedy_cfg, "highThreshold", "high_threshold", default=0.70),
-                "lowThreshold": _get(greedy_cfg, "lowThreshold", "low_threshold", default=0.30),
+                "highThreshold": _get(
+                    greedy_cfg, "highThreshold", "high_threshold", default=0.70
+                ),
+                "lowThreshold": _get(
+                    greedy_cfg, "lowThreshold", "low_threshold", default=0.30
+                ),
             },
             "lyapunov": {
                 "v": _get(config.get("lyapunov_config") or {}, "v", default=10.0),
             },
         },
         "execution": {
-            "train": config.get("action", config.get("execution_mode", "both")) in ("train", "both"),
+            "train": config.get("action", config.get("execution_mode", "both"))
+            in ("train", "both"),
         },
         "paths": {
-            "settingsFolder": f"{CONTAINER_DATA_ROOT}/ces_settings/",
             "outputFolder": f"{CONTAINER_DATA_ROOT}/ces_output/",
             "modelFolder": f"{CONTAINER_DATA_ROOT}/ces_models/",
-            "baseProperties": f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
         },
     }
 
@@ -186,10 +177,8 @@ def _use_direct_json_config(config: dict) -> dict:
 
     # Override paths to match Docker container mount points
     json_config["paths"] = {
-        "settingsFolder": f"{CONTAINER_DATA_ROOT}/ces_settings/",
         "outputFolder": f"{CONTAINER_DATA_ROOT}/ces_output/",
         "modelFolder": f"{CONTAINER_DATA_ROOT}/ces_models/",
-        "baseProperties": f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
     }
 
     return json_config
@@ -211,20 +200,45 @@ def _log_config_summary(json_config: dict, mode: str) -> None:
     n_aps = sum(1 for n in nodes if n.get("type", "").upper() == "AP")
     n_heads = sum(1 for n in nodes if n.get("isClusterHead") or n.get("isHead"))
 
-    print(f"╔══ CONFIG SUMMARY ({mode}) ═══════════════════════════════════", flush=True)
-    print(f"║  topology       : {infra.get('topology', '?')} | heterogeneous: {infra.get('heterogeneous', False)}", flush=True)
-    print(f"║  serverCount    : {infra.get('serverCount', '?')} (explicit) | deviceCount: {infra.get('deviceCount', '?')}", flush=True)
-    print(f"║  nodes          : {len(nodes)} total ({n_servers} servers, {n_aps} APs) | clusterHeads: {n_heads}", flush=True)
+    print(
+        f"╔══ CONFIG SUMMARY ({mode}) ═══════════════════════════════════", flush=True
+    )
+    print(
+        f"║  topology       : {infra.get('topology', '?')} | heterogeneous: {infra.get('heterogeneous', False)}",
+        flush=True,
+    )
+    print(
+        f"║  serverCount    : {infra.get('serverCount', '?')} (explicit) | deviceCount: {infra.get('deviceCount', '?')}",
+        flush=True,
+    )
+    print(
+        f"║  nodes          : {len(nodes)} total ({n_servers} servers, {n_aps} APs) | clusterHeads: {n_heads}",
+        flush=True,
+    )
     print(f"║  links          : {len(links)}", flush=True)
-    print(f"║  serverClasses  : {len(server_classes)} — {[c.get('name','?') for c in server_classes] if server_classes else 'none (baseline only)'}", flush=True)
+    print(
+        f"║  serverClasses  : {len(server_classes)} — {[c.get('name','?') for c in server_classes] if server_classes else 'none (baseline only)'}",
+        flush=True,
+    )
     print(f"║  deviceClasses  : {len(device_classes)}", flush=True)
-    print(f"║  applications   : {len(applications)} — {[a.get('name','?') for a in applications] if applications else 'NONE (will use default)'}", flush=True)
+    print(
+        f"║  applications   : {len(applications)} — {[a.get('name','?') for a in applications] if applications else 'NONE (will use default)'}",
+        flush=True,
+    )
     print(f"║  pricing.model  : {pricing.get('model', '?')}", flush=True)
-    print(f"║  duration       : {simulation.get('duration', '?')} min | seed: {simulation.get('seed', '?')}", flush=True)
+    print(
+        f"║  duration       : {simulation.get('duration', '?')} min | seed: {simulation.get('seed', '?')}",
+        flush=True,
+    )
     if network:
         wan = network.get("wan", {})
-        print(f"║  network.wan bw : {wan.get('bandwidth', '?')} Mbps, latency: {wan.get('latency', '?')} ms", flush=True)
-    print(f"╚══════════════════════════════════════════════════════════════", flush=True)
+        print(
+            f"║  network.wan bw : {wan.get('bandwidth', '?')} Mbps, latency: {wan.get('latency', '?')} ms",
+            flush=True,
+        )
+    print(
+        f"╚══════════════════════════════════════════════════════════════", flush=True
+    )
 
 
 def _run_java(args: list) -> int:
@@ -243,16 +257,6 @@ def _run_java(args: list) -> int:
     return process.returncode
 
 
-def _java_main_class() -> str:
-    """Resolve the Java main class for both CES and legacy EISim images."""
-    configured = _env("CES_JAVA_MAIN_CLASS", "EISIM_JAVA_MAIN_CLASS", "").strip()
-    if configured:
-        return configured
-    if Path("/app/eisim.jar").exists() and not Path("/app/ces.jar").exists():
-        return "com.github.hennas.eisim.Main"
-    return "fi.oulu.fcg.ces.Main"
-
-
 def _append_stage_dir(base_path: str, stage_dir: str) -> str:
     """Append a stage subdirectory and keep trailing slash for Java path handling."""
     normalized = (base_path or "").rstrip("/")
@@ -261,10 +265,13 @@ def _append_stage_dir(base_path: str, stage_dir: str) -> str:
     return f"{normalized}/{stage_dir}/"
 
 
-
 def _expected_terminal_sim_time_seconds(json_config: dict) -> float:
     """Expected terminal simulation time in seconds (duration minutes * 60)."""
-    simulation = json_config.get("simulation", {}) if isinstance(json_config.get("simulation"), dict) else {}
+    simulation = (
+        json_config.get("simulation", {})
+        if isinstance(json_config.get("simulation"), dict)
+        else {}
+    )
     raw_duration_min = simulation.get("duration", 60)
     try:
         duration_min = float(raw_duration_min)
@@ -281,7 +288,11 @@ def _expected_price_log_count(json_config: dict) -> int:
     H topology: one agent per cluster head (prefer explicit node metadata).
     C topology: centralized pricing authority (single log stream).
     """
-    infra_cfg = json_config.get("infrastructure", {}) if isinstance(json_config.get("infrastructure"), dict) else {}
+    infra_cfg = (
+        json_config.get("infrastructure", {})
+        if isinstance(json_config.get("infrastructure"), dict)
+        else {}
+    )
     topology = str(infra_cfg.get("topology", "")).strip().upper()
     try:
         server_count = max(0, int(infra_cfg.get("serverCount", 0)))
@@ -473,14 +484,21 @@ def _write_checkpoint_metadata(checkpoint_dir: Path, metadata: dict) -> None:
 
 
 def _round_output_metadata_path(output_base: str, stage_dir: str) -> Path:
-    return Path(_append_stage_dir(output_base, stage_dir).rstrip("/")) / "round_metadata.json"
+    return (
+        Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))
+        / "round_metadata.json"
+    )
 
 
-def _write_round_output_metadata(output_base: str, stage_dir: str, metadata: dict) -> None:
+def _write_round_output_metadata(
+    output_base: str, stage_dir: str, metadata: dict
+) -> None:
     path = _round_output_metadata_path(output_base, stage_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.write_text(
+        json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     tmp.replace(path)
 
 
@@ -495,7 +513,9 @@ _DDPG_REQUIRED_STATE_FILES = (
 
 
 def _checkpoint_scenario_names(checkpoint_dir: Path) -> list[str]:
-    scenario_dirs = sorted(p.name for p in checkpoint_dir.glob("scenario_*") if p.is_dir())
+    scenario_dirs = sorted(
+        p.name for p in checkpoint_dir.glob("scenario_*") if p.is_dir()
+    )
     if scenario_dirs:
         return scenario_dirs
     meta = _read_checkpoint_metadata(checkpoint_dir)
@@ -517,7 +537,9 @@ def _iter_ddpg_agent_dirs(checkpoint_dir: Path) -> list[Path]:
         return root_agent_dirs
 
     nested_agent_dirs = []
-    for scenario_dir in sorted(p for p in checkpoint_dir.glob("scenario_*") if p.is_dir()):
+    for scenario_dir in sorted(
+        p for p in checkpoint_dir.glob("scenario_*") if p.is_dir()
+    ):
         for server_dir in sorted(p for p in scenario_dir.iterdir() if p.is_dir()):
             nested_agent_dirs.append(server_dir)
     return nested_agent_dirs
@@ -528,7 +550,11 @@ def _ddpg_checkpoint_evidence(checkpoint_dir: Path) -> dict:
     complete_server_dirs = []
     incomplete = {}
     for server_dir in server_dirs:
-        missing = [name for name in _DDPG_REQUIRED_STATE_FILES if not (server_dir / name).is_file()]
+        missing = [
+            name
+            for name in _DDPG_REQUIRED_STATE_FILES
+            if not (server_dir / name).is_file()
+        ]
         if missing:
             incomplete[str(server_dir.relative_to(checkpoint_dir))] = missing
         else:
@@ -571,7 +597,9 @@ def _checkpoint_state_digest(records: list[dict]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _validate_checkpoint_manifest(checkpoint_dir: Path, expected_round: int | None = None) -> bool:
+def _validate_checkpoint_manifest(
+    checkpoint_dir: Path, expected_round: int | None = None
+) -> bool:
     metadata = _read_checkpoint_metadata(checkpoint_dir)
     if metadata.get("status") != "completed" or not metadata.get("generation_id"):
         return False
@@ -622,7 +650,9 @@ def _checkpoint_state_is_complete(
         return False
     metadata_exists = _checkpoint_metadata_path(checkpoint_dir).is_file()
     if require_manifest or metadata_exists:
-        return _validate_checkpoint_manifest(checkpoint_dir, expected_round=expected_round)
+        return _validate_checkpoint_manifest(
+            checkpoint_dir, expected_round=expected_round
+        )
     return True
 
 
@@ -646,15 +676,15 @@ def _restore_checkpoint_for_preceding_round(
         return True
 
     checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
-    checkpoint_last_complete_dir = Path(_append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/"))
+    checkpoint_last_complete_dir = Path(
+        _append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/")
+    )
     required_stage_dir = f"train_round_{preceding_round:03d}"
 
-    if (
-        _checkpoint_state_is_complete(
-            checkpoint_last_complete_dir,
-            require_manifest=True,
-            expected_round=preceding_round,
-        )
+    if _checkpoint_state_is_complete(
+        checkpoint_last_complete_dir,
+        require_manifest=True,
+        expected_round=preceding_round,
     ):
         print(
             f"RESUME: restoring checkpoint from checkpoint_last_complete "
@@ -664,7 +694,9 @@ def _restore_checkpoint_for_preceding_round(
         _copy_model_snapshot(checkpoint_last_complete_dir, checkpoint_dir)
         return True
 
-    round_snapshot_dir = Path(_append_stage_dir(model_base, required_stage_dir).rstrip("/"))
+    round_snapshot_dir = Path(
+        _append_stage_dir(model_base, required_stage_dir).rstrip("/")
+    )
     if _checkpoint_state_is_complete(
         round_snapshot_dir,
         require_manifest=True,
@@ -683,12 +715,10 @@ def _restore_checkpoint_for_preceding_round(
         _copy_model_snapshot(round_snapshot_dir, checkpoint_dir)
         return True
 
-    if (
-        _checkpoint_state_is_complete(
-            checkpoint_dir,
-            require_manifest=True,
-            expected_round=preceding_round,
-        )
+    if _checkpoint_state_is_complete(
+        checkpoint_dir,
+        require_manifest=True,
+        expected_round=preceding_round,
     ):
         print(
             f"RESUME: using existing checkpoint metadata (round {preceding_round}).",
@@ -745,7 +775,9 @@ def _copy_model_snapshot(src: Path, dst: Path) -> None:
         shutil.copytree(src, dst)
     except shutil.Error as exc:
         if _shutil_error_is_enospc(exc):
-            raise OSError(errno.ENOSPC, "No space left on device while copying model snapshot") from exc
+            raise OSError(
+                errno.ENOSPC, "No space left on device while copying model snapshot"
+            ) from exc
         raise
 
 
@@ -769,7 +801,9 @@ def _replace_model_snapshot_from_copy(src: Path, dst: Path) -> None:
         shutil.rmtree(old)
     try:
         shutil.copytree(src, tmp)
-        if _checkpoint_metadata_path(src).is_file() and not _validate_checkpoint_manifest(tmp):
+        if _checkpoint_metadata_path(
+            src
+        ).is_file() and not _validate_checkpoint_manifest(tmp):
             raise RuntimeError(f"Copied checkpoint failed checksum validation: {tmp}")
         if dst.exists():
             dst.rename(old)
@@ -810,7 +844,7 @@ def _latest_completed_train_model_dir(
 
 def _snapshot_policy() -> str:
     """Return round snapshot policy: 'all', 'final', or 'none'."""
-    raw = _env("CES_ROUND_MODEL_SNAPSHOTS", "EISIM_ROUND_MODEL_SNAPSHOTS", "final").strip().lower()
+    raw = os.getenv("CES_ROUND_MODEL_SNAPSHOTS", "final").strip().lower()
     if raw in {"all", "final", "none"}:
         return raw
     return "final"
@@ -818,7 +852,7 @@ def _snapshot_policy() -> str:
 
 def _keep_all_outputs() -> bool:
     """Return True when round output cleanup should be disabled."""
-    raw = _env("CES_KEEP_ALL_OUTPUTS", "EISIM_KEEP_ALL_OUTPUTS", "").strip().lower()
+    raw = os.getenv("CES_KEEP_ALL_OUTPUTS", "").strip().lower()
     return raw in {"1", "true", "yes", "on"}
 
 
@@ -833,7 +867,7 @@ def _should_save_round_snapshot(round_no: int, total_rounds: int) -> bool:
 
 def _resume_start_round() -> int:
     """Return an explicit first training round from the launcher, if provided."""
-    raw = _env("CES_RESUME_START_ROUND", "EISIM_RESUME_START_ROUND", "").strip()
+    raw = os.getenv("CES_RESUME_START_ROUND", "").strip()
     if not raw:
         return 1
     try:
@@ -887,7 +921,9 @@ def _run_json_stage(
     paths["outputFolder"] = _append_stage_dir(output_base, stage_dir)
     # Use model_source_dir if provided so eval can load from the last training round
     # while writing output to stage_dir (eval_final).
-    effective_model_dir = model_source_dir if model_source_dir is not None else stage_dir
+    effective_model_dir = (
+        model_source_dir if model_source_dir is not None else stage_dir
+    )
     paths["modelFolder"] = _append_stage_dir(model_base, effective_model_dir)
     if model_source_dir is not None:
         print(
@@ -896,7 +932,9 @@ def _run_json_stage(
             flush=True,
         )
 
-    config_file = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False, prefix="ces_config_")
+    config_file = tempfile.NamedTemporaryFile(
+        mode="w", suffix=".json", delete=False, prefix="ces_config_"
+    )
     json.dump(json_config, config_file, indent=2)
     config_file.close()
 
@@ -924,7 +962,17 @@ def _run_json_stage(
             f"Running {stage_label} (JSON config): output={paths['outputFolder']} model={paths['modelFolder']}",
             flush=True,
         )
-        args = ["java"] + java_opts + ["-cp", JAVA_CLASSPATH, _java_main_class(), "--config", config_file.name]
+        args = (
+            ["java"]
+            + java_opts
+            + [
+                "-cp",
+                JAVA_CLASSPATH,
+                "fi.oulu.fcg.ces.Main",
+                "--config",
+                config_file.name,
+            ]
+        )
         t0 = _time.monotonic()
         exit_code = _run_java(args)
         elapsed_s = _time.monotonic() - t0
@@ -964,19 +1012,37 @@ def _run_json_config_mode(config: dict) -> int:
 
     if is_proper_json:
         json_config = _use_direct_json_config(config)
-        print(f"Config format: proper JSON (version={config.get('version')})", flush=True)
+        print(
+            f"Config format: proper JSON (version={config.get('version')})", flush=True
+        )
     else:
         json_config = _convert_to_json_config(config)
         print(f"Config format: legacy flat dict (converted to JSON)", flush=True)
 
     # Extract action/mode — handle both flat and nested formats
-    action = config.get("action",
-             config.get("execution_mode",
-             config.get("execution", {}).get("mode", "both") if isinstance(config.get("execution"), dict) else "both"))
+    action = config.get(
+        "action",
+        config.get(
+            "execution_mode",
+            (
+                config.get("execution", {}).get("mode", "both")
+                if isinstance(config.get("execution"), dict)
+                else "both"
+            ),
+        ),
+    )
 
     # Extract seed — handle both flat and nested formats
-    seed = int(config.get("seed",
-               config.get("simulation", {}).get("seed", 42) if isinstance(config.get("simulation"), dict) else 42))
+    seed = int(
+        config.get(
+            "seed",
+            (
+                config.get("simulation", {}).get("seed", 42)
+                if isinstance(config.get("simulation"), dict)
+                else 42
+            ),
+        )
+    )
 
     java_opts = os.environ.get("JAVA_OPTS", "-Xmx4g").split()
 
@@ -994,14 +1060,30 @@ def _run_json_config_mode(config: dict) -> int:
     pricing_upper = pricing.upper()
     is_rl = pricing_upper == "DDPG"
 
-    print(f"Entrypoint config: pricing={pricing}, action={action}, seed={seed}, is_rl={is_rl}", flush=True)
+    print(
+        f"Entrypoint config: pricing={pricing}, action={action}, seed={seed}, is_rl={is_rl}",
+        flush=True,
+    )
 
     # Non-RL models don't have a meaningful train stage in this pipeline.
-    if pricing_upper in ("GREEDY", "LOAD-PROPORTIONAL", "LOAD_PROPORTIONAL", "LYAPUNOV", "STACKELBERG", "STANDARD_STACKELBERG") and action in ("train", "both"):
-        print(f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True)
+    if pricing_upper in (
+        "GREEDY",
+        "LOAD-PROPORTIONAL",
+        "LOAD_PROPORTIONAL",
+        "LYAPUNOV",
+        "STACKELBERG",
+        "STANDARD_STACKELBERG",
+    ) and action in ("train", "both"):
+        print(
+            f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True
+        )
         action = "eval"
 
-    execution_cfg = json_config.get("execution", {}) if isinstance(json_config.get("execution"), dict) else {}
+    execution_cfg = (
+        json_config.get("execution", {})
+        if isinstance(json_config.get("execution"), dict)
+        else {}
+    )
     raw_iterations = config.get("iterations", execution_cfg.get("iterations", 1))
     try:
         training_rounds = max(1, int(raw_iterations))
@@ -1011,15 +1093,26 @@ def _run_json_config_mode(config: dict) -> int:
     # Training rounds (DDPG only): iterations controls number of sequential training rounds.
     if action in ("train", "both") and is_rl:
         print(f"{'='*60}", flush=True)
-        print(f"DDPG TRAINING: {training_rounds} sequential round(s) configured", flush=True)
+        print(
+            f"DDPG TRAINING: {training_rounds} sequential round(s) configured",
+            flush=True,
+        )
         print(f"{'='*60}", flush=True)
         ddpg_cfg = json_config.get("pricing", {}).get("ddpg", {})
         warmup_rounds = 4
-        output_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
-        model_base = json_config.get("paths", {}).get("modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/")
+        output_base = json_config.get("paths", {}).get(
+            "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
+        )
+        model_base = json_config.get("paths", {}).get(
+            "modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/"
+        )
         checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
-        checkpoint_next_dir = Path(_append_stage_dir(model_base, "checkpoint_next").rstrip("/"))
-        checkpoint_last_complete_dir = Path(_append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/"))
+        checkpoint_next_dir = Path(
+            _append_stage_dir(model_base, "checkpoint_next").rstrip("/")
+        )
+        checkpoint_last_complete_dir = Path(
+            _append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/")
+        )
         expected_terminal_sim_time_s = _expected_terminal_sim_time_seconds(json_config)
         expected_price_logs = 0
 
@@ -1060,7 +1153,10 @@ def _run_json_config_mode(config: dict) -> int:
             )
 
         if first_incomplete_round > training_rounds:
-            print("RESUME: all training rounds already complete. Nothing to run.", flush=True)
+            print(
+                "RESUME: all training rounds already complete. Nothing to run.",
+                flush=True,
+            )
         else:
             if not _restore_checkpoint_for_preceding_round(
                 model_base,
@@ -1079,9 +1175,11 @@ def _run_json_config_mode(config: dict) -> int:
             stage_label = f"training round {round_no}/{training_rounds}"
             round_cfg = deepcopy(json_config)
             # Match legacy scripts: first four rounds use configured warmup; rounds >=5 use R=1.
-            if round_idx >= warmup_rounds and isinstance(round_cfg.get("pricing", {}).get("ddpg"), dict):
+            if round_idx >= warmup_rounds and isinstance(
+                round_cfg.get("pricing", {}).get("ddpg"), dict
+            ):
                 round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = 1
-            
+
             save_training_logs = round_no == 100
             # Disable intensive logs for intermediate training rounds to conserve files and space.
             # Keep train_round_100 logs for convergence/price inspection when that round exists.
@@ -1099,7 +1197,10 @@ def _run_json_config_mode(config: dict) -> int:
                     flush=True,
                 )
             print(f"{'='*60}", flush=True)
-            print(f">>> STARTING {stage_label.upper()} (seed={round_seed}) <<<", flush=True)
+            print(
+                f">>> STARTING {stage_label.upper()} (seed={round_seed}) <<<",
+                flush=True,
+            )
             print(f"{'='*60}", flush=True)
             if checkpoint_next_dir.exists():
                 shutil.rmtree(checkpoint_next_dir)
@@ -1118,10 +1219,13 @@ def _run_json_config_mode(config: dict) -> int:
                 run_seed=round_seed,
                 stage_dir=stage_dir,
                 stage_label=stage_label,
-                model_source_dir="checkpoint_next"
+                model_source_dir="checkpoint_next",
             )
             if exit_code != 0:
-                print(f"{stage_label.capitalize()} failed with exit code {exit_code}", flush=True)
+                print(
+                    f"{stage_label.capitalize()} failed with exit code {exit_code}",
+                    flush=True,
+                )
                 return exit_code
 
             if not _round_is_complete(
@@ -1164,14 +1268,20 @@ def _run_json_config_mode(config: dict) -> int:
                     "stage_label": stage_label,
                     "seed": round_seed,
                     "expected_terminal_sim_time_s": expected_terminal_sim_time_s,
-                    "observed_terminal_sim_time_s": evidence.get("max_terminal_sim_time_s"),
+                    "observed_terminal_sim_time_s": evidence.get(
+                        "max_terminal_sim_time_s"
+                    ),
                     "expected_price_logs": expected_price_logs,
                     "observed_price_logs": evidence.get("price_log_csv_count"),
                     "observed_sequential_csv": evidence.get("sequential_csv_count"),
-                    "output_dir": str(Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))),
+                    "output_dir": str(
+                        Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))
+                    ),
                     "output_complete": True,
                     "checkpoint_server_dirs": model_evidence.get("server_dir_count"),
-                    "checkpoint_complete_server_dirs": model_evidence.get("complete_server_dir_count"),
+                    "checkpoint_complete_server_dirs": model_evidence.get(
+                        "complete_server_dir_count"
+                    ),
                     "checkpoint_complete": True,
                     "state_files": state_files,
                     "state_sha256": _checkpoint_state_digest(state_files),
@@ -1200,8 +1310,12 @@ def _run_json_config_mode(config: dict) -> int:
                 # trusted resume source; checkpoint is the active source for the
                 # next round.
                 try:
-                    _replace_model_snapshot_from_copy(checkpoint_next_dir, checkpoint_last_complete_dir)
-                    _replace_model_snapshot_from_copy(checkpoint_next_dir, checkpoint_dir)
+                    _replace_model_snapshot_from_copy(
+                        checkpoint_next_dir, checkpoint_last_complete_dir
+                    )
+                    _replace_model_snapshot_from_copy(
+                        checkpoint_next_dir, checkpoint_dir
+                    )
                 except Exception as exc:
                     print(
                         f"ERROR: failed to promote complete checkpoint after {stage_label}: {exc}",
@@ -1253,7 +1367,9 @@ def _run_json_config_mode(config: dict) -> int:
             #   2) Pricelogs_*/*_log.csv
             #   3) round_metadata.json
             # Everything else is deleted to reduce quota pressure.
-            round_output_dir = Path(_append_stage_dir(output_base, stage_dir).rstrip("/"))
+            round_output_dir = Path(
+                _append_stage_dir(output_base, stage_dir).rstrip("/")
+            )
             if round_output_dir.exists() and _keep_all_outputs():
                 print(
                     f"Keeping all intermediate files in {round_output_dir} "
@@ -1261,22 +1377,33 @@ def _run_json_config_mode(config: dict) -> int:
                     flush=True,
                 )
             elif round_output_dir.exists():
-                print(f"Cleaning up intermediate files in {round_output_dir} to conserve quota...", flush=True)
+                print(
+                    f"Cleaning up intermediate files in {round_output_dir} to conserve quota...",
+                    flush=True,
+                )
                 for root, dirs, files in os.walk(str(round_output_dir), topdown=False):
                     for file in files:
                         keep_file = False
                         if file == "Sequential_simulation.csv":
                             keep_file = True
-                        elif file == "round_metadata.json" and Path(root) == round_output_dir:
+                        elif (
+                            file == "round_metadata.json"
+                            and Path(root) == round_output_dir
+                        ):
                             keep_file = True
-                        elif file.endswith("_log.csv") and Path(root).name.startswith("Pricelogs_"):
+                        elif file.endswith("_log.csv") and Path(root).name.startswith(
+                            "Pricelogs_"
+                        ):
                             keep_file = True
                         if not keep_file:
                             file_path = Path(root) / file
                             try:
                                 file_path.unlink()
                             except Exception as exc:
-                                print(f"Warning: could not delete file {file_path}: {exc}", flush=True)
+                                print(
+                                    f"Warning: could not delete file {file_path}: {exc}",
+                                    flush=True,
+                                )
                     for dir_name in dirs:
                         dir_path = Path(root) / dir_name
                         try:
@@ -1307,11 +1434,19 @@ def _run_json_config_mode(config: dict) -> int:
         # and the simulation crashes with a NullPointerException during inference.
         model_src = None
         if is_rl:
-            model_base = json_config.get("paths", {}).get("modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/")
-            output_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
-            expected_terminal_sim_time_s = _expected_terminal_sim_time_seconds(json_config)
+            model_base = json_config.get("paths", {}).get(
+                "modelFolder", f"{CONTAINER_DATA_ROOT}/ces_models/"
+            )
+            output_base = json_config.get("paths", {}).get(
+                "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
+            )
+            expected_terminal_sim_time_s = _expected_terminal_sim_time_seconds(
+                json_config
+            )
             expected_price_logs = 0
-            checkpoint_dir = Path(_append_stage_dir(model_base, "checkpoint").rstrip("/"))
+            checkpoint_dir = Path(
+                _append_stage_dir(model_base, "checkpoint").rstrip("/")
+            )
             if _model_dir_has_actor(checkpoint_dir):
                 model_src = "checkpoint"
             else:
@@ -1334,7 +1469,6 @@ def _run_json_config_mode(config: dict) -> int:
                     )
                     return 1
 
-
             # Ensure evaluation is deterministic by disabling random warmup steps
             if isinstance(json_config.get("pricing", {}).get("ddpg"), dict):
                 json_config["pricing"]["ddpg"]["randomDecisionSteps"] = 0
@@ -1345,7 +1479,9 @@ def _run_json_config_mode(config: dict) -> int:
             )
 
         # Resume: skip eval if it already completed on a previous run.
-        eval_out_base = json_config.get("paths", {}).get("outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/")
+        eval_out_base = json_config.get("paths", {}).get(
+            "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
+        )
         if _eval_is_complete(eval_out_base):
             print(
                 f"RESUME: eval_final already complete (CSV found in {eval_out_base}eval_final/). Skipping.",
@@ -1379,144 +1515,37 @@ def _run_json_config_mode(config: dict) -> int:
     if action in ("eval", "both"):
         stages_run.append("1 evaluation")
     print(f"{'='*60}", flush=True)
-    print(f"ENTRYPOINT SUMMARY: {' + '.join(stages_run) if stages_run else 'no stages run'}", flush=True)
+    print(
+        f"ENTRYPOINT SUMMARY: {' + '.join(stages_run) if stages_run else 'no stages run'}",
+        flush=True,
+    )
     print(f"{'='*60}", flush=True)
 
     return exit_code
 
 
-def main():
+def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)
     print(f"CES_ENTRYPOINT_VERSION={ENTRYPOINT_VERSION}", flush=True)
-    print(f"EISIM_ENTRYPOINT_VERSION={ENTRYPOINT_VERSION}", flush=True)
 
-    config_file = _env("CES_CONFIG_FILE", "EISIM_CONFIG_FILE")
-    config_json = _env("CES_CONFIG_JSON", "EISIM_CONFIG_JSON")
-
-    # Try reading from file if specified
-    if config_file:
-        if os.path.exists(config_file):
-            print(f"Reading config from file: {config_file}", flush=True)
-            with open(config_file, "r") as f:
-                config_json = f.read()
+    config_file = os.getenv("CES_CONFIG_FILE")
+    try:
+        if config_file:
+            config = json.loads(Path(config_file).read_text(encoding="utf-8"))
         else:
-            print(f"Warning: CES_CONFIG_FILE={config_file} does not exist", flush=True)
-
-    if not config_json:
-        print("Error: CES_CONFIG_JSON not set and CES_CONFIG_FILE not found", flush=True)
-        print(f"  CES_CONFIG_JSON: {'set' if os.environ.get('CES_CONFIG_JSON') else 'not set'}", flush=True)
-        print(f"  CES_CONFIG_FILE: {config_file or 'not set'}", flush=True)
-        print(f"  EISIM_CONFIG_JSON (legacy): {'set' if os.environ.get('EISIM_CONFIG_JSON') else 'not set'}", flush=True)
-        print(f"  EISIM_CONFIG_FILE (legacy): {os.environ.get('EISIM_CONFIG_FILE') or 'not set'}", flush=True)
-        sys.exit(1)
-
-    print(f"Config loaded ({len(config_json)} bytes)", flush=True)
-
-    config = json.loads(config_json)
-
-    if USE_JSON_CONFIG:
+            config_json = os.getenv("CES_CONFIG_JSON")
+            if not config_json:
+                raise ValueError("Set CES_CONFIG_FILE or CES_CONFIG_JSON.")
+            config = json.loads(config_json)
+        if not isinstance(config, dict):
+            raise ValueError("CES configuration must be a JSON object.")
+    except (OSError, ValueError) as exc:
+        print(f"CES configuration error: {exc}", file=sys.stderr, flush=True)
+        exit_code = 2
+    else:
         exit_code = _run_json_config_mode(config)
-        print(f"CES_FINISHED_{exit_code}", flush=True)
-        print(f"EISIM_FINISHED_{exit_code}", flush=True)
-        sys.exit(exit_code)
-
-    topology = config.get("topology", "C")
-    seed = int(config.get("seed", 42))
-    hetero = config.get("heterogeneous", False)
-    pricing = config.get("pricing_model", "DDPG")
-    action = config.get("action", config.get("execution_mode", "both"))
-    
-    pricing_upper = pricing.upper()
-    if pricing_upper in ("GREEDY", "LOAD-PROPORTIONAL", "LOAD_PROPORTIONAL", "LYAPUNOV", "STACKELBERG") and action == "both":
-        print(f"Note: Pricing model {pricing} does not require training. Skipping redundant 'both' stage and running evaluation only.", flush=True)
-        action = "eval"
-
-    exploration_steps = _get_ddpg(config, "random_decision_steps", 1)
-    if exploration_steps is None:
-        exploration_steps = config.get("exploration_steps", 1)
-    exploration_steps = str(exploration_steps)
-
-    java_opts = os.environ.get("JAVA_OPTS", "-Xmx4g").split()
-
-    base_args = [
-        "java",
-    ]
-    base_args.extend(java_opts)
-    base_args.extend([
-        "-cp", JAVA_CLASSPATH, _java_main_class(),
-        "-i", f"{CONTAINER_DATA_ROOT}/ces_settings/",
-        "-o", f"{CONTAINER_DATA_ROOT}/ces_output/",
-        "-m", f"{CONTAINER_DATA_ROOT}/ces_models/",
-        "-P", f"{CONTAINER_DATA_ROOT}/ces_settings/simulation_parameters.properties",
-        "-topo", topology,
-    ])
-
-    def build_args(train: bool, run_seed: int) -> list:
-        a = base_args + ["-s", str(run_seed)]
-        if hetero:
-            a.append("-H")
-        if pricing == "Stackelberg":
-            a.append("--stackelberg")
-        elif pricing == "Load-Proportional":
-            a.append("--greedy")
-            v = _get(config.get("greedy_config") or {}, "highThreshold", "high_threshold", default=0.70)
-            if v is not None:
-                a.extend(["--greedy-high", str(v)])
-        elif pricing == "Lyapunov":
-            a.append("--lyapunov")
-            v = _get(config.get("lyapunov_config") or {}, "v", default=10.0)
-            if v is not None:
-                a.extend(["--lyapunov-v", str(v)])
-        if train:
-            a.append("-T")
-            a.extend(["-R", exploration_steps])
-        if pricing == "DDPG":
-            lr_a = _get_ddpg(config, "learning_rate_actor", 0.0001)
-            lr_c = _get_ddpg(config, "learning_rate_critic", 0.001)
-            df = _get_ddpg(config, "discount_factor", 0.99)
-            bs = _get_ddpg(config, "batch_size", 64)
-            if lr_a is not None:
-                a.extend(["-a", str(lr_a)])
-            if lr_c is not None:
-                a.extend(["-c", str(lr_c)])
-            if df is not None:
-                a.extend(["-d", str(df)])
-            if bs is not None:
-                a.extend(["-b", str(bs)])
-        
-        # Load pattern (temporal stress patterns)
-        lp = config.get("_java_load_pattern")
-        if lp:
-            a.extend(["--load-pattern", lp])
-            
-        return a
-
-    print(f"Config: topology={topology} pricing={pricing} action={action} seed={seed}", flush=True)
-
-    exit_code = 0
-    if action in ("train", "both"):
-        args = build_args(train=True, run_seed=seed)
-        print(f"Running training: {' '.join(args)}", flush=True)
-        exit_code = _run_java(args)
-        if exit_code != 0:
-            print(f"Training failed with exit code {exit_code}", flush=True)
-            print(f"CES_FINISHED_{exit_code}", flush=True)
-            print(f"EISIM_FINISHED_{exit_code}", flush=True)
-            sys.exit(exit_code)
-        print("Training completed successfully.", flush=True)
-
-    if action in ("eval", "both"):
-        eval_seed = int(_get(config, "evaluation_seed", "evaluationSeed", default=seed + 100))
-        args = build_args(train=False, run_seed=eval_seed)
-        print(f"Running evaluation: {' '.join(args)}", flush=True)
-        exit_code = _run_java(args)
-        if exit_code != 0:
-            print(f"Evaluation failed with exit code {exit_code}", flush=True)
-        else:
-            print("Evaluation completed successfully.", flush=True)
 
     print(f"CES_FINISHED_{exit_code}", flush=True)
-    print(f"EISIM_FINISHED_{exit_code}", flush=True)
     sys.exit(exit_code)
 
 

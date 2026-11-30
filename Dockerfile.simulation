@@ -44,7 +44,7 @@ COPY --from=builder /build/target/lib ./lib
 COPY --from=builder /build/target/ces-main.jar ./ces.jar
 
 # Setup directory structure
-RUN mkdir -p ces_settings ces_output/revision
+RUN mkdir -p ces_output/revision
 
 # Copy entrypoint script
 COPY docker/entrypoint.py /app/entrypoint.py

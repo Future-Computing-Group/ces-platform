@@ -85,10 +85,10 @@ public interface ComputingNode {
 	/**
 	 * Sets the name of this edge data center node. Called only if the type of this
 	 * node is {@link SimulationParameters.TYPES#EDGE_DATACENTER}. The name is given
-	 * by the user in the edge_datacenters.xml file. It is needed in order to create
+	 * by the user in the JSON infrastructure configuration. It is needed in order to create
 	 * the topology.
 	 *
-	 * @see DefaultTopologyCreator#getDataCenterByName(String name)
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#getDataCenterByName(String name)
 	 *
 	 * @param name The name of this edge data center.
 	 */
@@ -101,7 +101,7 @@ public interface ComputingNode {
 	 *
 	 * @return the name of this computing node.
 	 *
-	 * @see DefaultTopologyCreator#getDataCenterByName(String name)
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#getDataCenterByName(String name)
 	 * @see #setName(String)
 	 */
 	String getName();
@@ -151,7 +151,7 @@ public interface ComputingNode {
 	 * only when the type of this node is
 	 * {@link SimulationParameters.TYPES#EDGE_DEVICE}.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateEdgeDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateEdgeDevices()
 	 * @see #isGeneratingTasks()
 	 *
 	 * @param generateTasks true when this edge device can generate tasks, false
@@ -167,7 +167,7 @@ public interface ComputingNode {
 	 * @return whether this computing node generates tasks (e.g. an IoT sensor), or
 	 *         not.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateEdgeDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateEdgeDevices()
 	 * @see #enableTaskGeneration(boolean)
 	 */
 	boolean isGeneratingTasks();
@@ -535,6 +535,11 @@ public interface ComputingNode {
 	 * @see #setRam(double)
 	 */
 	double getRamCapacity();
+
+    /** Total working memory usable by an explicitly sized task, in megabytes. */
+    default double getWorkingMemoryCapacityMBytes() {
+        return getRamCapacity();
+    }
 
 	/**
 	 * Gets the amount of RAM (in Megabytes) that is available on this computing node.

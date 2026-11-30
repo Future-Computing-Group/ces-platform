@@ -182,18 +182,18 @@ const ScenarioBuilder = () => {
             </div>
 
             {error && (
-                <div className="flex items-center gap-3 p-4 bg-red-500/5 border border-red-500/20 rounded-xl text-red-500">
+                <div className="flex items-center gap-3 p-4 bg-[var(--red-bg)] border border-[color-mix(in_srgb,var(--red)_35%,transparent)] rounded-xl text-[var(--red)]">
                     <AlertCircle className="w-5 h-5 flex-shrink-0" />
                     <div className="text-sm font-medium">{error}</div>
                 </div>
             )}
 
             {result && (
-                <div className="premium-card !bg-black !border-[#222] overflow-hidden">
-                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-[#222]">
+                <div className="premium-card !bg-black !border-[var(--line)] overflow-hidden">
+                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-[var(--line)]">
                         <div className="flex items-center gap-2">
                             <CheckCircle2 className="w-4 h-4 text-[var(--accent)]" />
-                            <h4 className="text-[11px] font-bold text-[#b0ada8] tracking-widest uppercase">System Output</h4>
+                            <h4 className="text-[11px] font-bold text-[var(--ink4)] tracking-widest uppercase">System Output</h4>
                         </div>
                         <div className="text-[10px] font-mono text-neutral-600">config_v3.xml</div>
                     </div>

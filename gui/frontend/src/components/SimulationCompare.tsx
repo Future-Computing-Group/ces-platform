@@ -39,14 +39,14 @@ interface ComparisonData {
 }
 
 const COLORS = [
-  '#23408f', // University of Oulu blue
-  '#00aeef', // University of Oulu cyan
-  '#6f91ff', // Blue tint for multi-run contrast
-  '#7f8a9b', // Cool neutral
-  '#d8e8ff', // Pale blue
-  '#bcbdc0', // Oulu gray
-  '#67686a', // Oulu dark gray
-  '#9db6ff', // Soft blue
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
+  'var(--ink3)',
+  'var(--ink4)',
 ];
 
 export default function SimulationCompare() {

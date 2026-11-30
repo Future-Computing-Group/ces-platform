@@ -25,25 +25,19 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 
-import fi.oulu.fcg.ces.core.scenariomanager.ParametersParser;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
-import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.TYPES;
 import fi.oulu.fcg.ces.helpers.JsonConfigLoader;
 
-import fi.oulu.fcg.ces.core.scenariomanager.ApplicationFileParser;
-import fi.oulu.fcg.ces.core.scenariomanager.DatacentersParser;
-import fi.oulu.fcg.ces.core.scenariomanager.EdgeDevicesParser;
 
 /**
- * The {@code Simulation} class represents the main class of PureEdgeSim. By
- * which the simulation can be run. All PureEdgeSim simulations are instances of
- * this class.
+ * The {@code Simulation} class launches CES scenarios from a loaded JSON configuration.
  * <p>
  * The easiest way to run simulations is to use the following line of code:
  * <blockquote>
  * 
  * <pre>
+ * new JsonConfigLoader().loadFromFile("scenario.json");
  * new Simulation().launchSimulation();
  * </pre>
  * 
@@ -53,17 +47,18 @@ import fi.oulu.fcg.ces.core.scenariomanager.EdgeDevicesParser;
  * the predefined models, such as the
  * {@link fi.oulu.fcg.ces.core.locationmanager.DefaultMobilityModel
  * DefaultMobilityModel}, the
- * {@link fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode
- * DefaultComputingNode}, the
+ * {@link fi.oulu.fcg.ces.extensions.execution.CesExecutionNode
+ * CesExecutionNode}, the
  * {@link fi.oulu.fcg.ces.core.network.DefaultNetworkModel
- * DefaultNetworkModel}, etc. Fortunately, PureEdgeSim allows users to integrate
+ * DefaultNetworkModel}, etc. CES allows users to integrate
  * their custom models into the simulation. Here, is a quick example of how to
  * do it:
  * <p>
  * **<blockquote>*
  * 
  * <pre>
- * // Create a PureEdgeSim simulation
+ * // Load the scenario and create a CES simulation
+ * new JsonConfigLoader().loadFromFile("scenario.json");
  * Simulation sim = new Simulation();
  *
  * // To change the mobility model
@@ -133,15 +128,11 @@ public class Simulation extends SimulationAbstract {
 	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationThread#startSimulation()
 	 */
 	public void launchSimulation() {
-		SimLog.println("%s - Loading simulation files...", getClass().getSimpleName());
+		if (!JsonConfigLoader.isConfigurationLoaded()) {
+			throw new IllegalStateException("Load a CES JSON configuration before launching the simulation");
+		}
 
-		// Check files.
-		if (!checkFiles())
-			// If any of the input files is not correct stop everything.
-			return;
-
-		// Override orchestration algorithm from CLI if provided, ignoring the
-		// properties file
+		// Apply the optional CLI orchestration override.
 		if (fi.oulu.fcg.ces.CesSimulationParameters.topology != null) {
 			switch (fi.oulu.fcg.ces.CesSimulationParameters.topology) {
 				case "C":
@@ -154,7 +145,7 @@ public class Simulation extends SimulationAbstract {
 					SimulationParameters.orchestrationAlgorithms = new String[] { "DECENTRALIZED" };
 					break;
 				default:
-					SimLog.println("WARNING: Unknown topology '%s'. Keeping properties file algorithm.",
+					SimLog.println("WARNING: Unknown topology '%s'. Keeping the JSON configuration algorithm.",
 							fi.oulu.fcg.ces.CesSimulationParameters.topology);
 			}
 			SimLog.println("Simulation dynamically overriding topology algorithm to: %s",
@@ -177,7 +168,7 @@ public class Simulation extends SimulationAbstract {
 		// otherwise CesTaskGenerator will NPE
 		if (SimulationParameters.applicationList == null || SimulationParameters.applicationList.isEmpty()) {
 			SimulationParameters.applicationList = new ArrayList<>();
-			// Adding a default application (App1) similar to the legacy applications.xml
+			// Add the default CES application.
 			// type, rate, usagePercentage, latency, containerSizeMin, containerSizeMax, 
 			// requestSizeMin, requestSizeMax, resultRatioMin, resultRatioMax, taskLength
 			SimulationParameters.applicationList.add(new fi.oulu.fcg.ces.core.taskgenerator.Application(
@@ -212,23 +203,6 @@ public class Simulation extends SimulationAbstract {
 	}
 
 	/**
-	 * Checks the input files.
-	 */
-	protected boolean checkFiles() {
-		// If JSON configuration is provided, bypass legacy XML file checks
-		if (JsonConfigLoader.isJsonMode()) {
-			SimLog.println("%s - Bypassing XML file checks (using JSON configuration)", getClass().getSimpleName());
-			return true;
-		}
-
-		return (new EdgeDevicesParser(SimulationParameters.edgeDevicesFile).parse()
-				&& new DatacentersParser(SimulationParameters.edgeDataCentersFile, TYPES.EDGE_DATACENTER).parse()
-				&& new DatacentersParser(SimulationParameters.cloudDataCentersFile, TYPES.CLOUD).parse()
-				&& new ParametersParser(SimulationParameters.simulationParametersFile).parse()
-				&& new ApplicationFileParser(SimulationParameters.applicationFile).parse());
-	}
-
-	/**
 	 * Allows to run parallel simulations to take advantage of available CPU cores,
 	 * when this option is enabled in the simulation settings.
 	 * 
@@ -254,13 +228,7 @@ public class Simulation extends SimulationAbstract {
 
 	}
 
-	/**
-	 * Checks the configuration files and loads the simulation parameters. to know
-	 * how to personalize the location from which these files are loaded:
-	 * 
-	 * @see #setCustomFilePath(String, Files)
-	 * @see #setCustomSettingsFolder(String)
-	 */
+	/** Loads scenarios from the resolved JSON configuration. */
 	protected void loadScenarios() {
 		// Save the different simulation runs (i.e., scenarios) in the scenarios List
 		for (int algorithmID = 0; algorithmID < SimulationParameters.orchestrationAlgorithms.length; algorithmID++) {

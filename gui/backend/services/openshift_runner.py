@@ -13,9 +13,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
-from services.config_loader import get_container_data_root, get_local_settings_dir
-from services.docker_runner import _add_pretrained_server_aliases, get_resource_limits_from_config
-from services.pricing_model import STACKELBERG, canonicalize_pricing_model, is_learning_pricing_model
+from services.config_loader import get_container_data_root
+from services.docker_runner import (
+    _add_pretrained_server_aliases,
+    get_resource_limits_from_config,
+)
+from services.pricing_model import (
+    STACKELBERG,
+    canonicalize_pricing_model,
+    is_learning_pricing_model,
+)
 from services.runtime_artifacts import RuntimeArtifactError, resolve_docker_reference
 
 
@@ -26,7 +33,11 @@ class OpenShiftRunnerError(RuntimeError):
 
 
 def enabled() -> bool:
-    return os.getenv("CES_LOCAL_RUNTIME", "").strip().lower() in {"openshift", "kubernetes", "k8s"}
+    return os.getenv("CES_LOCAL_RUNTIME", "").strip().lower() in {
+        "openshift",
+        "kubernetes",
+        "k8s",
+    }
 
 
 def _service_account_root() -> Path:
@@ -65,7 +76,9 @@ def _ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def _request(method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _request(
+    method: str, path: str, body: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         f"{_api_server()}{path}",
@@ -102,7 +115,9 @@ def _log_request(path: str) -> str:
         if exc.code == 400:
             return ""
         detail = exc.read().decode("utf-8", errors="replace")
-        raise OpenShiftRunnerError(f"Kubernetes log request failed: {exc.code} {detail}") from exc
+        raise OpenShiftRunnerError(
+            f"Kubernetes log request failed: {exc.code} {detail}"
+        ) from exc
 
 
 def _safe_name(value: str) -> str:
@@ -119,13 +134,17 @@ def _safe_name(value: str) -> str:
 
 
 def _pvc_relative_path(path: str) -> str:
-    pvc_mount = os.getenv("CES_OPENSHIFT_PVC_MOUNT", "/opt/eisim/gui/backend/data").rstrip("/")
+    pvc_mount = os.getenv(
+        "CES_OPENSHIFT_PVC_MOUNT", "/opt/eisim/gui/backend/data"
+    ).rstrip("/")
     abs_path = os.path.abspath(path)
     abs_mount = os.path.abspath(pvc_mount)
     if abs_path == abs_mount:
         return "."
     if not abs_path.startswith(abs_mount + os.sep):
-        raise OpenShiftRunnerError(f"Path is not inside PVC mount {abs_mount}: {abs_path}")
+        raise OpenShiftRunnerError(
+            f"Path is not inside PVC mount {abs_mount}: {abs_path}"
+        )
     return abs_path[len(abs_mount) + 1 :]
 
 
@@ -171,7 +190,9 @@ def _job_resources(config: Dict[str, Any]) -> Tuple[str, str]:
     if cpu <= 0:
         raise OpenShiftRunnerError("OpenShift simulation CPU limit must be positive")
     if memory_mb < 512:
-        raise OpenShiftRunnerError("OpenShift simulation memory limit must be at least 512 MiB")
+        raise OpenShiftRunnerError(
+            "OpenShift simulation memory limit must be at least 512 MiB"
+        )
     return f"{cpu:g}", f"{memory_mb}Mi"
 
 
@@ -186,9 +207,12 @@ def _job_image(config: Dict[str, Any]) -> str:
         config.get("container_image") or config.get("docker_image") or ""
     ).strip()
     publication = bool(config.get("publication_evidence_required", False))
-    if (explicit in {"ces-sim", "ces-sim:latest"}
-            and config.get("runtime_artifact_mode", "auto") == "auto"
-            and not config.get("container_digest") and not publication):
+    if (
+        explicit in {"ces-sim", "ces-sim:latest"}
+        and config.get("runtime_artifact_mode", "auto") == "auto"
+        and not config.get("container_digest")
+        and not publication
+    ):
         # Older GUI defaults name the laptop image even for cluster-local runs.
         explicit = ""
     image = explicit or os.getenv("CES_OPENSHIFT_SIM_IMAGE", "").strip()
@@ -240,7 +264,9 @@ def _cpu_millis(quantity: str) -> int:
             return int(Decimal(value[:-1]))
         return int(Decimal(value) * 1000)
     except (InvalidOperation, ValueError) as exc:
-        raise OpenShiftRunnerError(f"Unsupported Kubernetes CPU quantity: {quantity!r}") from exc
+        raise OpenShiftRunnerError(
+            f"Unsupported Kubernetes CPU quantity: {quantity!r}"
+        ) from exc
 
 
 def _memory_bytes(quantity: str) -> int:
@@ -290,26 +316,57 @@ def _quota_statuses(namespace: str) -> list[tuple[str, Dict[str, Any]]]:
                 continue
             raise
         for item in response.get("items", []):
-            status = item.get("status", {}).get("total", {}) if uses_total else item.get("status", {})
+            status = (
+                item.get("status", {}).get("total", {})
+                if uses_total
+                else item.get("status", {})
+            )
             name = item.get("metadata", {}).get("name", "unnamed")
             statuses.append((f"{kind}/{name}", status))
     return statuses
 
 
-def _validate_job_quota(namespace: str, manifest: Dict[str, Any]) -> None:
+def _validate_job_quota(
+    namespace: str,
+    manifest: Dict[str, Any],
+    log: Optional[Callable[[str], None]] = None,
+) -> None:
     """Reject a Job before creation when its declared limits cannot fit."""
-    resources = manifest["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]
+    resources = manifest["spec"]["template"]["spec"]["containers"][0]["resources"][
+        "limits"
+    ]
     requested_cpu = _cpu_millis(resources["cpu"])
     requested_memory = _memory_bytes(resources["memory"])
     cpu_reserve = int((_float_env("CES_OPENSHIFT_QUOTA_CPU_RESERVE") or 0.0) * 1000)
-    memory_reserve = int((_int_env("CES_OPENSHIFT_QUOTA_MEMORY_RESERVE_MB") or 0) * 1024**2)
+    memory_reserve = int(
+        (_int_env("CES_OPENSHIFT_QUOTA_MEMORY_RESERVE_MB") or 0) * 1024**2
+    )
 
     violations: list[str] = []
-    for quota_name, status in _quota_statuses(namespace):
+    statuses = _quota_statuses(namespace)
+    if log:
+        log(
+            "OpenShift quota admission snapshot: "
+            + json.dumps(
+                {
+                    "namespace": namespace,
+                    "job_limits": resources,
+                    "cpu_reserve_millis": cpu_reserve,
+                    "memory_reserve_bytes": memory_reserve,
+                    "quotas": [{"name": name, **status} for name, status in statuses],
+                },
+                sort_keys=True,
+            )
+        )
+    for quota_name, status in statuses:
         hard = status.get("hard", {})
         used = status.get("used", {})
         if "limits.cpu" in hard:
-            available_cpu = max(0, _cpu_millis(hard["limits.cpu"]) - _cpu_millis(used.get("limits.cpu", "0")))
+            available_cpu = max(
+                0,
+                _cpu_millis(hard["limits.cpu"])
+                - _cpu_millis(used.get("limits.cpu", "0")),
+            )
             if requested_cpu + cpu_reserve > available_cpu:
                 violations.append(
                     f"{quota_name} has {available_cpu}m CPU available; "
@@ -353,7 +410,9 @@ def _job_warning(namespace: str, job_name: str) -> str:
     ]
     if not warnings:
         return ""
-    warnings.sort(key=lambda item: item.get("lastTimestamp") or item.get("eventTime") or "")
+    warnings.sort(
+        key=lambda item: item.get("lastTimestamp") or item.get("eventTime") or ""
+    )
     item = warnings[-1]
     return f"{item.get('reason', 'Warning')}: {item['message']}"
 
@@ -367,7 +426,9 @@ def _wait_for_job_pod(namespace: str, job_name: str) -> str:
     selector = urllib.parse.quote(f"job-name={job_name}")
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        pods = _request("GET", f"/api/v1/namespaces/{namespace}/pods?labelSelector={selector}")
+        pods = _request(
+            "GET", f"/api/v1/namespaces/{namespace}/pods?labelSelector={selector}"
+        )
         items = pods.get("items", [])
         if items:
             return str(items[0]["metadata"]["name"])
@@ -380,13 +441,20 @@ def _wait_for_job_pod(namespace: str, job_name: str) -> str:
     )
 
 
-def _copy_pretrained_models(config: Dict[str, Any], model_dir: str, experiment_id: str) -> None:
-    pricing_model = canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG) or STACKELBERG
+def _copy_pretrained_models(
+    config: Dict[str, Any], model_dir: str, experiment_id: str
+) -> None:
+    pricing_model = (
+        canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG)
+        or STACKELBERG
+    )
     pretrained_model_path = config.get("pretrained_model_path")
     if not is_learning_pricing_model(pricing_model) or not pretrained_model_path:
         return
     if not os.path.isdir(pretrained_model_path):
-        raise OpenShiftRunnerError(f"pretrained_model_path not found: {pretrained_model_path}")
+        raise OpenShiftRunnerError(
+            f"pretrained_model_path not found: {pretrained_model_path}"
+        )
 
     os.makedirs(model_dir, exist_ok=True)
     for item in os.listdir(pretrained_model_path):
@@ -405,24 +473,13 @@ def prepare_job_inputs(
     *,
     experiment_id: str,
     config: Dict[str, Any],
-    repo_root: str,
     output_dir: str,
     model_dir: str,
-) -> Tuple[str, str, str]:
-    pvc_mount = os.getenv("CES_OPENSHIFT_PVC_MOUNT", "/opt/eisim/gui/backend/data").rstrip("/")
-    settings_dst = os.path.join(pvc_mount, "openshift_jobs", experiment_id, "settings")
-    local_settings = config.get("_exp_settings_dir") or get_local_settings_dir(repo_root=repo_root)
-    if not os.path.isdir(local_settings):
-        raise OpenShiftRunnerError(f"Local settings directory not found: {local_settings}")
-    if os.path.exists(settings_dst):
-        shutil.rmtree(settings_dst)
-    shutil.copytree(local_settings, settings_dst, symlinks=True)
-
+) -> Tuple[str, str]:
     os.makedirs(output_dir, exist_ok=True)
     os.makedirs(model_dir, exist_ok=True)
     _copy_pretrained_models(config, model_dir, experiment_id)
     return (
-        _pvc_relative_path(settings_dst),
         _pvc_relative_path(output_dir),
         _pvc_relative_path(model_dir),
     )
@@ -432,7 +489,6 @@ def build_job_manifest(
     *,
     experiment_id: str,
     config: Dict[str, Any],
-    settings_sub_path: str,
     output_sub_path: str,
     model_sub_path: str,
 ) -> Dict[str, Any]:
@@ -440,7 +496,11 @@ def build_job_manifest(
     pvc_name = os.getenv("CES_OPENSHIFT_PVC_NAME", "eisim-backend-data")
     cpu, memory = _job_resources(config)
     job_name = _safe_name(f"ces-sim-{experiment_id[:8]}")
-    labels = {"app": "eisim", "component": "simulation-job", "ces-experiment-id": experiment_id}
+    labels = {
+        "app": "eisim",
+        "component": "simulation-job",
+        "ces-experiment-id": experiment_id,
+    }
 
     pod_spec: Dict[str, Any] = {
         "restartPolicy": "Never",
@@ -449,7 +509,10 @@ def build_job_manifest(
                 "requiredDuringSchedulingIgnoredDuringExecution": [
                     {
                         "labelSelector": {
-                            "matchLabels": {"app": "eisim", "component": "control-plane"}
+                            "matchLabels": {
+                                "app": "eisim",
+                                "component": "control-plane",
+                            }
                         },
                         "topologyKey": "kubernetes.io/hostname",
                     }
@@ -460,27 +523,29 @@ def build_job_manifest(
             {
                 "name": "simulation",
                 "image": image,
-                "imagePullPolicy": os.getenv("CES_OPENSHIFT_SIM_IMAGE_PULL_POLICY", "Always"),
+                "imagePullPolicy": os.getenv(
+                    "CES_OPENSHIFT_SIM_IMAGE_PULL_POLICY", "Always"
+                ),
                 "env": [
                     {"name": "CES_EXPERIMENT_ID", "value": experiment_id},
-                    {"name": "EISIM_EXPERIMENT_ID", "value": experiment_id},
-                    {"name": "CES_CONFIG_JSON", "value": config.get("CES_CONFIG_JSON", "")},
-                    {"name": "EISIM_CONFIG_JSON", "value": config.get("CES_CONFIG_JSON", "")},
-                    {"name": "CES_CONTAINER_DATA_ROOT", "value": get_container_data_root()},
-                    {"name": "EISIM_CONTAINER_DATA_ROOT", "value": get_container_data_root()},
-                    {"name": "JAVA_OPTS", "value": os.getenv("CES_SIM_JAVA_OPTS", "-Xmx6g")},
+                    {
+                        "name": "CES_CONFIG_JSON",
+                        "value": config.get("CES_CONFIG_JSON", ""),
+                    },
+                    {
+                        "name": "CES_CONTAINER_DATA_ROOT",
+                        "value": get_container_data_root(),
+                    },
+                    {
+                        "name": "JAVA_OPTS",
+                        "value": os.getenv("CES_SIM_JAVA_OPTS", "-Xmx6g"),
+                    },
                 ],
                 "resources": {
                     "requests": {"cpu": cpu, "memory": memory},
                     "limits": {"cpu": cpu, "memory": memory},
                 },
                 "volumeMounts": [
-                    {
-                        "name": "backend-data",
-                        "mountPath": f"{get_container_data_root()}/ces_settings",
-                        "subPath": settings_sub_path,
-                        "readOnly": True,
-                    },
                     {
                         "name": "backend-data",
                         "mountPath": f"{get_container_data_root()}/ces_output",
@@ -508,7 +573,9 @@ def build_job_manifest(
         "metadata": {"name": job_name, "labels": labels},
         "spec": {
             "backoffLimit": 0,
-            "ttlSecondsAfterFinished": int(os.getenv("CES_OPENSHIFT_JOB_TTL_SECONDS", "3600")),
+            "ttlSecondsAfterFinished": int(
+                os.getenv("CES_OPENSHIFT_JOB_TTL_SECONDS", "3600")
+            ),
             "template": {
                 "metadata": {"labels": labels},
                 "spec": pod_spec,
@@ -521,15 +588,13 @@ def run_job(
     *,
     experiment_id: str,
     config: Dict[str, Any],
-    repo_root: str,
     output_dir: str,
     model_dir: str,
     log: Callable[[str], None],
 ) -> int:
-    settings_sub_path, output_sub_path, model_sub_path = prepare_job_inputs(
+    output_sub_path, model_sub_path = prepare_job_inputs(
         experiment_id=experiment_id,
         config=config,
-        repo_root=repo_root,
         output_dir=output_dir,
         model_dir=model_dir,
     )
@@ -537,7 +602,6 @@ def run_job(
     manifest = build_job_manifest(
         experiment_id=experiment_id,
         config=config,
-        settings_sub_path=settings_sub_path,
         output_sub_path=output_sub_path,
         model_sub_path=model_sub_path,
     )
@@ -549,7 +613,7 @@ def run_job(
     log(f"Simulation image: {container['image']}")
     limits = container["resources"]["limits"]
     log(f"OpenShift Job resources: cpu={limits['cpu']}, memory={limits['memory']}")
-    _validate_job_quota(namespace, manifest)
+    _validate_job_quota(namespace, manifest, log=log)
     _request("POST", f"/apis/batch/v1/namespaces/{namespace}/jobs", manifest)
 
     pod_name = ""
@@ -562,18 +626,33 @@ def run_job(
         while True:
             pod = _request("GET", f"/api/v1/namespaces/{namespace}/pods/{pod_name}")
             statuses = pod.get("status", {}).get("containerStatuses", [])
-            state = next((item.get("state", {}) for item in statuses
-                          if item.get("name") == "simulation"), {})
+            state = next(
+                (
+                    item.get("state", {})
+                    for item in statuses
+                    if item.get("name") == "simulation"
+                ),
+                {},
+            )
             waiting = state.get("waiting", {})
             reason = waiting.get("reason", "")
-            if reason in {"ErrImagePull", "ImagePullBackOff", "InvalidImageName",
-                          "CreateContainerConfigError", "CreateContainerError"}:
+            if reason in {
+                "ErrImagePull",
+                "ImagePullBackOff",
+                "InvalidImageName",
+                "CreateContainerConfigError",
+                "CreateContainerError",
+            }:
                 raise OpenShiftRunnerError(
                     f"Simulation pod {pod_name} cannot start: {reason}: "
                     f"{waiting.get('message', '')}"
                 )
-            if pod.get("status", {}).get("phase") == "Failed" and not state.get("terminated"):
-                raise OpenShiftRunnerError(f"Simulation pod {pod_name} failed before startup")
+            if pod.get("status", {}).get("phase") == "Failed" and not state.get(
+                "terminated"
+            ):
+                raise OpenShiftRunnerError(
+                    f"Simulation pod {pod_name} failed before startup"
+                )
             if not started and not (state.get("running") or state.get("terminated")):
                 if time.monotonic() >= start_deadline:
                     raise OpenShiftRunnerError(
@@ -583,7 +662,9 @@ def run_job(
                 time.sleep(2)
                 continue
             started = True
-            logs = _log_request(f"/api/v1/namespaces/{namespace}/pods/{pod_name}/log?container=simulation")
+            logs = _log_request(
+                f"/api/v1/namespaces/{namespace}/pods/{pod_name}/log?container=simulation"
+            )
             if logs.startswith(emitted):
                 new_text = logs[len(emitted) :]
             else:
@@ -595,10 +676,18 @@ def run_job(
 
             terminated = state.get("terminated")
             if terminated:
+                log(
+                    f"OpenShift container termination: exitCode={terminated.get('exitCode', 1)}, "
+                    f"reason={terminated.get('reason', 'unknown')}, message={terminated.get('message', '')}"
+                )
                 return int(terminated.get("exitCode", 1))
             time.sleep(2)
     finally:
-        if os.getenv("CES_OPENSHIFT_KEEP_JOBS", "").strip().lower() not in {"1", "true", "yes"}:
+        if os.getenv("CES_OPENSHIFT_KEEP_JOBS", "").strip().lower() not in {
+            "1",
+            "true",
+            "yes",
+        }:
             try:
                 _request(
                     "DELETE",

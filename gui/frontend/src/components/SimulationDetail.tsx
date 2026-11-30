@@ -14,6 +14,21 @@ interface MetricPoint {
   active_ues: number | null;
 }
 
+interface FailureDiagnosis {
+  code: string;
+  cause: string;
+  suggested_fix: string;
+  stage: string;
+  certainty: 'confirmed' | 'possible' | 'unknown';
+  evidence: string[];
+}
+
+interface FailureOverview {
+  failure: FailureDiagnosis;
+  collected_at?: string;
+  capture?: { remote_logs?: string; collection_errors?: string[] };
+}
+
 interface StreamFrame {
   type: 'log' | 'metrics' | 'state';
   message?: string;
@@ -47,6 +62,7 @@ interface StreamFrame {
   avg_bandwidth_mbps?: number;
   progress?: number;
   status?: string;
+  failure?: FailureDiagnosis;
 }
 
 interface SummaryMetrics {
@@ -111,9 +127,9 @@ function statusColor(s: string): string {
   switch (s.toLowerCase()) {
     case 'completed': return 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-line)]';
     case 'running': return 'bg-[var(--blue-bg)] text-[var(--accent-strong)] border-[var(--blue-line)]';
-    case 'failed': return 'bg-red-500/5 text-red-600 border-red-500/20';
-    case 'cancelled': return 'bg-slate-500/5 text-slate-500 border-slate-500/20';
-    case 'aborted': return 'bg-slate-500/5 text-slate-500 border-slate-500/20';
+    case 'failed': return 'bg-[var(--red-bg)] text-[var(--red)] border-[color-mix(in_srgb,var(--red)_35%,transparent)]';
+    case 'cancelled': return 'bg-[var(--surface2)] text-[var(--ink4)] border-[var(--line)]';
+    case 'aborted': return 'bg-[var(--surface2)] text-[var(--ink4)] border-[var(--line)]';
     default: return 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border-[var(--accent-line)]';
   }
 }
@@ -193,7 +209,7 @@ function StatusIcon({ status }: { status: string }) {
   switch (status.toLowerCase()) {
     case 'completed': return <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent)]" />;
     case 'running': return <Loader2 className="w-3.5 h-3.5 text-[var(--accent-strong)] animate-spin" />;
-    case 'failed': return <XCircle className="w-3.5 h-3.5 text-red-600" />;
+    case 'failed': return <XCircle className="w-3.5 h-3.5 text-[var(--red)]" />;
     default: return <Clock className="w-3.5 h-3.5 text-[var(--accent-strong)]" />;
   }
 }
@@ -214,6 +230,10 @@ export default function SimulationDetail() {
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [downloadingConfig, setDownloadingConfig] = useState(false);
+  const [downloadingDiagnostics, setDownloadingDiagnostics] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [failureOverview, setFailureOverview] = useState<FailureOverview | null>(null);
+  const [failureCollectionError, setFailureCollectionError] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [containerLogPath, setContainerLogPath] = useState<string>('');
@@ -292,6 +312,36 @@ export default function SimulationDetail() {
     statusRef.current = status;
   }, [status]);
 
+  useEffect(() => {
+    setFailureOverview(null);
+    setFailureCollectionError(false);
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || status !== 'FAILED') return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const fetchFailure = async () => {
+      attempts += 1;
+      try {
+        const response = await axios.get(`${BACKEND_URL}/api/queue/${id}/failure-diagnostics`);
+        if (cancelled) return;
+        if (response.data?.status === 'ready' && response.data.data?.failure) {
+          setFailureOverview(response.data.data as FailureOverview);
+          setFailureCollectionError(false);
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      if (attempts < 5) timer = setTimeout(() => void fetchFailure(), 5000);
+      else setFailureCollectionError(true);
+    };
+    void fetchFailure();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [id, status, reloadNonce]);
+
   const handleDownload = async () => {
     if (!id || downloadingZip) return;
     setDownloadingZip(true);
@@ -347,6 +397,29 @@ export default function SimulationDetail() {
       setLogs(prev => [...prev, `Config download error: ${errorMsg}`]);
     } finally {
       setDownloadingConfig(false);
+    }
+  };
+
+  const handleDownloadDiagnostics = async () => {
+    if (!id || downloadingDiagnostics) return;
+    setDownloadingDiagnostics(true);
+    setDiagnosticsError(null);
+    try {
+      const response = await axios.get(`${BACKEND_URL}/api/queue/${id}/diagnostics`, {
+        responseType: 'blob',
+      });
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `ces-diagnostics-${id}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setDiagnosticsError('Diagnostic download failed. Check the backend connection and retry.');
+    } finally {
+      setDownloadingDiagnostics(false);
     }
   };
 
@@ -499,6 +572,7 @@ export default function SimulationDetail() {
       } else if (frame.type === 'state' && frame.status) {
         const nextStatus = normalizeStatus(frame.status);
         setStatus(nextStatus);
+        if (frame.failure) setFailureOverview({ failure: frame.failure });
         const st = nextStatus.toLowerCase();
         if (st === 'completed' || st === 'failed' || st === 'cancelled') {
           void refreshFinalSnapshots();
@@ -657,7 +731,7 @@ export default function SimulationDetail() {
       label: 'Cumulative Net Profit',
       value: totalProfitValue != null ? `$${formatCurrency(totalProfitValue)}` : '--',
       sub: 'Total Economic Gain',
-      color: totalProfitValue >= 0 ? 'text-[var(--accent)]' : 'text-red-500'
+      color: totalProfitValue >= 0 ? 'text-[var(--accent)]' : 'text-[var(--red)]'
     },
     {
       label: 'Job Success',
@@ -802,6 +876,29 @@ export default function SimulationDetail() {
         </div>
       </div>
 
+      {status === 'FAILED' && (
+        <section aria-label="Run failure diagnosis" className="premium-card border border-[color-mix(in_srgb,var(--red)_35%,transparent)] p-5 space-y-3">
+          <h2 className="text-base font-semibold text-[var(--ink)]">Run failed</h2>
+          {failureOverview ? (
+            <>
+              <p className="text-sm text-[var(--ink)]">{failureOverview.failure.cause}</p>
+              <p className="text-sm text-[var(--ink2)]"><strong>Suggested fix: </strong>{failureOverview.failure.suggested_fix}</p>
+              <p className="text-xs text-[var(--ink3)]">
+                {failureOverview.failure.certainty === 'confirmed' ? 'Identified from runtime evidence' : failureOverview.failure.certainty === 'possible' ? 'Possible cause; verification needed' : 'Cause not identified from available evidence'}
+                {failureOverview.collected_at && ` · Captured ${formatDate(failureOverview.collected_at)}`}
+              </p>
+              <details className="text-sm text-[var(--ink2)]">
+                <summary className="cursor-pointer">Failure evidence</summary>
+                <pre className="mt-2 whitespace-pre-wrap break-words text-xs font-mono">{failureOverview.failure.evidence.join('\n') || 'No runtime failure details were available.'}</pre>
+              </details>
+              {failureOverview.capture?.remote_logs?.startsWith('unavailable') && <p className="text-xs text-[var(--ink3)]">Remote log collection was unavailable. This diagnosis uses the evidence already captured by the backend.</p>}
+            </>
+          ) : (
+            <p role="status" className="text-sm text-[var(--ink2)]">{failureCollectionError ? 'Automatic diagnostics are temporarily unavailable. Use Refresh to retry; the run remains failed.' : 'Collecting failure diagnostics automatically…'}</p>
+          )}
+        </section>
+      )}
+
       {/* Configuration Matrix */}
       <div className="flex flex-wrap gap-2">
         {config.topology && (
@@ -848,10 +945,10 @@ export default function SimulationDetail() {
           return (
             <div
               data-testid="ws-reconnecting"
-              className="premium-card !p-3 border-amber-500/30 bg-amber-500/10 flex items-center gap-3"
+              className="premium-card !p-3 border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[var(--warning-bg)] flex items-center gap-3"
             >
-              <Loader2 className="w-4 h-4 animate-spin text-amber-700 dark:text-amber-300" />
-              <div className="text-xs text-amber-800 dark:text-amber-200">
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--warning-ink)]" />
+              <div className="text-xs text-[var(--warning-ink)]">
                 <span className="font-bold">Reconnecting telemetry stream…</span>{' '}
                 attempt {reconnectAttempt} of 3
               </div>
@@ -862,10 +959,10 @@ export default function SimulationDetail() {
           return (
             <div
               data-testid="ws-disconnected"
-              className="premium-card !p-3 border-red-500/30 bg-red-500/10 flex items-center gap-3"
+              className="premium-card !p-3 border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[var(--red-bg)] flex items-center gap-3"
             >
-              <WifiOff className="w-4 h-4 text-red-600" />
-              <div className="text-xs text-red-700 dark:text-red-300 font-medium">
+              <WifiOff className="w-4 h-4 text-[var(--red)]" />
+              <div className="text-xs text-[var(--red)] font-medium">
                 Telemetry stream disconnected. Use Refresh to retry, or check the backend.
               </div>
             </div>
@@ -949,7 +1046,7 @@ export default function SimulationDetail() {
               {/* Tasks */}
               <div>
                 <label className={labelClasses}>Tasks failed (delay)</label>
-                <p className="text-xl font-black text-red-600">{(summary.tasksFailedDelay || 0).toLocaleString()}</p>
+                <p className="text-xl font-black text-[var(--red)]">{(summary.tasksFailedDelay || 0).toLocaleString()}</p>
               </div>
               <div>
                 <label className={labelClasses}>Average waiting time (s)</label>
@@ -965,7 +1062,7 @@ export default function SimulationDetail() {
               </div>
               <div>
                 <label className={labelClasses}>Task not executed (No resources available or long waiting time)</label>
-                <p className="text-xl font-black text-red-600">{(summary.tasksFailed || 0).toLocaleString()}</p>
+                <p className="text-xl font-black text-[var(--red)]">{(summary.tasksFailed || 0).toLocaleString()}</p>
               </div>
               <div>
                 <label className={labelClasses}>Edge energy consumption (Wh)</label>
@@ -1020,7 +1117,7 @@ export default function SimulationDetail() {
                     labelFormatter={(label: any) => `Time: ${Number(label).toLocaleString()} s`}
                     contentStyle={{ borderRadius: '12px', fontSize: '11px', backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                   />
-                  <Area type="monotone" dataKey="profit" name="Net Profit ($)" stroke="#00aeef" strokeWidth={3} fill="#23408f" fillOpacity={0.2} animationDuration={500} />
+                  <Area type="monotone" dataKey="profit" name="Net Profit ($)" stroke="var(--chart-1)" strokeWidth={3} fill="var(--chart-1)" fillOpacity={0.2} animationDuration={500} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -1042,6 +1139,12 @@ export default function SimulationDetail() {
             <span className="text-[11px] font-bold text-[var(--ink3)] uppercase tracking-widest">Subsystem Telemetry Stream</span>
           </div>
           <div className="flex items-center gap-4">
+            <button type="button" onClick={handleDownloadDiagnostics} disabled={downloadingDiagnostics}
+              className="flex items-center gap-2 px-3 py-1.5 border border-[var(--line)] rounded text-[10px] text-[var(--ink2)] disabled:opacity-50"
+              title="Download logs, runtime health, configuration and quota evidence">
+              <Download className="w-3.5 h-3.5" />
+              {downloadingDiagnostics ? 'Collecting diagnostics…' : 'Download diagnostics'}
+            </button>
             <button
               onClick={copyLogs}
               className={`flex items-center gap-2 px-3 py-1.5 rounded transition-all duration-200 uppercase tracking-widest text-[10px] font-bold border ${copied
@@ -1062,6 +1165,7 @@ export default function SimulationDetail() {
             <div className="text-[10px] font-mono text-[var(--ink4)]">{logs.length} EVENTS</div>
           </div>
         </div>
+        {diagnosticsError && <p role="alert" className="px-4 py-2 text-sm text-[var(--red)]">{diagnosticsError}</p>}
         {containerLogPath && (
           <div className="px-4 py-2 border-b border-[var(--line)] bg-[var(--surface)] text-[10px] font-mono text-[var(--ink3)] break-all">
             host log: {containerLogPath}
@@ -1120,7 +1224,7 @@ export default function SimulationDetail() {
           {!isAtBottom && logs.length > 0 && (
             <button
               onClick={scrollToBottom}
-              className="fixed bottom-8 right-8 flex items-center gap-2 px-4 py-2 btn-level-3 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all z-50"
+              className="fixed bottom-8 right-8 flex items-center gap-2 px-4 py-2 btn-level-3 text-[10px] font-semibold rounded-lg transition-all z-50"
             >
               <ArrowDown className="w-3.5 h-3.5" />
               Scroll to Bottom

@@ -4,6 +4,7 @@ import fi.oulu.fcg.ces.core.simulationengine.FutureQueue;
 import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
 import fi.oulu.fcg.ces.defaultclasses.CesTaskGenerator;
+import fi.oulu.fcg.ces.defaultclasses.CesTask;
 
 /**
  * Minimal RQ3c adapter that retains CES's native Poisson generator while
@@ -16,6 +17,24 @@ public final class Rq3cPoissonTaskGenerator extends CesTaskGenerator {
         super(simulationManager);
         campaignSeed = requiredSeed();
         random.setSeed(campaignSeed);
+        if (Boolean.getBoolean("rq3.edgecloudsim.matched")) {
+            setCustomTaskClass(PositiveWorkTask.class);
+        }
+    }
+
+    /** The paired EdgeCloudSim study uses CloudSim's native minimum of one MI. */
+    public static final class PositiveWorkTask extends CesTask {
+        public PositiveWorkTask(int id) {
+            super(id);
+        }
+
+        @Override
+        public void setLength(double length) {
+            if (!Double.isFinite(length) || length < 0) {
+                throw new IllegalArgumentException("Invalid CPU work: " + length);
+            }
+            super.setLength(Math.max(1, length));
+        }
     }
 
     @Override

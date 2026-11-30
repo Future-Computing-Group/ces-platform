@@ -20,10 +20,10 @@ if platform.system() == "Darwin":
 import psutil
 import numpy as np
 import tempfile
+
 _EXP5_CASE_RE = re.compile(r"^t[CHD]_s\d+_d1000_hetero_\d+m_it\d+_seed\d+_both_DDPG$")
 
 from services.config_loader import (
-    get_container_bind_roots,
     get_container_data_root,
     get_default_docker_image,
     get_local_output_revision_root,
@@ -73,7 +73,9 @@ def _resolve_experiment_label(payload: Dict[str, Any]) -> str:
     This keeps names stable even when legacy/manual submissions omit
     experiment_name and only provide a case_id.
     """
-    explicit = str(payload.get("experiment_name") or payload.get("experiment") or "").strip()
+    explicit = str(
+        payload.get("experiment_name") or payload.get("experiment") or ""
+    ).strip()
     if explicit and explicit != "manual_run":
         return explicit
 
@@ -101,7 +103,10 @@ def _descriptive_prefix(payload: Dict[str, Any]) -> str:
 
     topo = str(payload.get("topology", "C")).upper()
     servers = payload.get("server_count", 20)
-    pricing = canonicalize_pricing_model(payload.get("pricing_model"), default="Unknown") or "Unknown"
+    pricing = (
+        canonicalize_pricing_model(payload.get("pricing_model"), default="Unknown")
+        or "Unknown"
+    )
     devices = payload.get("device_count", 1000)
     duration = payload.get("duration", 60)
     hetero = "_hetero" if payload.get("heterogeneous") else "_homo"
@@ -151,16 +156,24 @@ def _is_learning_pricing_model(pricing_model: Any) -> bool:
     return is_learning_pricing_model(pricing_model)
 
 
-def _result_paths(repo_root: str, payload: Dict[str, Any], experiment_id: str) -> Dict[str, str]:
+def _result_paths(
+    repo_root: str, payload: Dict[str, Any], experiment_id: str
+) -> Dict[str, str]:
     """
     Build stable, human-readable output paths.
     Layout:
     ces_output/revision/<experiment_name>/<campaign_name>/<case_id>/run_<short_hash>/{output,models}
     """
     short_hash = experiment_id.split("-")[0]
-    campaign_name = _safe_path_component(payload.get("campaign_name") or "manual", max_len=96)
-    experiment_name = _safe_path_component(_resolve_experiment_label(payload), max_len=64)
-    case_id = _safe_path_component(payload.get("case_id") or _descriptive_prefix(payload), max_len=180)
+    campaign_name = _safe_path_component(
+        payload.get("campaign_name") or "manual", max_len=96
+    )
+    experiment_name = _safe_path_component(
+        _resolve_experiment_label(payload), max_len=64
+    )
+    case_id = _safe_path_component(
+        payload.get("case_id") or _descriptive_prefix(payload), max_len=180
+    )
     local_output_root = get_local_output_revision_root(repo_root=repo_root)
     run_root = os.path.join(
         local_output_root,
@@ -179,30 +192,24 @@ def _result_paths(repo_root: str, payload: Dict[str, Any], experiment_id: str) -
     }
 
 
-def _docker_volume_flags(settings_dir: str, output_dir: str, model_dir: str) -> str:
-    lines = []
-    for root in get_container_bind_roots():
-        lines.extend(
-            [
-                f"  -v {settings_dir}:{root}/ces_settings:ro \\",
-                f"  -v {output_dir}:{root}/ces_output:rw \\",
-                f"  -v {model_dir}:{root}/ces_models:rw \\",
-            ]
-        )
-    return "\n".join(lines)
+def _docker_volume_flags(output_dir: str, model_dir: str) -> str:
+    root = get_container_data_root()
+    return "\n".join(
+        [
+            f"  -v {output_dir}:{root}/ces_output:rw \\",
+            f"  -v {model_dir}:{root}/ces_models:rw \\",
+        ]
+    )
 
 
-def _apptainer_bind_flags(settings_dir: str, output_dir: str, model_dir: str) -> str:
-    lines = []
-    for root in get_container_bind_roots():
-        lines.extend(
-            [
-                f"  --bind {settings_dir}:{root}/ces_settings \\",
-                f"  --bind {output_dir}:{root}/ces_output \\",
-                f"  --bind {model_dir}:{root}/ces_models \\",
-            ]
-        )
-    return "\n".join(lines)
+def _apptainer_bind_flags(output_dir: str, model_dir: str) -> str:
+    root = get_container_data_root()
+    return "\n".join(
+        [
+            f"  --bind {output_dir}:{root}/ces_output \\",
+            f"  --bind {model_dir}:{root}/ces_models \\",
+        ]
+    )
 
 
 def _slurm_job_name(payload: Dict[str, Any], experiment_id: str) -> str:
@@ -211,7 +218,10 @@ def _slurm_job_name(payload: Dict[str, Any], experiment_id: str) -> str:
     """
     short_hash = experiment_id.split("-")[0]
     exp = _safe_path_component(_resolve_experiment_label(payload), max_len=14)
-    model = _safe_path_component(canonicalize_pricing_model(payload.get("pricing_model"), default="Unknown"), max_len=18)
+    model = _safe_path_component(
+        canonicalize_pricing_model(payload.get("pricing_model"), default="Unknown"),
+        max_len=18,
+    )
     topo = _safe_path_component(payload.get("topology"), max_len=4).upper()
     servers = _safe_path_component(payload.get("server_count"), max_len=6)
     seed = _safe_path_component(payload.get("seed"), max_len=8)
@@ -219,7 +229,9 @@ def _slurm_job_name(payload: Dict[str, Any], experiment_id: str) -> str:
     return raw[:120]
 
 
-def _write_local_run_metadata(run_root: str, payload: Dict[str, Any], experiment_id: str) -> None:
+def _write_local_run_metadata(
+    run_root: str, payload: Dict[str, Any], experiment_id: str
+) -> None:
     """
     Persist self-contained metadata inside the local run directory for post-hoc analysis.
     """
@@ -229,7 +241,8 @@ def _write_local_run_metadata(run_root: str, payload: Dict[str, Any], experiment
         meta = {
             "experiment_id": experiment_id,
             "run_hash": run_hash,
-            "experiment_name": payload.get("experiment_name") or payload.get("experiment"),
+            "experiment_name": payload.get("experiment_name")
+            or payload.get("experiment"),
             "campaign_name": payload.get("campaign_name"),
             "case_id": payload.get("case_id"),
             "pricing_model": payload.get("pricing_model"),
@@ -243,9 +256,13 @@ def _write_local_run_metadata(run_root: str, payload: Dict[str, Any], experiment
             "execution_mode": payload.get("execution_mode"),
             "seed": payload.get("seed"),
             "target_name": payload.get("target_name"),
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+            "generated_at_utc": datetime.now(timezone.utc)
+            .replace(microsecond=0)
+            .isoformat(),
         }
-        with open(os.path.join(run_root, "run_metadata.json"), "w", encoding="utf-8") as f:
+        with open(
+            os.path.join(run_root, "run_metadata.json"), "w", encoding="utf-8"
+        ) as f:
             json.dump(meta, f, indent=2, sort_keys=True)
     except Exception:
         pass
@@ -430,11 +447,15 @@ class LogBuffer:
         self,
         exp_id: str,
         metrics_db_batch_size: int = 200,
-        metrics_db_flush_interval: float = 15.0
+        metrics_db_flush_interval: float = 15.0,
     ):
         self.exp_id = exp_id
         self.metrics_db_batch_size = int(
-            _env_with_legacy("CES_METRICS_DB_BATCH_SIZE", "EISIM_METRICS_DB_BATCH_SIZE", str(metrics_db_batch_size))
+            _env_with_legacy(
+                "CES_METRICS_DB_BATCH_SIZE",
+                "EISIM_METRICS_DB_BATCH_SIZE",
+                str(metrics_db_batch_size),
+            )
         )
         self.metrics_db_flush_interval = float(
             _env_with_legacy(
@@ -446,7 +467,13 @@ class LogBuffer:
         # off (default): no worker-side SQLite metrics writes (avoids write-lock storms)
         # best_effort: try writes, skip transient lock errors
         # strict: raise on write errors
-        self.sqlite_metrics_mode = _env_with_legacy("CES_SQLITE_METRICS_MODE", "EISIM_SQLITE_METRICS_MODE", "off").strip().lower()
+        self.sqlite_metrics_mode = (
+            _env_with_legacy(
+                "CES_SQLITE_METRICS_MODE", "EISIM_SQLITE_METRICS_MODE", "off"
+            )
+            .strip()
+            .lower()
+        )
         self.metrics_db_buffer: List[Dict[str, Any]] = []
         self.last_db_flush = time.time()
         self.cumulative_profit = 0.0
@@ -467,6 +494,7 @@ class LogBuffer:
         """Stream a log message to Redis immediately"""
         self._append_host_log_line(message)
         from services import metrics_streamer
+
         await metrics_streamer.publish_log(self.exp_id, {"message": message})
 
     async def add_metric(self, metric: Dict[str, Any]) -> None:
@@ -489,36 +517,42 @@ class LogBuffer:
 
         # Inject normalized cumulative value into the metric object
         metric["cumulative_net_profit"] = self.cumulative_profit
-        self._append_host_log_line(f"METRICS {json.dumps(metric, ensure_ascii=False, default=str)}")
+        self._append_host_log_line(
+            f"METRICS {json.dumps(metric, ensure_ascii=False, default=str)}"
+        )
 
         # Immediate Redis publish for responsive frontend
         await metrics_streamer.publish_metrics(
             self.exp_id, {"type": "metrics", **metric}
         )
-        
+
         if self.sqlite_metrics_mode != "off":
             # Batch SQLite writes to reduce DB load
-            self.metrics_db_buffer.append({
-                "sim_time": metric.get("sim_time", metric.get("SimTime", 0.0)),
-                "edge_profit": metric.get("edge_profit", 0.0),
-                "marginal_profit": metric.get("marginal_profit"),
-                "cumulative_net_profit": self.cumulative_profit,
-                "user_utility": metric.get("user_utility") or metric.get("avg_user_utility"),
-                "active_ues": metric.get("active_ues"),
-            })
+            self.metrics_db_buffer.append(
+                {
+                    "sim_time": metric.get("sim_time", metric.get("SimTime", 0.0)),
+                    "edge_profit": metric.get("edge_profit", 0.0),
+                    "marginal_profit": metric.get("marginal_profit"),
+                    "cumulative_net_profit": self.cumulative_profit,
+                    "user_utility": metric.get("user_utility")
+                    or metric.get("avg_user_utility"),
+                    "active_ues": metric.get("active_ues"),
+                }
+            )
             if self._should_flush_db():
                 await self._flush_db()
 
     def _should_flush_db(self) -> bool:
         """Check if SQLite metrics buffer should be flushed."""
         return (
-            len(self.metrics_db_buffer) >= self.metrics_db_batch_size or
-            time.time() - self.last_db_flush > self.metrics_db_flush_interval
+            len(self.metrics_db_buffer) >= self.metrics_db_batch_size
+            or time.time() - self.last_db_flush > self.metrics_db_flush_interval
         )
 
     async def _flush_db(self) -> None:
         """Flush metrics to SQLite only."""
         from services.database import append_metrics_batch
+
         if not self.metrics_db_buffer:
             self.last_db_flush = time.time()
             return
@@ -528,7 +562,11 @@ class LogBuffer:
             self.metrics_db_buffer.clear()
         except Exception as e:
             msg = str(e).lower()
-            is_lock = "database is locked" in msg or "database table is locked" in msg or "database schema is locked" in msg
+            is_lock = (
+                "database is locked" in msg
+                or "database table is locked" in msg
+                or "database schema is locked" in msg
+            )
             if self.sqlite_metrics_mode == "strict" or not is_lock:
                 raise
             # best-effort mode: keep running, drop the buffered metrics batch on lock.
@@ -544,12 +582,12 @@ class LogBuffer:
         await self._flush_db()
 
 
-
 def _prepare_config(payload: Dict[str, Any]):
     """
     Parse and validate the payload using ConfigAdapter.
     """
     from services.config_adapter import ConfigAdapter
+
     is_valid, error = ConfigAdapter.validate(payload)
     if not is_valid:
         raise ValueError(f"Invalid configuration: {error}")
@@ -561,11 +599,13 @@ def _get_legacy_payload(config) -> Dict[str, Any]:
     Convert SimConfig back to legacy format for compatibility.
     """
     from services.config_adapter import ConfigAdapter
+
     return ConfigAdapter.to_legacy_dict(config)
 
 
-
-async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any]) -> None:
+async def _run_simulation_job_async(
+    experiment_id: str, payload: Dict[str, Any]
+) -> None:
     """Internal async implementation of the simulation job."""
     from services import metrics_streamer, docker_runner
     from services.configuration_resolver import resolve_configuration
@@ -582,11 +622,17 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
     # Mark job as running
     await update_experiment_status(experiment_id, "running")
     local_runtime = os.getenv("CES_LOCAL_RUNTIME", "docker").strip().lower()
-    runtime_label = "OpenShift" if local_runtime in {"openshift", "kubernetes", "k8s"} else "Docker"
-    await metrics_streamer.publish_log(experiment_id, {"message": f"Starting simulation ({runtime_label})..."})
+    runtime_label = (
+        "OpenShift" if local_runtime in {"openshift", "kubernetes", "k8s"} else "Docker"
+    )
+    await metrics_streamer.publish_log(
+        experiment_id, {"message": f"Starting simulation ({runtime_label})..."}
+    )
 
     # Setup simulation config (JSON)
-    await metrics_streamer.publish_log(experiment_id, {"message": "Generating JSON configuration..."})
+    await metrics_streamer.publish_log(
+        experiment_id, {"message": "Generating JSON configuration..."}
+    )
 
     seed = payload.get("seed", 42)
 
@@ -613,7 +659,10 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
     payload["CES_CONFIG_JSON"] = config_json
 
     # Detailed logging for visibility
-    await metrics_streamer.publish_log(experiment_id, {"message": f"Simulation Logic: Pricing Model set to '{config.pricing.model}'"})
+    await metrics_streamer.publish_log(
+        experiment_id,
+        {"message": f"Simulation Logic: Pricing Model set to '{config.pricing.model}'"},
+    )
     if config.loadPattern.multipliers and config.loadPattern.intervals:
         await metrics_streamer.publish_log(
             experiment_id,
@@ -626,17 +675,28 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
             },
         )
     server_classes = [
-        node.serverClass for node in config.infrastructure.nodes
-        if node.serverClass
+        node.serverClass for node in config.infrastructure.nodes if node.serverClass
     ]
     if server_classes:
         unique_classes = set(server_classes)
-        await metrics_streamer.publish_log(experiment_id, {"message": f"Simulation Logic: Server classes assigned: {', '.join(unique_classes)}"})
+        await metrics_streamer.publish_log(
+            experiment_id,
+            {
+                "message": f"Simulation Logic: Server classes assigned: {', '.join(unique_classes)}"
+            },
+        )
     else:
-        await metrics_streamer.publish_log(experiment_id, {"message": "Simulation Logic: No server classes provided. Using default baseline servers."})
+        await metrics_streamer.publish_log(
+            experiment_id,
+            {
+                "message": "Simulation Logic: No server classes provided. Using default baseline servers."
+            },
+        )
 
     # Persist config.json in both temp (for Docker mount) and artifacts dir (for download)
-    config_json_path = os.path.join(tempfile.gettempdir(), f"ces_config_{experiment_id}.json")
+    config_json_path = os.path.join(
+        tempfile.gettempdir(), f"ces_config_{experiment_id}.json"
+    )
     with open(config_json_path, "w") as f:
         f.write(config_json)
 
@@ -646,10 +706,17 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
     with open(durable_config_path, "w") as f:
         f.write(config_json)
 
-    await metrics_streamer.publish_log(experiment_id, {"message": "Simulation Logic: Final JSON configuration generated successfully."})
+    await metrics_streamer.publish_log(
+        experiment_id,
+        {
+            "message": "Simulation Logic: Final JSON configuration generated successfully."
+        },
+    )
 
     # Base directory for data files
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    repo_root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..")
+    )
 
     # Setup output tracking paths with readable hierarchy:
     # ces_output/revision/<experiment>/<campaign>/<case_id>/run_<hash>/{output,models}
@@ -690,19 +757,28 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
     )
 
     target = payload.get("target", "local")
-    await metrics_streamer.publish_log(experiment_id, {"message": f"Trace: Selected target is {target}"})
+    await metrics_streamer.publish_log(
+        experiment_id, {"message": f"Trace: Selected target is {target}"}
+    )
 
     if target == "remote":
-        await metrics_streamer.publish_log(experiment_id, {"message": "Trace: Initiating remote simulation flow"})
+        await metrics_streamer.publish_log(
+            experiment_id, {"message": "Trace: Initiating remote simulation flow"}
+        )
         await _run_remote_simulation(experiment_id, payload, repo_root)
     else:
         _maybe_attach_local_pretrained_model(payload)
-        await metrics_streamer.publish_log(experiment_id, {"message": "Trace: Initiating local simulation flow"})
+        await metrics_streamer.publish_log(
+            experiment_id, {"message": "Trace: Initiating local simulation flow"}
+        )
         if local_runtime in {"openshift", "kubernetes", "k8s"}:
-            await _run_local_openshift_simulation(experiment_id, payload, repo_root, out_dir, model_dir)
+            await _run_local_openshift_simulation(
+                experiment_id, payload, repo_root, out_dir, model_dir
+            )
         else:
-            await _run_local_docker_simulation(experiment_id, payload, repo_root, out_dir)
-
+            await _run_local_docker_simulation(
+                experiment_id, payload, repo_root, out_dir
+            )
 
     # Derive publication evidence only after a successful run and after remote
     # outputs have been synchronized. Detached Slurm jobs are finalized by the
@@ -720,7 +796,9 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
             )
             await metrics_streamer.publish_log(
                 experiment_id,
-                {"message": f"Publication evidence: verified {len(evidence)} queue telemetry artifact(s)."},
+                {
+                    "message": f"Publication evidence: verified {len(evidence)} queue telemetry artifact(s)."
+                },
             )
         except Exception as exc:
             if _truthy(payload.get("publication_evidence_required", False)):
@@ -729,7 +807,9 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
                     experiment_id,
                     {"status": "failed", "reason": f"PUBLICATION_EVIDENCE: {exc}"},
                 )
-                raise RuntimeError(f"required publication queue evidence is unavailable: {exc}") from exc
+                raise RuntimeError(
+                    f"required publication queue evidence is unavailable: {exc}"
+                ) from exc
             await metrics_streamer.publish_log(
                 experiment_id,
                 {"message": f"Publication evidence warning: {exc}"},
@@ -745,7 +825,9 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
                 payload=payload,
                 repo_root=repo_root,
                 destination=os.path.join(path_info["run_root"], "provenance.json"),
-                publication_strict=_truthy(payload.get("publication_evidence_required", False)),
+                publication_strict=_truthy(
+                    payload.get("publication_evidence_required", False)
+                ),
             )
             await metrics_streamer.publish_log(
                 experiment_id,
@@ -758,7 +840,9 @@ async def _run_simulation_job_async(experiment_id: str, payload: Dict[str, Any])
                     experiment_id,
                     {"status": "failed", "reason": f"PUBLICATION_PROVENANCE: {exc}"},
                 )
-                raise RuntimeError(f"required publication provenance is unavailable: {exc}") from exc
+                raise RuntimeError(
+                    f"required publication provenance is unavailable: {exc}"
+                ) from exc
             await metrics_streamer.publish_log(
                 experiment_id,
                 {"message": f"Publication provenance warning: {exc}"},
@@ -797,41 +881,55 @@ def _maybe_attach_local_pretrained_model(payload: Dict[str, Any]) -> None:
             payload["pretrained_model_path"] = candidate
 
 
-async def _wait_for_local_resources(experiment_id: str, mem_mb_req: int, timeout_sec: int = 1800):
+async def _wait_for_local_resources(
+    experiment_id: str, mem_mb_req: int, timeout_sec: int = 1800
+):
     """
     Wait until the local host has enough available RAM for the simulation.
     Java simulations are RAM-intensive; this prevents OOM on the host.
     """
     from services import metrics_streamer
+
     start_time = time.time()
     # Required = requested limit + 512MB system buffer
     required_mb = mem_mb_req + 512
     required_bytes = required_mb * 1024 * 1024
-    
+
     last_log_time = 0
     while time.time() - start_time < timeout_sec:
         mem = psutil.virtual_memory()
         if mem.available >= required_bytes:
             if last_log_time > 0:
-                await metrics_streamer.publish_log(experiment_id, {"message": "Resources available. Starting simulation..."})
+                await metrics_streamer.publish_log(
+                    experiment_id,
+                    {"message": "Resources available. Starting simulation..."},
+                )
             return True
-        
+
         if time.time() - last_log_time >= 60:
             last_log_time = time.time()
-            await metrics_streamer.publish_log(experiment_id, {
-                "message": f"RESOURCE DELAY: Host is low on memory. Available={mem.available // (1024*1024)}MB, Required={required_mb}MB. Waiting..."
-            })
-        
+            await metrics_streamer.publish_log(
+                experiment_id,
+                {
+                    "message": f"RESOURCE DELAY: Host is low on memory. Available={mem.available // (1024*1024)}MB, Required={required_mb}MB. Waiting..."
+                },
+            )
+
         await asyncio.sleep(15)
-    
+
     return False
 
 
-
-async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, Any], repo_root: str, out_dir: str):
+async def _run_local_docker_simulation(
+    experiment_id: str, payload: Dict[str, Any], repo_root: str, out_dir: str
+):
     """Run simulation in a local Docker container."""
     from services import docker_runner, metrics_streamer
-    from services.database import update_experiment_status, update_experiment_container_id
+    from services.database import (
+        update_experiment_status,
+        update_experiment_container_id,
+    )
+
     cpu_limit = payload.get("cpu_limit")
     mem_limit_mb = payload.get("mem_limit_mb")
 
@@ -841,7 +939,7 @@ async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, An
     container = None
     try:
 
-        #TODO: check this 
+        # TODO: check this
         container = docker_runner.create_and_start_container(
             experiment_id=experiment_id,
             config=payload,
@@ -852,7 +950,9 @@ async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, An
         await update_experiment_container_id(experiment_id, container.id)
 
         # Emit initial progress state
-        await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": 0.0})
+        await metrics_streamer.publish_state(
+            experiment_id, {"status": "RUNNING", "progress": 0.0}
+        )
 
         duration_mins = payload.get("duration", 60)
         duration_secs = max(1.0, duration_mins * 60)
@@ -864,11 +964,19 @@ async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, An
         for raw in container.logs(stream=True, follow=True):
             now = time.time()
             est_progress = min(99.9, (now - start_time) / duration_secs * 100.0)
-            if (est_progress - last_progress_sent >= 1.0) or (now - last_progress_ts >= 5.0):
+            if (est_progress - last_progress_sent >= 1.0) or (
+                now - last_progress_ts >= 5.0
+            ):
                 last_progress_sent = est_progress
                 last_progress_ts = now
-                await metrics_streamer.publish_metrics(experiment_id, {"type": "metrics", "progress": round(est_progress, 1)})
-                await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": round(est_progress, 1)})
+                await metrics_streamer.publish_metrics(
+                    experiment_id,
+                    {"type": "metrics", "progress": round(est_progress, 1)},
+                )
+                await metrics_streamer.publish_state(
+                    experiment_id,
+                    {"status": "RUNNING", "progress": round(est_progress, 1)},
+                )
 
             chunk = raw.decode("utf-8", errors="replace")
             log_buffer_str += chunk
@@ -880,14 +988,14 @@ async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, An
                     continue
 
                 # Clean up Docker multiplexing headers if TTY was not enabled or for robustness
-                line = re.sub(r'^[\x00-\x08\x0B\x0C\x0E-\x1F].{7}', '', line)
-                line = re.sub(r'^\[[a-f0-9]+\]\s+', '', line)
+                line = re.sub(r"^[\x00-\x08\x0B\x0C\x0E-\x1F].{7}", "", line)
+                line = re.sub(r"^\[[a-f0-9]+\]\s+", "", line)
                 line = _normalize_log_line(line)
 
                 if "METRICS " in line:
                     try:
                         idx = line.find("METRICS ")
-                        payload_str = line[idx + len("METRICS "):].strip()
+                        payload_str = line[idx + len("METRICS ") :].strip()
                         metrics_obj = json.loads(payload_str)
                         # Stream metric immediately to Redis; batch SQLite writes
                         await buffer.add_metric(metrics_obj)
@@ -910,19 +1018,36 @@ async def _run_local_docker_simulation(experiment_id: str, payload: Dict[str, An
         status_code = exit_status.get("StatusCode")
         clamped = _clamp_stress_csv_times(out_dir, payload.get("duration", 60))
         if clamped > 0:
-            await buffer.add_log(f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s).")
+            await buffer.add_log(
+                f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s)."
+            )
         if status_code == 0:
             await update_experiment_status(experiment_id, "completed")
-            await metrics_streamer.publish_state(experiment_id, {"status": "completed", "progress": 100.0})
+            await metrics_streamer.publish_state(
+                experiment_id, {"status": "completed", "progress": 100.0}
+            )
         else:
-            # Exit code 137 is SIGKILL (128+9), commonly OOM
-            reason = "EXIT_NONZERO"
-            if status_code == 137:
-                reason = "Killed (OOM)"
-                await buffer.add_log("CRITICAL ERROR: Simulation was KILLED by Docker (likely OOM). Check host memory available or increase limits.")
-            
+            reason = f"EXIT_{status_code}"
+            try:
+                container.reload()
+                oom_killed = bool(container.attrs.get("State", {}).get("OOMKilled"))
+            except Exception:
+                oom_killed = False
+            if oom_killed:
+                reason = "OOM_KILLED"
+                await buffer.add_log(
+                    "CRITICAL ERROR: Docker reported OOMKilled for the simulation container."
+                )
+            elif status_code == 137:
+                await buffer.add_log(
+                    "Simulation exited with code 137 (SIGKILL); memory exhaustion is not confirmed."
+                )
+            await buffer.flush_final()
+
             await update_experiment_status(experiment_id, "failed")
-            await metrics_streamer.publish_state(experiment_id, {"status": "failed", "reason": reason})
+            await metrics_streamer.publish_state(
+                experiment_id, {"status": "failed", "reason": reason}
+            )
     finally:
         # Ensure buffer is flushed even on error
         await buffer.flush_final()
@@ -943,7 +1068,9 @@ async def _run_local_openshift_simulation(
 
     buffer = LogBuffer(experiment_id)
     await buffer.add_log(f"Host container log file: {buffer.host_log_path}")
-    await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": 0.0})
+    await metrics_streamer.publish_state(
+        experiment_id, {"status": "RUNNING", "progress": 0.0}
+    )
 
     loop = asyncio.get_running_loop()
 
@@ -956,7 +1083,7 @@ async def _run_local_openshift_simulation(
         if "METRICS " in line:
             try:
                 idx = line.find("METRICS ")
-                payload_str = line[idx + len("METRICS "):].strip()
+                payload_str = line[idx + len("METRICS ") :].strip()
                 metrics_obj = json.loads(payload_str)
                 await buffer.add_metric(metrics_obj)
                 progress = metrics_obj.get("progress")
@@ -982,7 +1109,6 @@ async def _run_local_openshift_simulation(
             openshift_runner.run_job,
             experiment_id=experiment_id,
             config=payload,
-            repo_root=repo_root,
             output_dir=out_dir,
             model_dir=model_dir,
             log=emit,
@@ -990,12 +1116,18 @@ async def _run_local_openshift_simulation(
         await buffer.flush_final()
         clamped = _clamp_stress_csv_times(out_dir, payload.get("duration", 60))
         if clamped > 0:
-            await buffer.add_log(f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s).")
+            await buffer.add_log(
+                f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s)."
+            )
         if exit_code == 0:
             await update_experiment_status(experiment_id, "completed")
-            await metrics_streamer.publish_state(experiment_id, {"status": "completed", "progress": 100.0})
+            await metrics_streamer.publish_state(
+                experiment_id, {"status": "completed", "progress": 100.0}
+            )
         else:
-            await buffer.add_log(f"OpenShift simulation Job exited with code {exit_code}")
+            await buffer.add_log(
+                f"OpenShift simulation Job exited with code {exit_code}"
+            )
             await update_experiment_status(experiment_id, "failed")
             await metrics_streamer.publish_state(
                 experiment_id,
@@ -1014,7 +1146,6 @@ async def _run_local_openshift_simulation(
         await buffer.flush_final()
 
 
-
 def _get_remote_config(payload: Dict[str, Any], key: str, default: Any = None) -> Any:
     """Get config value from payload or backend_target (supports both snake_case and camelCase)."""
     val = payload.get(key)
@@ -1024,7 +1155,9 @@ def _get_remote_config(payload: Dict[str, Any], key: str, default: Any = None) -
     if not isinstance(bt, dict):
         return default
     # Try snake_case then camelCase - use explicit None checks to handle False values correctly
-    snake_key = "".join(w if i == 0 else w.capitalize() for i, w in enumerate(key.split("_")))
+    snake_key = "".join(
+        w if i == 0 else w.capitalize() for i, w in enumerate(key.split("_"))
+    )
     snake_val = bt.get(key)
     if snake_val is not None and snake_val != "":
         return snake_val
@@ -1034,19 +1167,30 @@ def _get_remote_config(payload: Dict[str, Any], key: str, default: Any = None) -
     return default
 
 
-async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], repo_root: str):
+async def _run_remote_simulation(
+    experiment_id: str, payload: Dict[str, Any], repo_root: str
+):
     """Run simulation on a remote host via SSH using Docker or Apptainer."""
     from services import metrics_streamer, docker_runner
     from services.docker_runner import MIN_MEMORY_MB, MAX_MEMORY_MB, MIN_CPU, MAX_CPU
-    from services.database import update_experiment_status, update_experiment_output_dirs, update_experiment_container_id
-    await metrics_streamer.publish_log(experiment_id, {"message": "Trace: _run_remote_simulation entering"})
+    from services.database import (
+        update_experiment_status,
+        update_experiment_output_dirs,
+        update_experiment_container_id,
+    )
+
+    await metrics_streamer.publish_log(
+        experiment_id, {"message": "Trace: _run_remote_simulation entering"}
+    )
 
     # Create log buffer for efficient batching
     buffer = LogBuffer(experiment_id)
     await buffer.add_log(f"Host container log file: {buffer.host_log_path}")
 
     # Get resource limits from payload or auto-estimate
-    await metrics_streamer.publish_log(experiment_id, {"message": "Trace: estimating resource limits"})
+    await metrics_streamer.publish_log(
+        experiment_id, {"message": "Trace: estimating resource limits"}
+    )
     cpu_limit, mem_limit_mb = docker_runner.get_resource_limits_from_config(payload)
 
     # Apply bounds consistently
@@ -1065,7 +1209,9 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
     java_opts = f"-Xmx{heap_size_mb}m"
 
     try:
-        await metrics_streamer.publish_log(experiment_id, {"message": "Trace: parsing remote config"})
+        await metrics_streamer.publish_log(
+            experiment_id, {"message": "Trace: parsing remote config"}
+        )
         # Merge from backend_target when top-level is missing
         use_ssh_config = _get_remote_config(payload, "use_ssh_config") or False
         target_host = _get_remote_config(payload, "target_host")
@@ -1078,9 +1224,15 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
         bastion_user = _get_remote_config(payload, "bastion_user") or ""
         ssh_key_path = _get_remote_config(payload, "ssh_key_path") or "~/.ssh/id_ed25519"
         remote_dir = _get_remote_config(payload, "remote_dir")
-        container_runtime = str(_get_remote_config(payload, "container_runtime", "docker") or "docker").strip().lower()
+        container_runtime = (
+            str(_get_remote_config(payload, "container_runtime", "docker") or "docker")
+            .strip()
+            .lower()
+        )
         if container_runtime not in {"docker", "apptainer"}:
-            await buffer.add_log(f"Warning: unknown container_runtime='{container_runtime}', defaulting to docker")
+            await buffer.add_log(
+                f"Warning: unknown container_runtime='{container_runtime}', defaulting to docker"
+            )
             container_runtime = "docker"
 
         container_image = (
@@ -1096,12 +1248,18 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
         if not container_image and container_runtime == "docker":
             container_image = get_default_docker_image()
         container_digest = _get_remote_config(payload, "container_digest") or ""
-        publication_required = _truthy(payload.get("publication_evidence_required", False))
+        publication_required = _truthy(
+            payload.get("publication_evidence_required", False)
+        )
         if container_runtime == "docker":
             container_image, resolved_container_digest = resolve_docker_reference(
                 str(container_image), container_digest
             )
-            container_digest = f"sha256:{resolved_container_digest}" if resolved_container_digest else ""
+            container_digest = (
+                f"sha256:{resolved_container_digest}"
+                if resolved_container_digest
+                else ""
+            )
             payload["container_image"] = container_image
             payload["docker_image"] = container_image
             if container_digest:
@@ -1115,39 +1273,56 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
         apptainer_sif_sha256 = _get_remote_config(payload, "apptainer_sif_sha256") or ""
         apptainer_cache_dir = _get_remote_config(payload, "apptainer_cache_dir")
         apptainer_tmp_dir = _get_remote_config(payload, "apptainer_tmp_dir")
-        runtime_artifact_cache_dir = _get_remote_config(payload, "runtime_artifact_cache_dir") or ""
+        runtime_artifact_cache_dir = (
+            _get_remote_config(payload, "runtime_artifact_cache_dir") or ""
+        )
         runtime_artifact_allow_mutable = _truthy(
             _get_remote_config(payload, "runtime_artifact_allow_mutable", False)
         )
         apptainer_authfile = _get_remote_config(payload, "apptainer_authfile") or ""
         apptainer_executable = _get_remote_config(payload, "apptainer_executable") or ""
-        apptainer_registry_username = _get_remote_config(payload, "apptainer_registry_username") or _env_with_legacy(
+        apptainer_registry_username = _get_remote_config(
+            payload, "apptainer_registry_username"
+        ) or _env_with_legacy(
             "CES_APPTAINER_REGISTRY_USERNAME",
             "EISIM_APPTAINER_REGISTRY_USERNAME",
             "",
         )
-        apptainer_registry_password = _get_remote_config(payload, "apptainer_registry_password") or _env_with_legacy(
+        apptainer_registry_password = _get_remote_config(
+            payload, "apptainer_registry_password"
+        ) or _env_with_legacy(
             "CES_APPTAINER_REGISTRY_PASSWORD",
             "EISIM_APPTAINER_REGISTRY_PASSWORD",
             "",
         )
-        if (apptainer_registry_username or apptainer_registry_password) and not apptainer_authfile:
+        if (
+            apptainer_registry_username or apptainer_registry_password
+        ) and not apptainer_authfile:
             raise RuntimeArtifactError(
                 "inline Apptainer registry credentials are no longer written into job scripts; "
                 "configure apptainer_authfile on the target instead"
             )
-        remote_scheduler = str(_get_remote_config(payload, "remote_scheduler", "") or "").strip().lower()
+        remote_scheduler = (
+            str(_get_remote_config(payload, "remote_scheduler", "") or "")
+            .strip()
+            .lower()
+        )
         if remote_scheduler not in {"", "direct", "slurm"}:
-            await buffer.add_log(f"Warning: unknown remote_scheduler='{remote_scheduler}', defaulting to direct")
+            await buffer.add_log(
+                f"Warning: unknown remote_scheduler='{remote_scheduler}', defaulting to direct"
+            )
             remote_scheduler = "direct"
         if not remote_scheduler:
             if container_runtime == "apptainer" and any(
-                cluster in (target_host or "").lower() for cluster in ("puhti", "mahti", "roihu")
+                cluster in (target_host or "").lower()
+                for cluster in ("puhti", "mahti", "roihu")
             ):
                 remote_scheduler = "slurm"
             else:
                 remote_scheduler = "direct"
-        detach_remote_dispatch = bool(_get_remote_config(payload, "detach_remote_dispatch", True))
+        detach_remote_dispatch = bool(
+            _get_remote_config(payload, "detach_remote_dispatch", True)
+        )
 
         slurm_account = str(_get_remote_config(payload, "slurm_account") or "").strip()
         slurm_partition = str(_get_remote_config(payload, "slurm_partition") or "gpu").strip()
@@ -1174,18 +1349,32 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             slurm_gres_gpu = ""
 
         slurm_nvme_gb = int(_get_remote_config(payload, "slurm_nvme_gb", 0) or 0)
-        requested_scratch_environment = str(
-            _get_remote_config(payload, "slurm_scratch_environment", "auto") or "auto"
-        ).strip().lower()
-        if requested_scratch_environment not in {"auto", "tmpdir", "local_scratch", "shared"}:
+        requested_scratch_environment = (
+            str(
+                _get_remote_config(payload, "slurm_scratch_environment", "auto")
+                or "auto"
+            )
+            .strip()
+            .lower()
+        )
+        if requested_scratch_environment not in {
+            "auto",
+            "tmpdir",
+            "local_scratch",
+            "shared",
+        }:
             raise ValueError(
                 "slurm_scratch_environment must be auto, tmpdir, local_scratch, or shared"
             )
         is_roihu = "roihu" in (target_host or "").lower()
         scratch_environment = (
-            "tmpdir" if requested_scratch_environment == "auto" and is_roihu
-            else "local_scratch" if requested_scratch_environment == "auto"
-            else requested_scratch_environment
+            "tmpdir"
+            if requested_scratch_environment == "auto" and is_roihu
+            else (
+                "local_scratch"
+                if requested_scratch_environment == "auto"
+                else requested_scratch_environment
+            )
         )
         if is_roihu and slurm_nvme_gb > 0 and slurm_partition.lower() != "hugemem":
             await buffer.add_log(
@@ -1217,11 +1406,13 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             )
         slurm_cpus = int(_get_remote_config(payload, "slurm_cpus", 0) or 0)
         slurm_mem_mb = int(_get_remote_config(payload, "slurm_mem_mb", 0) or 0)
-        slurm_use_local_scratch = bool(_get_remote_config(payload, "slurm_use_local_scratch", True))
+        slurm_use_local_scratch = bool(
+            _get_remote_config(payload, "slurm_use_local_scratch", True)
+        )
         scratch_shell_expression = {
-            "tmpdir": '${TMPDIR:-}',
-            "local_scratch": '${LOCAL_SCRATCH:-}',
-            "shared": '',
+            "tmpdir": "${TMPDIR:-}",
+            "local_scratch": "${LOCAL_SCRATCH:-}",
+            "shared": "",
         }[scratch_environment]
         scratch_label = {
             "tmpdir": "TMPDIR",
@@ -1248,38 +1439,63 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             await update_experiment_status(experiment_id, "failed")
             return
 
-        await buffer.add_log(f"Trace: Remote execution target_host={target_host}, user={_get_remote_config(payload, 'target_user')}")
+        await buffer.add_log(
+            f"Trace: Remote execution target_host={target_host}, user={_get_remote_config(payload, 'target_user')}"
+        )
         await buffer.add_log(
             f"Target is Remote: {target_host} "
             f"(runtime={container_runtime}, scheduler={remote_scheduler}, detached_dispatch={detach_remote_dispatch})"
         )
-        await buffer.add_log(f"Remote container image/source: {container_image or '(none)'}")
+        await buffer.add_log(
+            f"Remote container image/source: {container_image or '(none)'}"
+        )
         if container_runtime == "docker":
             await buffer.add_log(
                 "Docker privilege mode: "
-                + ("passwordless sudo (-n)" if use_sudo else "rootless/docker-group/direct")
+                + (
+                    "passwordless sudo (-n)"
+                    if use_sudo
+                    else "rootless/docker-group/direct"
+                )
             )
         else:
             await buffer.add_log("Apptainer runtime selected (sudo not required).")
-        await buffer.add_log(f"Resource allocation: {mem_limit_mb}MB RAM, {cpu_limit} CPU cores, JVM heap {heap_size_mb}MB")
+        await buffer.add_log(
+            f"Resource allocation: {mem_limit_mb}MB RAM, {cpu_limit} CPU cores, JVM heap {heap_size_mb}MB"
+        )
 
         # Reuse SSH connections aggressively to reduce bastion handshake pressure.
         # Use /tmp explicitly to avoid macOS unix_listener socket path length limits (104 chars)
         ssh_control_path = os.path.join("/tmp", "ces-ssh-%C")
         ssh_common_opts = [
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=20",
-            "-o", "ConnectionAttempts=3",
-            "-o", "StrictHostKeyChecking=accept-new",
-            "-o", "ServerAliveInterval=60",
-            "-o", "ServerAliveCountMax=10",
-            "-o", "ControlMaster=auto",
-            "-o", "ControlPersist=120",
-            "-o", f"ControlPath={ssh_control_path}",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=20",
+            "-o",
+            "ConnectionAttempts=3",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            "ServerAliveInterval=60",
+            "-o",
+            "ServerAliveCountMax=10",
+            "-o",
+            "ControlMaster=auto",
+            "-o",
+            "ControlPersist=120",
+            "-o",
+            f"ControlPath={ssh_control_path}",
         ]
 
         # ServerAliveInterval keeps long-running tail -f from dropping over ProxyJump
-        use_bastion = str(bastion_host).strip().lower() not in {"", "none", "direct", "false", "0"}
+        use_bastion = str(bastion_host).strip().lower() not in {
+            "",
+            "none",
+            "direct",
+            "false",
+            "0",
+        }
         if use_ssh_config:
             ssh_prefix = ["ssh", *ssh_common_opts, target_host]
             target_ssh = target_host
@@ -1288,7 +1504,15 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             proxy_jump = f"{bastion_user}@{bastion_host}:{bastion_port}"
             target_ssh = f"{target_user}@{target_host}"
             ssh_key_abs = os.path.expanduser(ssh_key_path)
-            ssh_prefix = ["ssh", *ssh_common_opts, "-J", proxy_jump, "-i", ssh_key_abs, target_ssh]
+            ssh_prefix = [
+                "ssh",
+                *ssh_common_opts,
+                "-J",
+                proxy_jump,
+                "-i",
+                ssh_key_abs,
+                target_ssh,
+            ]
             rsync_ssh = " ".join(
                 shlex.quote(x)
                 for x in ["ssh", *ssh_common_opts, "-J", proxy_jump, "-i", ssh_key_abs]
@@ -1298,11 +1522,12 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             ssh_key_abs = os.path.expanduser(ssh_key_path)
             ssh_prefix = ["ssh", *ssh_common_opts, "-i", ssh_key_abs, target_ssh]
             rsync_ssh = " ".join(
-                shlex.quote(x)
-                for x in ["ssh", *ssh_common_opts, "-i", ssh_key_abs]
+                shlex.quote(x) for x in ["ssh", *ssh_common_opts, "-i", ssh_key_abs]
             )
 
-        await buffer.add_log(f"SSH connection reuse enabled: ControlPath={ssh_control_path}")
+        await buffer.add_log(
+            f"SSH connection reuse enabled: ControlPath={ssh_control_path}"
+        )
 
         def _is_transient_ssh_error(msg: str) -> bool:
             s = (msg or "").lower()
@@ -1344,7 +1569,7 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                     return proc.returncode, out, err
                 err_msg = err.decode().strip() or out.decode().strip()
                 if _is_transient_ssh_error(err_msg) and attempt < attempts:
-                    backoff = min(30.0, float(2 ** attempt)) + random.uniform(0.0, 1.5)
+                    backoff = min(30.0, float(2**attempt)) + random.uniform(0.0, 1.5)
                     await buffer.add_log(
                         f"Transient SSH error during {label} (attempt {attempt}/{attempts}): {err_msg}"
                     )
@@ -1393,9 +1618,12 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                 "server_count": servers,
                 "device_count": devices,
                 "heterogeneous": _payload_heterogeneous(payload),
-                "load_pattern": str(payload.get("load_pattern", "steady")).strip() or "steady",
+                "load_pattern": str(payload.get("load_pattern", "steady")).strip()
+                or "steady",
             }
-            metadata_lookup_b64 = base64.b64encode(json.dumps(metadata_lookup, sort_keys=True).encode()).decode()
+            metadata_lookup_b64 = base64.b64encode(
+                json.dumps(metadata_lookup, sort_keys=True).encode()
+            ).decode()
             metadata_cmd = ssh_prefix + [
                 "bash",
                 "-lc",
@@ -1431,7 +1659,11 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
 
             metadata_matches = []
             if metadata_rc == 0:
-                metadata_matches = [line.strip() for line in metadata_out.decode().splitlines() if line.strip()]
+                metadata_matches = [
+                    line.strip()
+                    for line in metadata_out.decode().splitlines()
+                    if line.strip()
+                ]
 
             if len(metadata_matches) == 1:
                 remote_pretrained_path = metadata_matches[0]
@@ -1450,7 +1682,7 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                     "bash",
                     "-lc",
                     (
-                        f'if [ -d {shlex.quote(exact_path)} ]; then '
+                        f"if [ -d {shlex.quote(exact_path)} ]; then "
                         f'printf "%s\\n" {shlex.quote(exact_path)}; '
                         "fi"
                     ),
@@ -1479,8 +1711,15 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                     )
                     candidate_paths = []
                     if find_rc == 0:
-                        candidate_paths = [line.strip() for line in find_out.decode().splitlines() if line.strip()]
-                        nearby_legacy_candidates = [os.path.basename(path.rstrip("/")) for path in candidate_paths]
+                        candidate_paths = [
+                            line.strip()
+                            for line in find_out.decode().splitlines()
+                            if line.strip()
+                        ]
+                        nearby_legacy_candidates = [
+                            os.path.basename(path.rstrip("/"))
+                            for path in candidate_paths
+                        ]
 
                     if len(candidate_paths) > 0:
                         await buffer.add_log(
@@ -1495,8 +1734,16 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                 and not payload.get("resume_run_local_path")
             )
 
-            if auto_pretrained_requested and str(payload.get("execution_mode", "")).strip().lower() == "eval" and check_rc != 0:
-                nearby = f" Nearby candidates: {', '.join(nearby_legacy_candidates)}." if nearby_legacy_candidates else ""
+            if (
+                auto_pretrained_requested
+                and str(payload.get("execution_mode", "")).strip().lower() == "eval"
+                and check_rc != 0
+            ):
+                nearby = (
+                    f" Nearby candidates: {', '.join(nearby_legacy_candidates)}."
+                    if nearby_legacy_candidates
+                    else ""
+                )
                 await buffer.add_log(
                     "Error: no exact pretrained DDPG bundle found for eval-only run. "
                     f"Expected config key: {exact_key}.{nearby}"
@@ -1508,7 +1755,9 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
 
             if check_rc == 0 and auto_pretrained_requested:
                 payload["pretrained_model_remote_path"] = remote_pretrained_path
-                await buffer.add_log(f"Auto-injecting remote pretrained model path: {remote_pretrained_path}")
+                await buffer.add_log(
+                    f"Auto-injecting remote pretrained model path: {remote_pretrained_path}"
+                )
 
         # Descriptive naming + stable local paths for post-run sync
         path_info = _result_paths(repo_root, payload, experiment_id)
@@ -1516,12 +1765,15 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
         out_eval_path = path_info["output_dir"]
         model_path = path_info["model_dir"]
 
-        # 1. Sync settings to remote
-        local_settings = payload.get("_exp_settings_dir")
-
-        campaign_slug = _safe_path_component(payload.get("campaign_name") or "manual", max_len=96)
-        experiment_slug = _safe_path_component(payload.get("experiment_name") or payload.get("experiment"), max_len=64)
-        case_slug = _safe_path_component(payload.get("case_id") or desc_prefix, max_len=120)
+        campaign_slug = _safe_path_component(
+            payload.get("campaign_name") or "manual", max_len=96
+        )
+        experiment_slug = _safe_path_component(
+            payload.get("experiment_name") or payload.get("experiment"), max_len=64
+        )
+        case_slug = _safe_path_component(
+            payload.get("case_id") or desc_prefix, max_len=120
+        )
         short_hash = experiment_id.split("-")[0]
 
         # For Docker: always use /tmp for the real runtime path to avoid permission
@@ -1532,21 +1784,18 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             remote_alias_root = ""
             remote_readable_alias = ""
             if remote_dir and remote_dir != "":
-                await buffer.add_log(f"Note: Using /tmp instead of {remote_dir} (Docker NFS mount workaround)")
+                await buffer.add_log(
+                    f"Note: Using /tmp instead of {remote_dir} (Docker NFS mount workaround)"
+                )
                 remote_root = remote_dir.rstrip("/")
                 remote_alias_root = f"{remote_root}/jobs/by_id"
-                remote_readable_alias = (
-                    f"{remote_root}/jobs/{experiment_slug}/{campaign_slug}/{case_slug}/run_{short_hash}"
-                )
+                remote_readable_alias = f"{remote_root}/jobs/{experiment_slug}/{campaign_slug}/{case_slug}/run_{short_hash}"
         else:
             remote_root = (remote_dir or get_remote_job_root()).rstrip("/")
-            remote_base = (
-                f"{remote_root}/jobs/{experiment_slug}/{campaign_slug}/{case_slug}/run_{short_hash}"
-            )
+            remote_base = f"{remote_root}/jobs/{experiment_slug}/{campaign_slug}/{case_slug}/run_{short_hash}"
             remote_alias_root = f"{remote_root}/jobs/by_id"
             remote_readable_alias = ""
 
-        remote_settings_parent = f"{remote_base}/settings"
         remote_output_parent = f"{remote_base}/output"
         resolved_apptainer_artifact: Optional[ApptainerArtifact] = None
         if container_runtime == "apptainer":
@@ -1567,10 +1816,17 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             container_image = resolved_apptainer_artifact.source
             payload["container_image"] = container_image
             payload["apptainer_sif_path"] = apptainer_sif_path
-            payload["runtime_artifact_cache_dir"] = resolved_apptainer_artifact.artifact_cache_dir
+            payload["runtime_artifact_cache_dir"] = (
+                resolved_apptainer_artifact.artifact_cache_dir
+            )
             if resolved_apptainer_artifact.expected_sif_sha256:
-                payload["apptainer_sif_sha256"] = resolved_apptainer_artifact.expected_sif_sha256
-            if publication_required and not resolved_apptainer_artifact.expected_sif_sha256:
+                payload["apptainer_sif_sha256"] = (
+                    resolved_apptainer_artifact.expected_sif_sha256
+                )
+            if (
+                publication_required
+                and not resolved_apptainer_artifact.expected_sif_sha256
+            ):
                 raise RuntimeArtifactError(
                     "publication Apptainer runs require apptainer_sif_sha256"
                 )
@@ -1578,7 +1834,7 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                 "Resolved shared Apptainer artifact: "
                 f"{resolved_apptainer_artifact.artifact_key} -> {apptainer_sif_path}"
             )
-        
+
         # Mount the remote pretrained folder directly if provided to avoid copying/rsync disk space issues
         pretrained_model_remote_path = payload.get("pretrained_model_remote_path")
         resume_run_remote_path = payload.get("resume_run_remote_path")
@@ -1639,7 +1895,7 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
 
         await buffer.add_log("Verification: Creating remote directories...")
         mkdir_rc, stdout, stderr = await _run_remote_cmd_with_retry(
-            ssh_prefix + [f"mkdir -p {remote_settings_parent} {remote_output_parent} {remote_model_parent}"],
+            ssh_prefix + [f"mkdir -p {remote_output_parent} {remote_model_parent}"],
             "remote mkdir",
         )
         if mkdir_rc != 0:
@@ -1682,20 +1938,6 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                 err_msg = alias_err.decode().strip() or alias_out.decode().strip()
                 await buffer.add_log(f"Warning: could not create alias path: {err_msg}")
 
-        await buffer.add_log("Syncing configuration files (optional)...")
-        if local_settings and os.path.exists(local_settings):
-            await buffer.add_log(f"Trace: Syncing from {local_settings}")
-            sync_cmd = ["rsync", "-avz", "--exclude", "revision", "-e", rsync_ssh, f"{local_settings}/", f"{target_ssh}:{remote_settings_parent}/"]
-            sync_rc, stdout, stderr = await _run_remote_cmd_with_retry(sync_cmd, "settings rsync")
-            if sync_rc != 0:
-                err_msg = stderr.decode().strip() or stdout.decode().strip()
-                await buffer.add_log(f"rsync failed: {err_msg}")
-                await buffer.flush_final()
-                raise Exception(f"Failed to sync configuration: {err_msg}")
-            await buffer.add_log("Configuration synced.")
-        else:
-            await buffer.add_log("No local settings directory provided or found, skipping rsync (using JSON payload only).")
-
         # Optional: preload pretrained DDPG model checkpoints.
         # Preference order:
         # 0) remote full run path (resume_run_remote_path) copied remote->remote
@@ -1725,7 +1967,7 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
                 "| sort -n | uniq); "
                 "EXPECTED=1; "
                 'for R in "${ROUNDS[@]}"; do '
-                '  N=$((10#$R)); '
+                "  N=$((10#$R)); "
                 '  if [ "$N" -eq "$EXPECTED" ]; then EXPECTED=$((EXPECTED+1)); '
                 '  elif [ "$N" -gt "$EXPECTED" ]; then break; '
                 "  fi; "
@@ -1739,7 +1981,9 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             )
             if det_rc != 0:
                 err_msg = det_err.decode().strip() or det_out.decode().strip()
-                await buffer.add_log(f"Warning: could not detect completed resume rounds: {err_msg}")
+                await buffer.add_log(
+                    f"Warning: could not detect completed resume rounds: {err_msg}"
+                )
                 return
             raw = det_out.decode().strip()
             if not raw:
@@ -1747,7 +1991,9 @@ async def _run_remote_simulation(experiment_id: str, payload: Dict[str, Any], re
             try:
                 max_completed_round = int(raw)
             except ValueError:
-                await buffer.add_log(f"Warning: unexpected resume round detection output: {raw!r}")
+                await buffer.add_log(
+                    f"Warning: unexpected resume round detection output: {raw!r}"
+                )
                 return
             if max_completed_round > 0:
                 resume_start_round_env = str(max_completed_round + 1)
@@ -1800,7 +2046,10 @@ for SC in "${SCENARIO_DIRS[@]}"; do
 done
 """
             normalize_proc = await asyncio.create_subprocess_exec(
-                *ssh_prefix, "bash", "-s", remote_model_parent,
+                *ssh_prefix,
+                "bash",
+                "-s",
+                remote_model_parent,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -1810,13 +2059,19 @@ done
             norm_out, norm_err = await normalize_proc.communicate()
             if normalize_proc.returncode != 0:
                 err_msg = norm_err.decode().strip() or norm_out.decode().strip()
-                await buffer.add_log(f"Warning: pretrained alias normalization failed: {err_msg}")
+                await buffer.add_log(
+                    f"Warning: pretrained alias normalization failed: {err_msg}"
+                )
             else:
-                await buffer.add_log("Pretrained model sync complete (with server-name compatibility aliases).")
+                await buffer.add_log(
+                    "Pretrained model sync complete (with server-name compatibility aliases)."
+                )
 
         if resume_run_remote_path:
             remote_src = os.path.expanduser(str(resume_run_remote_path)).rstrip("/")
-            await buffer.add_log(f"Syncing full resume run state from remote path: {remote_src}")
+            await buffer.add_log(
+                f"Syncing full resume run state from remote path: {remote_src}"
+            )
             copy_cmd = (
                 "set -euo pipefail; "
                 f"SRC={shlex.quote(remote_src)}; "
@@ -1834,7 +2089,9 @@ done
             )
             if cp_rc != 0:
                 err_msg = cp_err.decode().strip() or cp_out.decode().strip()
-                await buffer.add_log(f"Error syncing remote full resume run state: {err_msg}")
+                await buffer.add_log(
+                    f"Error syncing remote full resume run state: {err_msg}"
+                )
                 raise Exception(f"Failed syncing full resume run state: {err_msg}")
             did_sync_pretrained = True
             await _refresh_resume_start_round_from_remote_outputs()
@@ -1843,15 +2100,24 @@ done
             local_src = os.path.expanduser(str(resume_run_local_path)).rstrip("/")
             local_output_src = os.path.join(local_src, "output")
             local_models_src = os.path.join(local_src, "models")
-            await buffer.add_log(f"Syncing full resume run state from local path: {local_src}")
+            await buffer.add_log(
+                f"Syncing full resume run state from local path: {local_src}"
+            )
 
             if not os.path.isdir(local_src):
-                await buffer.add_log(f"Warning: resume_run_local_path not found locally: {local_src}")
+                await buffer.add_log(
+                    f"Warning: resume_run_local_path not found locally: {local_src}"
+                )
             elif not os.path.isdir(local_models_src):
-                raise Exception(f"resume_run_local_path missing models dir: {local_models_src}")
+                raise Exception(
+                    f"resume_run_local_path missing models dir: {local_models_src}"
+                )
             else:
                 models_sync_cmd = [
-                    "rsync", "-avz", "-e", rsync_ssh,
+                    "rsync",
+                    "-avz",
+                    "-e",
+                    rsync_ssh,
                     f"{local_models_src}/",
                     f"{target_ssh}:{remote_model_parent}/",
                 ]
@@ -1863,12 +2129,17 @@ done
                 models_out, models_err = await models_sync_proc.communicate()
                 if models_sync_proc.returncode != 0:
                     err_msg = models_err.decode().strip() or models_out.decode().strip()
-                    await buffer.add_log(f"Error syncing local resume models: {err_msg}")
+                    await buffer.add_log(
+                        f"Error syncing local resume models: {err_msg}"
+                    )
                     raise Exception(f"Failed syncing local resume models: {err_msg}")
 
                 if os.path.isdir(local_output_src):
                     output_sync_cmd = [
-                        "rsync", "-avz", "-e", rsync_ssh,
+                        "rsync",
+                        "-avz",
+                        "-e",
+                        rsync_ssh,
                         f"{local_output_src}/",
                         f"{target_ssh}:{remote_output_parent}/",
                     ]
@@ -1880,8 +2151,12 @@ done
                     out_out, out_err = await output_sync_proc.communicate()
                     if output_sync_proc.returncode != 0:
                         err_msg = out_err.decode().strip() or out_out.decode().strip()
-                        await buffer.add_log(f"Error syncing local resume outputs: {err_msg}")
-                        raise Exception(f"Failed syncing local resume outputs: {err_msg}")
+                        await buffer.add_log(
+                            f"Error syncing local resume outputs: {err_msg}"
+                        )
+                        raise Exception(
+                            f"Failed syncing local resume outputs: {err_msg}"
+                        )
                 else:
                     await buffer.add_log(
                         f"Warning: local resume output dir not found (round skipping may be limited): {local_output_src}"
@@ -1892,7 +2167,9 @@ done
         if (not did_sync_pretrained) and pretrained_model_path:
             pretrained_model_path = os.path.expanduser(str(pretrained_model_path))
             if os.path.exists(pretrained_model_path):
-                await buffer.add_log(f"Syncing pretrained models from local path: {pretrained_model_path}")
+                await buffer.add_log(
+                    f"Syncing pretrained models from local path: {pretrained_model_path}"
+                )
                 path_basename = os.path.basename(pretrained_model_path.rstrip("/"))
 
                 if path_basename.startswith("scenario_"):
@@ -1906,17 +2183,27 @@ done
                     mk_out, mk_err = await mk_pretrained_dir.communicate()
                     if mk_pretrained_dir.returncode != 0:
                         err_msg = mk_err.decode().strip() or mk_out.decode().strip()
-                        await buffer.add_log(f"Error preparing remote pretrained dir: {err_msg}")
-                        raise Exception(f"Failed creating pretrained model dir: {err_msg}")
+                        await buffer.add_log(
+                            f"Error preparing remote pretrained dir: {err_msg}"
+                        )
+                        raise Exception(
+                            f"Failed creating pretrained model dir: {err_msg}"
+                        )
 
                     pretrained_sync_cmd = [
-                        "rsync", "-avz", "-e", rsync_ssh,
+                        "rsync",
+                        "-avz",
+                        "-e",
+                        rsync_ssh,
                         f"{pretrained_model_path}/",
                         f"{target_ssh}:{remote_pretrained_dir}/",
                     ]
                 else:
                     pretrained_sync_cmd = [
-                        "rsync", "-avz", "-e", rsync_ssh,
+                        "rsync",
+                        "-avz",
+                        "-e",
+                        rsync_ssh,
                         f"{pretrained_model_path}/",
                         f"{target_ssh}:{remote_model_parent}/",
                     ]
@@ -1933,18 +2220,19 @@ done
                     raise Exception(f"Failed syncing pretrained models: {err_msg}")
                 did_sync_pretrained = True
             else:
-                await buffer.add_log(f"Warning: pretrained_model_path not found locally: {pretrained_model_path}")
-
-
+                await buffer.add_log(
+                    f"Warning: pretrained_model_path not found locally: {pretrained_model_path}"
+                )
 
         if did_sync_pretrained:
             await _normalize_pretrained_aliases()
 
-        # 2. Write config to remote file INSIDE the settings directory
-        config_json_str = json.dumps(payload)
-        config_b64 = base64.b64encode(config_json_str.encode()).decode()
-        # Config file goes inside settings directory so it's accessible after directory mount
-        config_file_remote = f"{remote_settings_parent}/config.json"
+        # Archive the same resolved JSON passed to the simulation container.
+        config_json_for_java = payload.get("CES_CONFIG_JSON") or json.dumps(payload)
+        config_b64_for_runtime = base64.b64encode(
+            config_json_for_java.encode()
+        ).decode()
+        config_file_remote = f"{remote_base}/config.json"
         entrypoint_file_remote = f"{remote_root}/docker/entrypoint.py"
         local_entrypoint_file = os.path.join(repo_root, "docker", "entrypoint.py")
         script_file_remote = f"{remote_base}/run_{experiment_id}.sh"
@@ -1957,9 +2245,9 @@ done
 
         await buffer.add_log("Uploading config to remote...")
         cfg_rc, stdout, stderr = await _run_remote_cmd_with_retry(
-            ssh_prefix + ["bash", "-c", f"base64 -d > {config_file_remote}"],
+            ssh_prefix + [f"cat > {shlex.quote(config_file_remote)}"],
             "remote config upload",
-            stdin_bytes=config_b64.encode(),
+            stdin_bytes=config_json_for_java.encode("utf-8"),
         )
         if cfg_rc != 0:
             err_msg = stderr.decode().strip() or stdout.decode().strip()
@@ -1972,7 +2260,8 @@ done
         if os.path.exists(local_entrypoint_file):
             ep_parent_remote = os.path.dirname(entrypoint_file_remote)
             mk_ep_rc, mk_ep_out, mk_ep_err = await _run_remote_cmd_with_retry(
-                ssh_prefix + ["bash", "-lc", f"mkdir -p {shlex.quote(ep_parent_remote)}"],
+                ssh_prefix
+                + ["bash", "-lc", f"mkdir -p {shlex.quote(ep_parent_remote)}"],
                 "remote entrypoint dir mkdir",
             )
             if mk_ep_rc != 0:
@@ -1985,19 +2274,28 @@ done
                     with open(local_entrypoint_file, "rb") as epf:
                         entrypoint_b64 = base64.b64encode(epf.read())
                     ep_rc, ep_out, ep_err = await _run_remote_cmd_with_retry(
-                        ssh_prefix + ["bash", "-c", f"base64 -d > {entrypoint_file_remote} && chmod 0644 {entrypoint_file_remote}"],
+                        ssh_prefix
+                        + [
+                            "bash",
+                            "-c",
+                            f"base64 -d > {entrypoint_file_remote} && chmod 0644 {entrypoint_file_remote}",
+                        ],
                         "remote entrypoint upload",
                         stdin_bytes=entrypoint_b64,
                     )
                     if ep_rc == 0:
-                        await buffer.add_log(f"Entrypoint override uploaded: {entrypoint_file_remote}")
+                        await buffer.add_log(
+                            f"Entrypoint override uploaded: {entrypoint_file_remote}"
+                        )
                     else:
                         err_msg = ep_err.decode().strip() or ep_out.decode().strip()
                         await buffer.add_log(
                             f"Warning: failed to upload remote entrypoint override: {err_msg}"
                         )
                 except Exception as ep_exc:
-                    await buffer.add_log(f"Warning: local entrypoint read/upload failed: {ep_exc}")
+                    await buffer.add_log(
+                        f"Warning: local entrypoint read/upload failed: {ep_exc}"
+                    )
         else:
             await buffer.add_log(
                 f"Warning: local entrypoint not found at {local_entrypoint_file}; image default will be used."
@@ -2007,7 +2305,8 @@ done
         run_meta = {
             "experiment_id": experiment_id,
             "campaign_name": payload.get("campaign_name"),
-            "experiment_name": payload.get("experiment_name") or payload.get("experiment"),
+            "experiment_name": payload.get("experiment_name")
+            or payload.get("experiment"),
             "case_id": payload.get("case_id"),
             "pricing_model": payload.get("pricing_model"),
             "topology": payload.get("topology"),
@@ -2024,7 +2323,9 @@ done
             "remote_readable_alias": remote_readable_alias,
             "resume_start_round": resume_start_round_env,
         }
-        run_meta_b64 = base64.b64encode(json.dumps(run_meta, sort_keys=True).encode()).decode()
+        run_meta_b64 = base64.b64encode(
+            json.dumps(run_meta, sort_keys=True).encode()
+        ).decode()
         meta_file_remote = f"{remote_base}/run_metadata.json"
         meta_rc, meta_out, meta_err = await _run_remote_cmd_with_retry(
             ssh_prefix + ["bash", "-c", f"base64 -d > {meta_file_remote}"],
@@ -2039,18 +2340,9 @@ done
         # Build remote runtime command
         sudo_pfx = "sudo -n " if use_sudo else ""
 
-        # Use the pre-generated JSON specifically for Java
-        config_json_for_java = payload.get("CES_CONFIG_JSON")
-        if not config_json_for_java:
-            # Fallback
-            config_json_for_java = json.dumps(payload)
-
-        config_b64_for_runtime = base64.b64encode(config_json_for_java.encode()).decode()
-
         # Script: write start marker immediately, run runtime, append exit code
         if container_runtime == "docker":
             docker_volume_flags = _docker_volume_flags(
-                remote_settings_parent,
                 remote_output_parent,
                 remote_model_parent,
             )
@@ -2078,7 +2370,7 @@ fi
 {docker_artifact_script}
 
 echo "Verifying mount directories..." | tee -a "$LOG"
-for d in "{remote_settings_parent}" "{remote_output_parent}" "{remote_model_parent}"; do
+for d in "{remote_output_parent}" "{remote_model_parent}"; do
     if [ ! -d "$d" ]; then
         echo "ERROR: Directory $d does not exist" | tee -a "$LOG"
         exit 1
@@ -2108,26 +2400,23 @@ CES_B64_EOF
   --memory={mem_limit_mb}m --cpus={cpu_limit} \\
   -e "JAVA_OPTS={java_opts}" \\
   -e "CES_CONTAINER_DATA_ROOT={container_data_root}" \\
-  -e "EISIM_CONTAINER_DATA_ROOT={container_data_root}" \\
   -e "CES_CONFIG_JSON=$CONFIG_JSON" \\
-  -e "EISIM_CONFIG_JSON=$CONFIG_JSON" \\
-  -e "CES_KEEP_ALL_OUTPUTS=${{CES_KEEP_ALL_OUTPUTS:-${{EISIM_KEEP_ALL_OUTPUTS:-1}}}}" \\
-  -e "EISIM_KEEP_ALL_OUTPUTS=${{EISIM_KEEP_ALL_OUTPUTS:-1}}" \\
+  -e "CES_KEEP_ALL_OUTPUTS=${{CES_KEEP_ALL_OUTPUTS:-1}}" \\
 {docker_volume_flags}
   "$CES_DOCKER_IMAGE" 2>&1 | tee -a "$LOG"
 
 EXIT=${{PIPESTATUS[0]}}
 set -e
 echo "CES_FINISHED_$EXIT" >> "$LOG"
-echo "EISIM_FINISHED_$EXIT" >> "$LOG"
 exit $EXIT
 """
         else:
             if resolved_apptainer_artifact is None:
-                raise RuntimeArtifactError("Apptainer artifact was not resolved before script generation")
+                raise RuntimeArtifactError(
+                    "Apptainer artifact was not resolved before script generation"
+                )
             appt_cmd_quoted = str(apptainer_executable or "").replace('"', '\\"')
             apptainer_bind_flags = _apptainer_bind_flags(
-                remote_settings_parent,
                 '"$RUNTIME_OUTPUT_PARENT"',
                 '"$RUNTIME_MODEL_PARENT"',
             )
@@ -2182,7 +2471,7 @@ fi
 echo "Using runtime command: $APPTAINER_CMD" | tee -a "$LOG"
 
 echo "Verifying mount directories..." | tee -a "$LOG"
-for d in "{remote_settings_parent}" "{remote_output_parent}" "{remote_model_parent}"; do
+for d in "{remote_output_parent}" "{remote_model_parent}"; do
     if [ ! -d "$d" ]; then
         echo "ERROR: Directory $d does not exist" | tee -a "$LOG"
         exit 1
@@ -2361,8 +2650,7 @@ CES_B64_EOF
 echo "Container GPU probe (nvidia-smi)..." | tee -a "$LOG"
 "$APPTAINER_CMD" exec "${{APPTAINER_GPU_ARGS[@]}}" --no-mount bind-paths "${{APPTAINER_BIND_ARGS[@]}}" "$SIF_PATH" nvidia-smi 2>&1 | tee -a "$LOG" || \
   echo "WARNING: nvidia-smi probe failed inside container context" | tee -a "$LOG"
-# Bind the configured container root plus legacy aliases so runtime path changes
-# stay centralized in config.json without breaking older image assumptions.
+# Bind outputs and models under the configured container data root.
 set +e
 "$APPTAINER_CMD" exec "${{APPTAINER_GPU_ARGS[@]}}" --cleanenv --writable-tmpfs --no-mount bind-paths \\
   "${{ENTRYPOINT_BIND_ARGS[@]}}" \\
@@ -2373,15 +2661,10 @@ set +e
   --env CUDA_VISIBLE_DEVICES="$RESOLVED_CUDA_VISIBLE" \\
   --env JAVA_OPTS="$FULL_JAVA_OPTS" \\
   --env CES_CONTAINER_DATA_ROOT="{container_data_root}" \\
-  --env EISIM_CONTAINER_DATA_ROOT="{container_data_root}" \\
   --env CES_CONFIG_JSON="$CONFIG_JSON" \\
-  --env EISIM_CONFIG_JSON="$CONFIG_JSON" \\
-  --env CES_ROUND_MODEL_SNAPSHOTS="${{CES_ROUND_MODEL_SNAPSHOTS:-${{EISIM_ROUND_MODEL_SNAPSHOTS:-final}}}}" \\
-  --env EISIM_ROUND_MODEL_SNAPSHOTS="${{EISIM_ROUND_MODEL_SNAPSHOTS:-final}}" \\
-  --env CES_KEEP_ALL_OUTPUTS="${{CES_KEEP_ALL_OUTPUTS:-${{EISIM_KEEP_ALL_OUTPUTS:-1}}}}" \\
-  --env EISIM_KEEP_ALL_OUTPUTS="${{EISIM_KEEP_ALL_OUTPUTS:-1}}" \\
+  --env CES_ROUND_MODEL_SNAPSHOTS="${{CES_ROUND_MODEL_SNAPSHOTS:-final}}" \\
+  --env CES_KEEP_ALL_OUTPUTS="${{CES_KEEP_ALL_OUTPUTS:-1}}" \\
   --env CES_RESUME_START_ROUND="{resume_start_round_env}" \\
-  --env EISIM_RESUME_START_ROUND="{resume_start_round_env}" \\
   --env PYTHONUNBUFFERED=1 \\
   "$SIF_PATH" /bin/bash -lc 'cd /app && python3 /app/entrypoint.py' 2>&1 | tee -a "$LOG"
 
@@ -2401,7 +2684,12 @@ exit $EXIT
 """
         # Pipe script via stdin to avoid quoting issues
         script_rc, stdout, stderr = await _run_remote_cmd_with_retry(
-            ssh_prefix + ["bash", "-c", f"cat > {script_file_remote} && chmod +x {script_file_remote}"],
+            ssh_prefix
+            + [
+                "bash",
+                "-c",
+                f"cat > {script_file_remote} && chmod +x {script_file_remote}",
+            ],
             "remote run-script upload",
             stdin_bytes=run_script.encode(),
         )
@@ -2415,23 +2703,42 @@ exit $EXIT
         remote_run_succeeded = False
         duration_mins = payload.get("duration", 60)
         duration_secs = max(1, duration_mins * 60)
-        await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": 0.0})
+        await metrics_streamer.publish_state(
+            experiment_id, {"status": "RUNNING", "progress": 0.0}
+        )
 
         if remote_scheduler == "slurm":
             if slurm_use_local_scratch:
-                await buffer.add_log("Info: slurm_use_local_scratch=true (job will execute under SLURM allocation; shared output paths remain authoritative).")
+                await buffer.add_log(
+                    "Info: slurm_use_local_scratch=true (job will execute under SLURM allocation; shared output paths remain authoritative)."
+                )
 
-            slurm_cpus_eff = slurm_cpus if slurm_cpus > 0 else max(1, int(round(cpu_limit)))
+            slurm_cpus_eff = (
+                slurm_cpus if slurm_cpus > 0 else max(1, int(round(cpu_limit)))
+            )
             slurm_mem_eff = slurm_mem_mb if slurm_mem_mb > 0 else int(mem_limit_mb)
 
             gres_parts = []
             # Final safety: only add GPU gres if the partition actually supports GPUs
-            if slurm_gres_gpu and slurm_partition.lower() not in {"small", "interactive", "test", "longrun"}:
-                gres_parts.append(slurm_gres_gpu if slurm_gres_gpu.startswith("gpu:") else f"gpu:{slurm_gres_gpu}")
+            if slurm_gres_gpu and slurm_partition.lower() not in {
+                "small",
+                "interactive",
+                "test",
+                "longrun",
+            }:
+                gres_parts.append(
+                    slurm_gres_gpu
+                    if slurm_gres_gpu.startswith("gpu:")
+                    else f"gpu:{slurm_gres_gpu}"
+                )
             if slurm_nvme_gb > 0:
                 gres_parts.append(f"nvme:{slurm_nvme_gb}")
-            slurm_gres_line = f"#SBATCH --gres={','.join(gres_parts)}" if gres_parts else ""
-            slurm_account_line = f"#SBATCH --account={slurm_account}" if slurm_account else ""
+            slurm_gres_line = (
+                f"#SBATCH --gres={','.join(gres_parts)}" if gres_parts else ""
+            )
+            slurm_account_line = (
+                f"#SBATCH --account={slurm_account}" if slurm_account else ""
+            )
             slurm_job_name = _slurm_job_name(payload, experiment_id)
 
             sbatch_script = f"""#!/bin/bash
@@ -2456,7 +2763,12 @@ bash {script_file_remote}
 """
 
             sb_rc, sb_out, sb_err = await _run_remote_cmd_with_retry(
-                ssh_prefix + ["bash", "-c", f"cat > {sbatch_file_remote} && chmod +x {sbatch_file_remote}"],
+                ssh_prefix
+                + [
+                    "bash",
+                    "-c",
+                    f"cat > {sbatch_file_remote} && chmod +x {sbatch_file_remote}",
+                ],
                 "remote sbatch-script upload",
                 stdin_bytes=sbatch_script.encode(),
             )
@@ -2478,13 +2790,14 @@ bash {script_file_remote}
                     "-lc",
                     f'SBATCH_BIN="$(command -v sbatch || true)"; '
                     f'if [ -z "$SBATCH_BIN" ]; then '
-                    f'  for p in /usr/bin/sbatch /usr/local/bin/sbatch /opt/slurm/bin/sbatch /appl/slurm/bin/sbatch; do '
+                    f"  for p in /usr/bin/sbatch /usr/local/bin/sbatch /opt/slurm/bin/sbatch /appl/slurm/bin/sbatch; do "
                     f'    [ -x "$p" ] && SBATCH_BIN="$p" && break; '
-                    f'  done; '
-                    f'fi; '
+                    f"  done; "
+                    f"fi; "
                     f'[ -n "$SBATCH_BIN" ] || {{ echo "sbatch not found in PATH"; exit 127; }}; '
                     f'"$SBATCH_BIN" --parsable {sbatch_file_remote}',
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
                 sub_out, sub_err = await submit_proc.communicate()
                 submit_rc = submit_proc.returncode
@@ -2511,11 +2824,15 @@ bash {script_file_remote}
 
             slurm_job_id = sub_out.decode().strip().split(";")[0].strip()
             if not slurm_job_id:
-                raise Exception(f"Could not parse SLURM job id from: {sub_out.decode().strip()}")
+                raise Exception(
+                    f"Could not parse SLURM job id from: {sub_out.decode().strip()}"
+                )
             await buffer.add_log(f"SLURM job submitted: {slurm_job_id}")
 
             if detach_remote_dispatch:
-                await update_experiment_container_id(experiment_id, f"slurm:{slurm_job_id}")
+                await update_experiment_container_id(
+                    experiment_id, f"slurm:{slurm_job_id}"
+                )
                 await buffer.add_log(
                     "Detached dispatch enabled: remote SLURM job submitted and local worker is releasing queue slot now."
                 )
@@ -2531,14 +2848,30 @@ bash {script_file_remote}
                 await buffer.flush_final()
                 return
 
-            terminal_states = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL"}
+            terminal_states = {
+                "COMPLETED",
+                "FAILED",
+                "CANCELLED",
+                "TIMEOUT",
+                "OUT_OF_MEMORY",
+                "NODE_FAIL",
+                "PREEMPTED",
+                "BOOT_FAIL",
+            }
             last_state = ""
             last_tail = ""
             rc = None
 
-            async def _emit_remote_tail(label: str, remote_path: str, lines: int = 120) -> None:
+            async def _emit_remote_tail(
+                label: str, remote_path: str, lines: int = 120
+            ) -> None:
                 tail_rc, tail_out, tail_err = await _run_remote_cmd_with_retry(
-                    ssh_prefix + ["bash", "-lc", f"if [ -f {remote_path} ]; then tail -n {lines} {remote_path}; fi"],
+                    ssh_prefix
+                    + [
+                        "bash",
+                        "-lc",
+                        f"if [ -f {remote_path} ]; then tail -n {lines} {remote_path}; fi",
+                    ],
                     f"fetch {label} tail",
                     attempts=2,
                 )
@@ -2557,19 +2890,20 @@ bash {script_file_remote}
 
             async def _emit_slurm_accounting() -> None:
                 acct_rc, acct_out, acct_err = await _run_remote_cmd_with_retry(
-                    ssh_prefix + [
+                    ssh_prefix
+                    + [
                         "bash",
                         "-lc",
                         (
                             f'SACCT_BIN="$(command -v sacct || true)"; '
                             f'if [ -z "$SACCT_BIN" ]; then '
-                            f'  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do '
+                            f"  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do "
                             f'    [ -x "$p/sacct" ] && SACCT_BIN="$p/sacct" && break; '
-                            f'  done; '
-                            f'fi; '
+                            f"  done; "
+                            f"fi; "
                             f'if [ -n "$SACCT_BIN" ]; then '
                             f'  "$SACCT_BIN" -n -X -j {slurm_job_id} -o JobIDRaw,State,ExitCode,Elapsed,NodeList,Reason 2>/dev/null | sed "/^$/d"; '
-                            f'fi'
+                            f"fi"
                         ),
                     ],
                     "fetch slurm accounting",
@@ -2589,9 +2923,12 @@ bash {script_file_remote}
 
             while True:
                 marker_proc = await asyncio.create_subprocess_exec(
-                    *ssh_prefix, "bash", "-lc",
+                    *ssh_prefix,
+                    "bash",
+                    "-lc",
                     f"if [ -f {log_file} ]; then grep -Eo 'CES_FINISHED_[0-9]+' {log_file} | tail -n 1; fi",
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
                 m_out, _ = await marker_proc.communicate()
                 marker = m_out.decode().strip()
@@ -2604,43 +2941,57 @@ bash {script_file_remote}
                     break
 
                 state_proc = await asyncio.create_subprocess_exec(
-                    *ssh_prefix, "bash", "-lc",
+                    *ssh_prefix,
+                    "bash",
+                    "-lc",
                     f'SQUEUE_BIN="$(command -v squeue || true)"; '
                     f'SACCT_BIN="$(command -v sacct || true)"; '
                     f'if [ -z "$SQUEUE_BIN" ] || [ -z "$SACCT_BIN" ]; then '
-                    f'  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do '
+                    f"  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do "
                     f'    [ -z "$SQUEUE_BIN" ] && [ -x "$p/squeue" ] && SQUEUE_BIN="$p/squeue"; '
                     f'    [ -z "$SACCT_BIN" ] && [ -x "$p/sacct" ] && SACCT_BIN="$p/sacct"; '
-                    f'  done; '
-                    f'fi; '
+                    f"  done; "
+                    f"fi; "
                     f'STATE=""; '
                     f'if [ -n "$SQUEUE_BIN" ]; then STATE=$("$SQUEUE_BIN" -h -j {slurm_job_id} -o %T 2>/dev/null | head -n1); fi; '
                     f'if [ -n "$STATE" ]; then echo "$STATE"; '
                     f'elif [ -n "$SACCT_BIN" ]; then "$SACCT_BIN" -n -X -j {slurm_job_id} -o State 2>/dev/null | head -n1 | awk \'{{print $1}}\'; '
-                    f'fi',
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    f"fi",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
                 s_out, _ = await state_proc.communicate()
-                state = s_out.decode().strip().upper()
+                from services.queue_manager import normalize_slurm_state
+
+                state = normalize_slurm_state(s_out.decode())
                 if state and state != last_state:
                     await buffer.add_log(f"SLURM state: {state}")
                     last_state = state
 
                 tail_proc = await asyncio.create_subprocess_exec(
-                    *ssh_prefix, "bash", "-lc", f"if [ -f {log_file} ]; then tail -n 40 {log_file}; fi",
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    *ssh_prefix,
+                    "bash",
+                    "-lc",
+                    f"if [ -f {log_file} ]; then tail -n 40 {log_file}; fi",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
                 t_out, _ = await tail_proc.communicate()
                 tail_text = t_out.decode("utf-8", errors="replace")
                 if tail_text and tail_text != last_tail:
-                    new_lines = [_normalize_log_line(ln.rstrip()) for ln in tail_text.splitlines() if ln.strip()]
+                    new_lines = [
+                        _normalize_log_line(ln.rstrip())
+                        for ln in tail_text.splitlines()
+                        if ln.strip()
+                    ]
                     for ln in new_lines[-15:]:
                         if "METRICS " in ln:
                             try:
                                 import re
-                                clean_line = re.sub(r'^\[[a-f0-9]+\]\s+', '', ln)
+
+                                clean_line = re.sub(r"^\[[a-f0-9]+\]\s+", "", ln)
                                 idx = clean_line.find("METRICS ")
-                                m_obj = json.loads(clean_line[idx + 8:].strip())
+                                m_obj = json.loads(clean_line[idx + 8 :].strip())
                                 await buffer.add_metric(m_obj)
                             except Exception:
                                 pass
@@ -2650,18 +3001,26 @@ bash {script_file_remote}
 
                 if state in terminal_states and rc is None:
                     rc = 0 if state == "COMPLETED" else 1
-                    await buffer.add_log(f"SLURM reached terminal state without finish marker: {state} (interpreted rc={rc})")
+                    await buffer.add_log(
+                        f"SLURM reached terminal state without finish marker: {state} (interpreted rc={rc})"
+                    )
                     break
 
                 prog = min(99.9, (time.time() - start_time) / duration_secs * 100.0)
-                await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": round(prog, 1)})
+                await metrics_streamer.publish_state(
+                    experiment_id, {"status": "RUNNING", "progress": round(prog, 1)}
+                )
                 await asyncio.sleep(10)
 
             if rc == 0:
                 remote_run_succeeded = True
                 await metrics_streamer.publish_state(
                     experiment_id,
-                    {"status": "RUNNING", "progress": 99.9, "remote_state": "COMPLETED"},
+                    {
+                        "status": "RUNNING",
+                        "progress": 99.9,
+                        "remote_state": "COMPLETED",
+                    },
                 )
             else:
                 await _emit_slurm_accounting()
@@ -2669,12 +3028,22 @@ bash {script_file_remote}
                 await _emit_remote_tail("SLURM stdout", slurm_out_file, lines=160)
                 await _emit_remote_tail("Runtime log", log_file, lines=160)
                 await update_experiment_status(experiment_id, "failed")
-                await metrics_streamer.publish_state(experiment_id, {"status": "failed", "reason": f"EXIT_{rc}"})
+                await metrics_streamer.publish_state(
+                    experiment_id, {"status": "failed", "reason": f"EXIT_{rc}"}
+                )
 
         else:
-            await buffer.add_log(f"Starting remote {container_runtime} simulation in tmux: {tmux_session}")
-            start_tmux = ssh_prefix + [_tmux_start_session_command(tmux_session, script_file_remote)]
-            tmux_proc = await asyncio.create_subprocess_exec(*start_tmux, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            await buffer.add_log(
+                f"Starting remote {container_runtime} simulation in tmux: {tmux_session}"
+            )
+            start_tmux = ssh_prefix + [
+                _tmux_start_session_command(tmux_session, script_file_remote)
+            ]
+            tmux_proc = await asyncio.create_subprocess_exec(
+                *start_tmux,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
             stdout, stderr = await tmux_proc.communicate()
             if tmux_proc.returncode != 0:
                 err_msg = stderr.decode().strip() or stdout.decode().strip()
@@ -2682,14 +3051,26 @@ bash {script_file_remote}
                 await buffer.flush_final()
                 raise Exception(f"tmux startup failed: {err_msg}")
 
-            verify_proc = await asyncio.create_subprocess_exec(*ssh_prefix, "tmux", "list-sessions", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            verify_proc = await asyncio.create_subprocess_exec(
+                *ssh_prefix,
+                "tmux",
+                "list-sessions",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
             vout, verr = await verify_proc.communicate()
             if tmux_session not in vout.decode():
-                await buffer.add_log(f"Warning: tmux session {tmux_session} not found after start")
+                await buffer.add_log(
+                    f"Warning: tmux session {tmux_session} not found after start"
+                )
 
             await asyncio.sleep(1)
             tail_cmd = ssh_prefix + ["tail", "-f", "-n", "+1", log_file]
-            tail_proc = await asyncio.create_subprocess_exec(*tail_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            tail_proc = await asyncio.create_subprocess_exec(
+                *tail_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
 
             first_line_timeout = 30.0
             seen_remote_start = False
@@ -2697,7 +3078,9 @@ bash {script_file_remote}
             async def _readline():
                 if seen_remote_start:
                     return await tail_proc.stdout.readline()
-                return await asyncio.wait_for(tail_proc.stdout.readline(), timeout=first_line_timeout)
+                return await asyncio.wait_for(
+                    tail_proc.stdout.readline(), timeout=first_line_timeout
+                )
 
             try:
                 while True:
@@ -2705,10 +3088,18 @@ bash {script_file_remote}
                         line_bytes = await _readline()
                     except asyncio.TimeoutError:
                         if not seen_remote_start:
-                            await buffer.add_log("No log output after 30s; capturing tmux pane for diagnostics...")
+                            await buffer.add_log(
+                                "No log output after 30s; capturing tmux pane for diagnostics..."
+                            )
                             diag_proc = await asyncio.create_subprocess_exec(
-                                *ssh_prefix, "tmux", "capture-pane", "-t", tmux_session, "-p",
-                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                                *ssh_prefix,
+                                "tmux",
+                                "capture-pane",
+                                "-t",
+                                tmux_session,
+                                "-p",
+                                stdout=asyncio.subprocess.PIPE,
+                                stderr=asyncio.subprocess.PIPE,
                             )
                             dout, derr = await diag_proc.communicate()
                             if dout:
@@ -2716,10 +3107,15 @@ bash {script_file_remote}
                                     if ln.strip():
                                         await buffer.add_log(f"[tmux] {ln}")
                             else:
-                                await buffer.add_log("[tmux] session gone. Checking remote log file...")
+                                await buffer.add_log(
+                                    "[tmux] session gone. Checking remote log file..."
+                                )
                                 cat_proc = await asyncio.create_subprocess_exec(
-                                    *ssh_prefix, "cat", log_file,
-                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                                    *ssh_prefix,
+                                    "cat",
+                                    log_file,
+                                    stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.PIPE,
                                 )
                                 cout, cerr = await cat_proc.communicate()
                                 if cout:
@@ -2727,12 +3123,20 @@ bash {script_file_remote}
                                         if ln.strip():
                                             await buffer.add_log(f"[remote-log] {ln}")
                                 else:
-                                    await buffer.add_log(f"[remote-log] Empty or not found ({cerr.decode().strip()})")
+                                    await buffer.add_log(
+                                        f"[remote-log] Empty or not found ({cerr.decode().strip()})"
+                                    )
                                 if container_runtime == "docker":
-                                    await buffer.add_log("Ensure Docker image exists on remote: docker images | grep ces")
+                                    await buffer.add_log(
+                                        "Ensure Docker image exists on remote: docker images | grep ces"
+                                    )
                                 else:
-                                    await buffer.add_log("Ensure Apptainer image is available or pullable (SIF path / registry credentials).")
-                            raise Exception(f"Remote {container_runtime} simulation produced no output. See logs above for details.")
+                                    await buffer.add_log(
+                                        "Ensure Apptainer image is available or pullable (SIF path / registry credentials)."
+                                    )
+                            raise Exception(
+                                f"Remote {container_runtime} simulation produced no output. See logs above for details."
+                            )
                         raise
                     if not line_bytes:
                         break
@@ -2751,19 +3155,27 @@ bash {script_file_remote}
                             remote_run_succeeded = True
                             await metrics_streamer.publish_state(
                                 experiment_id,
-                                {"status": "RUNNING", "progress": 99.9, "remote_state": "COMPLETED"},
+                                {
+                                    "status": "RUNNING",
+                                    "progress": 99.9,
+                                    "remote_state": "COMPLETED",
+                                },
                             )
                         else:
                             await update_experiment_status(experiment_id, "failed")
-                            await metrics_streamer.publish_state(experiment_id, {"status": "failed", "reason": f"EXIT_{rc}"})
+                            await metrics_streamer.publish_state(
+                                experiment_id,
+                                {"status": "failed", "reason": f"EXIT_{rc}"},
+                            )
                         break
 
                     if "METRICS " in line:
                         try:
                             import re
-                            clean_line = re.sub(r'^\[[a-f0-9]+\]\s+', '', line)
+
+                            clean_line = re.sub(r"^\[[a-f0-9]+\]\s+", "", line)
                             idx = clean_line.find("METRICS ")
-                            m_obj = json.loads(clean_line[idx + 8:].strip())
+                            m_obj = json.loads(clean_line[idx + 8 :].strip())
                             await buffer.add_metric(m_obj)
                         except Exception:
                             pass
@@ -2771,7 +3183,9 @@ bash {script_file_remote}
                         await buffer.add_log(line)
 
                     prog = min(99.9, (time.time() - start_time) / duration_secs * 100.0)
-                    await metrics_streamer.publish_state(experiment_id, {"status": "RUNNING", "progress": round(prog, 1)})
+                    await metrics_streamer.publish_state(
+                        experiment_id, {"status": "RUNNING", "progress": round(prog, 1)}
+                    )
             finally:
                 if tail_proc.returncode is None:
                     try:
@@ -2783,16 +3197,41 @@ bash {script_file_remote}
         await buffer.flush_final()
 
         # 4. Pull results back from remote
-        await metrics_streamer.publish_log(experiment_id, {"message": "Finalizing: pulling results from remote host..."})
+        await metrics_streamer.publish_log(
+            experiment_id,
+            {"message": "Finalizing: pulling results from remote host..."},
+        )
         os.makedirs(out_eval_path, exist_ok=True)
         os.makedirs(model_path, exist_ok=True)
 
-        pull_output_cmd = ["rsync", "-avz", "-e", rsync_ssh, f"{target_ssh}:{remote_output_parent}/", f"{out_eval_path}/"]
-        pull_output_proc = await asyncio.create_subprocess_exec(*pull_output_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        pull_output_cmd = [
+            "rsync",
+            "-avz",
+            "-e",
+            rsync_ssh,
+            f"{target_ssh}:{remote_output_parent}/",
+            f"{out_eval_path}/",
+        ]
+        pull_output_proc = await asyncio.create_subprocess_exec(
+            *pull_output_cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
         pull_output_log, _ = await pull_output_proc.communicate()
 
-        pull_model_cmd = ["rsync", "-avz", "-e", rsync_ssh, f"{target_ssh}:{remote_model_parent}/", f"{model_path}/"]
-        pull_model_proc = await asyncio.create_subprocess_exec(*pull_model_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        pull_model_cmd = [
+            "rsync",
+            "-avz",
+            "-e",
+            rsync_ssh,
+            f"{target_ssh}:{remote_model_parent}/",
+            f"{model_path}/",
+        ]
+        pull_model_proc = await asyncio.create_subprocess_exec(
+            *pull_model_cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
         pull_model_log, _ = await pull_model_proc.communicate()
 
         try:
@@ -2802,24 +3241,38 @@ bash {script_file_remote}
                 publication_required=publication_required,
             )
         except RuntimeError as exc:
-            output_detail = (pull_output_log or b"").decode("utf-8", errors="replace").strip()
-            model_detail = (pull_model_log or b"").decode("utf-8", errors="replace").strip()
+            output_detail = (
+                (pull_output_log or b"").decode("utf-8", errors="replace").strip()
+            )
+            model_detail = (
+                (pull_model_log or b"").decode("utf-8", errors="replace").strip()
+            )
             detail = output_detail or model_detail
             raise RuntimeError(f"{exc}: {detail}" if detail else str(exc)) from exc
 
         if pull_output_proc.returncode == 0:
-            clamped = _clamp_stress_csv_times(out_eval_path, payload.get("duration", 60))
+            clamped = _clamp_stress_csv_times(
+                out_eval_path, payload.get("duration", 60)
+            )
             if clamped > 0:
                 await metrics_streamer.publish_log(
                     experiment_id,
-                    {"message": f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s)."},
+                    {
+                        "message": f"Post-processing: clamped SimTime to duration in {clamped} stress CSV file(s)."
+                    },
                 )
-            await metrics_streamer.publish_log(experiment_id, {"message": "Outputs synced successfully."})
-            await update_experiment_output_dirs(experiment_id, [out_eval_path, out_eval_path, model_path])
+            await metrics_streamer.publish_log(
+                experiment_id, {"message": "Outputs synced successfully."}
+            )
+            await update_experiment_output_dirs(
+                experiment_id, [out_eval_path, out_eval_path, model_path]
+            )
             if pull_model_proc.returncode != 0:
                 await metrics_streamer.publish_log(
                     experiment_id,
-                    {"message": f"Warning: model rsync returned code {pull_model_proc.returncode}"},
+                    {
+                        "message": f"Warning: model rsync returned code {pull_model_proc.returncode}"
+                    },
                 )
             if remote_run_succeeded:
                 await update_experiment_status(experiment_id, "completed")
@@ -2837,15 +3290,21 @@ bash {script_file_remote}
 
     except Exception as e:
         import traceback
+
         err_detail = traceback.format_exc()
         await buffer.flush_final()
-        await metrics_streamer.publish_log(experiment_id, {"message": f"Remote Simulation Error: {str(e)}"})
+        await metrics_streamer.publish_log(
+            experiment_id, {"message": f"Remote Simulation Error: {str(e)}"}
+        )
         print(f"ERROR in _run_remote_simulation: {err_detail}")
         await update_experiment_status(experiment_id, "failed")
-        await metrics_streamer.publish_state(experiment_id, {"status": "failed", "reason": str(e)})
+        await metrics_streamer.publish_state(
+            experiment_id, {"status": "failed", "reason": str(e)}
+        )
 
 
 # Main worker entry point
+
 
 def run_simulation_job(experiment_id: str, payload: Dict[str, Any]) -> None:
     """
@@ -2865,8 +3324,21 @@ def run_simulation_job(experiment_id: str, payload: Dict[str, Any]) -> None:
         try:
             from services.database import update_experiment_status
             from services import metrics_streamer
+
             anyio.run(update_experiment_status, experiment_id, "failed")
-            anyio.run(metrics_streamer.publish_log, experiment_id, {"message": f"Worker crashed: {str(e)}"})
+            from services.diagnostics import capture_failure_safely
+
+            anyio.run(capture_failure_safely, experiment_id, str(e))
+            anyio.run(
+                metrics_streamer.publish_log,
+                experiment_id,
+                {"message": f"Worker crashed: {str(e)}"},
+            )
+            anyio.run(
+                metrics_streamer.publish_state,
+                experiment_id,
+                {"status": "failed", "reason": str(e)},
+            )
         except Exception:
             pass
         raise e

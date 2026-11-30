@@ -11,7 +11,6 @@
   },
   "runtime_paths": {
     "container_data_root": "/tmp/ces",
-    "local_settings_dir": "ces_settings",
     "local_output_revision_root": "ces_output/revision",
     "remote_job_root": "/tmp/ces_jobs",
     "remote_model_library_root": "/tmp/ces_models/trained"

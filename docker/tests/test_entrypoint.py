@@ -142,9 +142,9 @@ class TestUseDirectJsonConfig:
             }
             result = _use_direct_json_config(config)
             expected = "Load-Proportional" if model == "Greedy" else model
-            assert result["pricing"]["model"] == expected, (
-                f"Pricing model '{model}' was changed to '{result['pricing']['model']}'"
-            )
+            assert (
+                result["pricing"]["model"] == expected
+            ), f"Pricing model '{model}' was changed to '{result['pricing']['model']}'"
 
     def test_paths_overridden_to_docker(self):
         """Docker-specific paths must be set correctly."""
@@ -154,7 +154,7 @@ class TestUseDirectJsonConfig:
             "pricing": {"model": "Greedy"},
         }
         result = _use_direct_json_config(config)
-        assert result["paths"]["settingsFolder"] == "/tmp/ces/ces_settings/"
+        assert set(result["paths"]) == {"outputFolder", "modelFolder"}
         assert result["paths"]["outputFolder"] == "/tmp/ces/ces_output/"
         assert result["paths"]["modelFolder"] == "/tmp/ces/ces_models/"
 
@@ -204,7 +204,7 @@ class TestUseDirectJsonConfig:
 class TestPricingModelEndToEnd:
     """
     Integration tests verifying the full config flow for each pricing model.
-    
+
     These simulate what actually happens in the Docker container when
     CES_CONFIG_JSON is set with a proper JSON config from ConfigAdapter.
     """
@@ -243,9 +243,9 @@ class TestPricingModelEndToEnd:
         assert is_proper, "Config should be detected as proper JSON"
 
         result = _use_direct_json_config(config)
-        assert result["pricing"]["model"] == "Load-Proportional", (
-            f"CRITICAL: Greedy was changed to {result['pricing']['model']}!"
-        )
+        assert (
+            result["pricing"]["model"] == "Load-Proportional"
+        ), f"CRITICAL: Greedy was changed to {result['pricing']['model']}!"
 
     def test_lyapunov_config_stays_lyapunov(self):
         """A Lyapunov config must stay Lyapunov."""
@@ -275,7 +275,11 @@ class TestDdpgResumeAndEval:
             "simulation": {"duration": 60, "seed": 42},
             "infrastructure": {"topology": "C", "serverCount": 1, "deviceCount": 1000},
             "pricing": {"model": model, "ddpg": {"randomDecisionSteps": 10}},
-            "execution": {"mode": mode, "train": mode in ("train", "both"), "iterations": iterations},
+            "execution": {
+                "mode": mode,
+                "train": mode in ("train", "both"),
+                "iterations": iterations,
+            },
             "paths": {
                 "settingsFolder": str(tmp_path / "settings") + "/",
                 "outputFolder": str(tmp_path / "outputs") + "/",
@@ -312,23 +316,41 @@ class TestDdpgResumeAndEval:
             },
         )
 
-    def test_latest_completed_train_model_dir_requires_results_and_actor(self, tmp_path):
+    def test_latest_completed_train_model_dir_requires_results_and_actor(
+        self, tmp_path
+    ):
         output_base = str(tmp_path / "outputs") + "/"
         model_base = str(tmp_path / "models") + "/"
 
-        out_round_1 = tmp_path / "outputs" / "train_round_001" / "timestamp" / "Pricelogs_scenario"
+        out_round_1 = (
+            tmp_path
+            / "outputs"
+            / "train_round_001"
+            / "timestamp"
+            / "Pricelogs_scenario"
+        )
         out_round_1.mkdir(parents=True)
         (out_round_1.parent / "Sequential_simulation.csv").write_text("ok")
         (out_round_1 / "server-0_log.csv").write_text("time,price\n0,1.0\n3600,1.0\n")
         (tmp_path / "models" / "train_round_001" / "server-0").mkdir(parents=True)
-        (tmp_path / "models" / "train_round_001" / "server-0" / "actor.zip").write_text("actor1")
+        (tmp_path / "models" / "train_round_001" / "server-0" / "actor.zip").write_text(
+            "actor1"
+        )
 
-        out_round_3 = tmp_path / "outputs" / "train_round_003" / "timestamp" / "Pricelogs_scenario"
+        out_round_3 = (
+            tmp_path
+            / "outputs"
+            / "train_round_003"
+            / "timestamp"
+            / "Pricelogs_scenario"
+        )
         out_round_3.mkdir(parents=True)
         (out_round_3.parent / "Sequential_simulation.csv").write_text("ok")
         (out_round_3 / "server-0_log.csv").write_text("time,price\n0,1.0\n3600,1.0\n")
         (tmp_path / "models" / "train_round_003" / "server-0").mkdir(parents=True)
-        (tmp_path / "models" / "train_round_003" / "server-0" / "actor.zip").write_text("actor3")
+        (tmp_path / "models" / "train_round_003" / "server-0" / "actor.zip").write_text(
+            "actor3"
+        )
 
         latest = _latest_completed_train_model_dir(model_base, output_base, 3)
 
@@ -336,7 +358,13 @@ class TestDdpgResumeAndEval:
 
     def test_round_is_incomplete_when_terminal_sim_time_not_reached(self, tmp_path):
         output_base = str(tmp_path / "outputs") + "/"
-        round_dir = tmp_path / "outputs" / "train_round_001" / "timestamp" / "Pricelogs_scenario"
+        round_dir = (
+            tmp_path
+            / "outputs"
+            / "train_round_001"
+            / "timestamp"
+            / "Pricelogs_scenario"
+        )
         round_dir.mkdir(parents=True)
         (round_dir.parent / "Sequential_simulation.csv").write_text("ok")
         (round_dir / "server-0_log.csv").write_text("time,price\n0,1.0\n3300,1.0\n")
@@ -349,7 +377,9 @@ class TestDdpgResumeAndEval:
             expected_price_logs=1,
         )
 
-    def test_round_is_complete_without_price_logs_when_logs_are_optional(self, tmp_path):
+    def test_round_is_complete_without_price_logs_when_logs_are_optional(
+        self, tmp_path
+    ):
         output_base = str(tmp_path / "outputs") + "/"
         round_dir = tmp_path / "outputs" / "train_round_001" / "timestamp"
         round_dir.mkdir(parents=True)
@@ -376,14 +406,20 @@ class TestDdpgResumeAndEval:
         assert _model_dir_has_actor(dst)
         assert (dst / "server-0" / "actor.zip").read_text() == "new"
 
-    def test_ddpg_eval_fails_before_java_when_no_actor_exists(self, tmp_path, monkeypatch):
+    def test_ddpg_eval_fails_before_java_when_no_actor_exists(
+        self, tmp_path, monkeypatch
+    ):
         config = self._make_config(tmp_path, mode="eval")
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
-        monkeypatch.setattr(entrypoint, "_run_java", lambda args: pytest.fail("Java should not run"))
+        monkeypatch.setattr(
+            entrypoint, "_run_java", lambda args: pytest.fail("Java should not run")
+        )
 
         assert entrypoint._run_json_config_mode(config) == 1
 
-    def test_ddpg_eval_loads_checkpoint_and_disables_random_warmup(self, tmp_path, monkeypatch):
+    def test_ddpg_eval_loads_checkpoint_and_disables_random_warmup(
+        self, tmp_path, monkeypatch
+    ):
         config = self._make_config(tmp_path, mode="eval")
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
         checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
@@ -404,7 +440,9 @@ class TestDdpgResumeAndEval:
         assert seen_configs[0]["paths"]["modelFolder"].endswith("/checkpoint/")
         assert seen_configs[0]["paths"]["outputFolder"].endswith("/eval_final/")
 
-    def test_ddpg_checkpoint_evidence_accepts_flat_server_dirs_with_metadata(self, tmp_path):
+    def test_ddpg_checkpoint_evidence_accepts_flat_server_dirs_with_metadata(
+        self, tmp_path
+    ):
         checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
         checkpoint.mkdir(parents=True)
         for name in (
@@ -419,24 +457,35 @@ class TestDdpgResumeAndEval:
         checkpoint_root = tmp_path / "models" / "checkpoint"
         self._seal_ddpg_state(checkpoint_root)
 
-        evidence = entrypoint._ddpg_checkpoint_evidence(tmp_path / "models" / "checkpoint")
+        evidence = entrypoint._ddpg_checkpoint_evidence(
+            tmp_path / "models" / "checkpoint"
+        )
 
         assert evidence["scenario_count"] == 1
         assert evidence["server_dir_count"] == 1
         assert evidence["complete_server_dir_count"] == 1
-        assert entrypoint._checkpoint_state_is_complete(
-            checkpoint_root, require_manifest=True, expected_round=1
-        ) is True
+        assert (
+            entrypoint._checkpoint_state_is_complete(
+                checkpoint_root, require_manifest=True, expected_round=1
+            )
+            is True
+        )
 
     def test_checkpoint_manifest_rejects_corrupted_state(self, tmp_path):
         self._write_ddpg_state(tmp_path / "models", "checkpoint")
         checkpoint_root = tmp_path / "models" / "checkpoint"
         self._seal_ddpg_state(checkpoint_root, round_no=4)
-        assert entrypoint._validate_checkpoint_manifest(checkpoint_root, expected_round=4)
+        assert entrypoint._validate_checkpoint_manifest(
+            checkpoint_root, expected_round=4
+        )
 
-        (checkpoint_root / "scenario_TEST" / "server-0" / "actor.zip").write_text("corrupt")
+        (checkpoint_root / "scenario_TEST" / "server-0" / "actor.zip").write_text(
+            "corrupt"
+        )
 
-        assert not entrypoint._validate_checkpoint_manifest(checkpoint_root, expected_round=4)
+        assert not entrypoint._validate_checkpoint_manifest(
+            checkpoint_root, expected_round=4
+        )
         assert not entrypoint._checkpoint_state_is_complete(
             checkpoint_root, require_manifest=True, expected_round=4
         )
@@ -449,10 +498,17 @@ class TestDdpgResumeAndEval:
             {"schema_version": "2.0", "generation_id": "g", "status": "completed"},
         )
 
-        assert json.loads((checkpoint_root / "checkpoint_metadata.json").read_text())["generation_id"] == "g"
+        assert (
+            json.loads((checkpoint_root / "checkpoint_metadata.json").read_text())[
+                "generation_id"
+            ]
+            == "g"
+        )
         assert not list(checkpoint_root.glob(".checkpoint_metadata.json.tmp-*"))
 
-    def test_ddpg_eval_loads_from_root_model_folder_when_checkpoint_missing(self, tmp_path, monkeypatch):
+    def test_ddpg_eval_loads_from_root_model_folder_when_checkpoint_missing(
+        self, tmp_path, monkeypatch
+    ):
         config = self._make_config(tmp_path, mode="eval")
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
         root_model_agent_dir = tmp_path / "models" / "scenario_TEST" / "server-0"
@@ -493,13 +549,23 @@ class TestDdpgResumeAndEval:
         assert seen_configs[0]["pricing"]["model"] == "Greedy"
         assert seen_configs[0]["paths"]["outputFolder"].endswith("/eval_final/")
 
-    def test_non_rl_and_ddpg_share_explicit_evaluation_seed_contract(self, tmp_path, monkeypatch):
+    def test_non_rl_and_ddpg_share_explicit_evaluation_seed_contract(
+        self, tmp_path, monkeypatch
+    ):
         config = self._make_config(tmp_path, model="Greedy", mode="eval")
         config["simulation"]["evaluationSeed"] = 777
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
         observed_seeds = []
 
-        def fake_run_json_stage(round_cfg, java_opts, train, run_seed, stage_dir, stage_label, model_source_dir):
+        def fake_run_json_stage(
+            round_cfg,
+            java_opts,
+            train,
+            run_seed,
+            stage_dir,
+            stage_label,
+            model_source_dir,
+        ):
             observed_seeds.append(run_seed)
             return 0
 
@@ -518,20 +584,30 @@ class TestDdpgResumeAndEval:
 
         assert _eval_is_complete(output_base)
 
-    def test_ddpg_train_disables_savelog_and_cleans_up_files(self, tmp_path, monkeypatch):
+    def test_ddpg_train_disables_savelog_and_cleans_up_files(
+        self, tmp_path, monkeypatch
+    ):
         output_base = tmp_path / "outputs"
         model_base = tmp_path / "models"
-        
+
         config = self._make_config(tmp_path, mode="train", iterations=2)
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
-        
+
         checkpoint = model_base / "checkpoint" / "server-0"
         checkpoint.mkdir(parents=True)
         (checkpoint / "actor.zip").write_text("actor")
-        
+
         seen_configs = []
-        
-        def fake_run_json_stage(round_cfg, java_opts, train, run_seed, stage_dir, stage_label, model_source_dir):
+
+        def fake_run_json_stage(
+            round_cfg,
+            java_opts,
+            train,
+            run_seed,
+            stage_dir,
+            stage_label,
+            model_source_dir,
+        ):
             seen_configs.append(round_cfg)
             self._write_ddpg_state(model_base, model_source_dir)
             round_out = output_base / stage_dir / "timestamp"
@@ -539,31 +615,37 @@ class TestDdpgResumeAndEval:
             (round_out / "Sequential_simulation.csv").write_text("csv_content")
             (round_out / "Sequential_simulation.txt").write_text("txt_content")
             (round_out / "stress_test_metrics.csv").write_text("metrics")
-            
+
             pricelogs_dir = round_out / "Pricelogs_scenario"
             pricelogs_dir.mkdir()
-            (pricelogs_dir / "server-0_log.csv").write_text("time,price\n0,1.0\n3600,1.0\n")
+            (pricelogs_dir / "server-0_log.csv").write_text(
+                "time,price\n0,1.0\n3600,1.0\n"
+            )
             return 0
 
         monkeypatch.setattr(entrypoint, "_run_json_stage", fake_run_json_stage)
         monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
-        
+
         assert entrypoint._run_json_config_mode(config) == 0
-        
+
         assert len(seen_configs) == 2
         for r_cfg in seen_configs:
             assert r_cfg["logging"]["saveLog"] is False
             assert r_cfg["logging"]["deepLogging"] is False
-            
+
         for round_no in (1, 2):
             round_dir = output_base / f"train_round_{round_no:03d}" / "timestamp"
             assert (round_dir / "Sequential_simulation.csv").exists()
             assert (round_dir / "Pricelogs_scenario" / "server-0_log.csv").exists()
-            assert (output_base / f"train_round_{round_no:03d}" / "round_metadata.json").exists()
+            assert (
+                output_base / f"train_round_{round_no:03d}" / "round_metadata.json"
+            ).exists()
             assert not (round_dir / "Sequential_simulation.txt").exists()
             assert not (round_dir / "stress_test_metrics.csv").exists()
 
-        round_2_meta = json.loads((output_base / "train_round_002" / "round_metadata.json").read_text())
+        round_2_meta = json.loads(
+            (output_base / "train_round_002" / "round_metadata.json").read_text()
+        )
         assert round_2_meta["last_completed_round"] == 2
         assert round_2_meta["safe_resume_round"] == 3
         assert round_2_meta["safe_resume_source"] == "checkpoint_last_complete"
@@ -579,7 +661,15 @@ class TestDdpgResumeAndEval:
 
         seen = {}
 
-        def fake_run_json_stage(round_cfg, java_opts, train, run_seed, stage_dir, stage_label, model_source_dir):
+        def fake_run_json_stage(
+            round_cfg,
+            java_opts,
+            train,
+            run_seed,
+            stage_dir,
+            stage_label,
+            model_source_dir,
+        ):
             seen[stage_dir] = round_cfg["logging"]["saveLog"]
             self._write_ddpg_state(tmp_path / "models", model_source_dir)
             round_out = tmp_path / "outputs" / stage_dir / "timestamp"
@@ -598,23 +688,39 @@ class TestDdpgResumeAndEval:
     def test_ddpg_train_honors_explicit_resume_start_round(self, tmp_path, monkeypatch):
         config = self._make_config(tmp_path, mode="train", iterations=4)
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
-        monkeypatch.setenv("EISIM_RESUME_START_ROUND", "3")
+        monkeypatch.setenv("CES_RESUME_START_ROUND", "3")
 
         self._write_ddpg_state(tmp_path / "models", "checkpoint")
         self._seal_ddpg_state(tmp_path / "models" / "checkpoint", round_no=2)
 
         for round_no in (1, 2):
-            base = tmp_path / "outputs" / f"train_round_{round_no:03d}" / "timestamp" / "Pricelogs_scenario"
+            base = (
+                tmp_path
+                / "outputs"
+                / f"train_round_{round_no:03d}"
+                / "timestamp"
+                / "Pricelogs_scenario"
+            )
             base.mkdir(parents=True, exist_ok=True)
             (base.parent / "Sequential_simulation.csv").write_text("done")
             (base / "server-0_log.csv").write_text("time,price\n0,1.0\n3600,1.0\n")
 
         started = []
 
-        def fake_run_json_stage(round_cfg, java_opts, train, run_seed, stage_dir, stage_label, model_source_dir):
+        def fake_run_json_stage(
+            round_cfg,
+            java_opts,
+            train,
+            run_seed,
+            stage_dir,
+            stage_label,
+            model_source_dir,
+        ):
             started.append(stage_dir)
             self._write_ddpg_state(tmp_path / "models", model_source_dir)
-            round_out = tmp_path / "outputs" / stage_dir / "timestamp" / "Pricelogs_scenario"
+            round_out = (
+                tmp_path / "outputs" / stage_dir / "timestamp" / "Pricelogs_scenario"
+            )
             round_out.mkdir(parents=True, exist_ok=True)
             (round_out.parent / "Sequential_simulation.csv").write_text("done")
             (round_out / "server-0_log.csv").write_text("time,price\n0,1.0\n3600,1.0\n")
@@ -629,3 +735,28 @@ class TestDdpgResumeAndEval:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+@pytest.mark.parametrize("source", ["missing", "invalid-json", "missing-file"])
+def test_entrypoint_fails_before_java_for_invalid_config(source, tmp_path):
+    import subprocess
+
+    env = os.environ.copy()
+    env.pop("CES_CONFIG_FILE", None)
+    env.pop("CES_CONFIG_JSON", None)
+    if source == "invalid-json":
+        env["CES_CONFIG_JSON"] = "[]"
+    elif source == "missing-file":
+        env["CES_CONFIG_FILE"] = str(tmp_path / "missing.json")
+        env["CES_CONFIG_JSON"] = "{}"
+
+    result = subprocess.run(
+        [sys.executable, entrypoint.__file__],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 2
+    assert "CES configuration error:" in result.stderr
+    assert "CES_FINISHED_2" in result.stdout

@@ -20,9 +20,19 @@
  **/
 package fi.oulu.fcg.ces.core.taskgenerator;
 
+import fi.oulu.fcg.ces.extensions.lifecycle.timing.WorkerLifecycleTiming;
+
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
 
 public class DefaultTask extends TaskAbstract {
+    // The executor replaces this immutable snapshot as the task crosses a boundary.
+    // Immutable snapshots let the lifecycle update one phase without losing earlier markers.
+    private fi.oulu.fcg.ces.extensions.http.HttpWorkerTiming httpWorkerTiming;
+    @Override public fi.oulu.fcg.ces.extensions.http.HttpWorkerTiming getHttpWorkerTiming() { return httpWorkerTiming; }
+    @Override public void setHttpWorkerTiming(fi.oulu.fcg.ces.extensions.http.HttpWorkerTiming value) { httpWorkerTiming = value; }
+    private WorkerLifecycleTiming workerLifecycleTiming;
+    @Override public WorkerLifecycleTiming getWorkerLifecycleTiming() { return workerLifecycleTiming; }
+    @Override public void setWorkerLifecycleTiming(WorkerLifecycleTiming value) { workerLifecycleTiming = value; }
     private double workingRamMiB = Double.NaN;
     private double resourceWaitSeconds;
     private double residentRamReservationMiB;

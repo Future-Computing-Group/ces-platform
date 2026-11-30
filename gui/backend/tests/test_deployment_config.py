@@ -3,7 +3,6 @@ from unittest.mock import AsyncMock, patch
 
 from main import ConfigRequest, TargetCheckRequest, app
 
-
 client = TestClient(app)
 
 
@@ -209,8 +208,10 @@ def test_deployment_is_resolved_into_engine_nodes_and_links() -> None:
     assert all(link["latency"] == 0.04 for link in cloud_links)
     assert all(link["bandwidth"] == 100 for link in cloud_links)
     metro_access = [link for link in links if link["source"] == metro[0]["id"]]
-    assert any(link["type"] == "MAN" and link["latency"] == 0.012
-               and link["bandwidth"] == 500 for link in metro_access)
+    assert any(
+        link["type"] == "MAN" and link["latency"] == 0.012 and link["bandwidth"] == 500
+        for link in metro_access
+    )
     assert config["placement"] == _payload()["placement"]
 
 
@@ -218,8 +219,16 @@ def test_empirical_link_profiles_are_seeded_materialized_and_inherited() -> None
     payload = _payload()
     payload["network_config"] = {
         "wifi": {"latency": 0.0025, "bandwidth": 1300, "variability": _trace("access")},
-        "man": {"latency": 0.005, "bandwidth": 1000, "variability": _trace("regional", scale=2)},
-        "wan": {"latency": 0.06, "bandwidth": 20, "variability": _trace("cloud", scale=20)},
+        "man": {
+            "latency": 0.005,
+            "bandwidth": 1000,
+            "variability": _trace("regional", scale=2),
+        },
+        "wan": {
+            "latency": 0.06,
+            "bandwidth": 20,
+            "variability": _trace("cloud", scale=20),
+        },
     }
 
     first = client.post("/api/config/generate", json=payload)
@@ -227,28 +236,34 @@ def test_empirical_link_profiles_are_seeded_materialized_and_inherited() -> None
 
     assert first.status_code == 200, first.text
     assert second.status_code == 200, second.text
-    assert first.json()["evidence"]["config_sha256"] == second.json()["evidence"]["config_sha256"]
+    assert (
+        first.json()["evidence"]["config_sha256"]
+        == second.json()["evidence"]["config_sha256"]
+    )
     config = first.json()["config"]
     assert config["network"]["wifi"]["latency"] == 0.002
     assert config["network"]["wifi"]["bandwidth"] == 800
     assert config["network"]["wifi"]["variability"]["realizedOffset"] in {0, 1, 2}
 
     regional_links = [
-        link for link in config["infrastructure"]["links"]
+        link
+        for link in config["infrastructure"]["links"]
         if link["type"] == "MAN" and link.get("variability")
     ]
     cloud_links = [
-        link for link in config["infrastructure"]["links"]
-        if link["type"] == "WAN"
+        link for link in config["infrastructure"]["links"] if link["type"] == "WAN"
     ]
     assert regional_links
-    assert all(link["latency"] == 0.004 and link["bandwidth"] == 400
-               for link in regional_links)
-    assert all(link["variability"]["correlationGroup"] == "regional"
-               for link in regional_links)
+    assert all(
+        link["latency"] == 0.004 and link["bandwidth"] == 400 for link in regional_links
+    )
+    assert all(
+        link["variability"]["correlationGroup"] == "regional" for link in regional_links
+    )
     assert cloud_links
-    assert all(link["latency"] == 0.04 and link["bandwidth"] == 40
-               for link in cloud_links)
+    assert all(
+        link["latency"] == 0.04 and link["bandwidth"] == 40 for link in cloud_links
+    )
     assert len({link["variability"]["realizedOffset"] for link in cloud_links}) == 1
 
 
@@ -299,7 +314,9 @@ def test_reviewed_configuration_sha_is_required_to_stay_current_at_queue_time() 
     reviewed_sha = generated.json()["evidence"]["config_sha256"]
 
     payload["expected_config_sha256"] = reviewed_sha
-    with patch("main.queue_manager.enqueue_experiment", new_callable=AsyncMock) as enqueue:
+    with patch(
+        "main.queue_manager.enqueue_experiment", new_callable=AsyncMock
+    ) as enqueue:
         enqueue.return_value = "reviewed-run"
         response = client.post("/api/queue", json=payload)
 
@@ -314,7 +331,9 @@ def test_queue_rejects_a_configuration_changed_after_review() -> None:
     payload = _payload()
     payload["expected_config_sha256"] = "0" * 64
 
-    with patch("main.queue_manager.enqueue_experiment", new_callable=AsyncMock) as enqueue:
+    with patch(
+        "main.queue_manager.enqueue_experiment", new_callable=AsyncMock
+    ) as enqueue:
         response = client.post("/api/queue", json=payload)
 
     assert response.status_code == 409
@@ -402,7 +421,9 @@ def test_generated_placement_remains_supported_for_backward_compatibility() -> N
 
     assert response.status_code == 200
     config = response.json()["config"]
-    assert sum(node["type"] == "SERVER" for node in config["infrastructure"]["nodes"]) == 4
+    assert (
+        sum(node["type"] == "SERVER" for node in config["infrastructure"]["nodes"]) == 4
+    )
     assert config["placement"]["devices"]["mode"] == "uniform"
     assert all(link["latency"] == 0.005 for link in config["infrastructure"]["links"])
     assert all(link["bandwidth"] == 1000 for link in config["infrastructure"]["links"])
@@ -426,5 +447,6 @@ def test_resolved_config_round_trips_through_conversion_without_location_loss() 
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "success"
+    assert "cli_args" not in body
     assert body["config"]["placement"] == generated["placement"]
     assert body["legacy"]["placement"] == generated["placement"]

@@ -1,9 +1,12 @@
 package fi.oulu.fcg.ces.helpers;
 
+import java.io.IOException;
+
 import org.apache.commons.cli.DefaultParser;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Options;
 import org.apache.commons.cli.Option;
+import org.apache.commons.cli.OptionGroup;
 import org.apache.commons.cli.HelpFormatter;
 import org.apache.commons.cli.ParseException;
 
@@ -26,18 +29,13 @@ public class ArgumentParser {
         protected DefaultParser parser;
         protected HelpFormatter formatter;
         protected Options options;
-        protected Options helpOptions;
         protected String helpmsg;
-        protected String configPath;
 
         public ArgumentParser() {
                 this.parser = new DefaultParser();
                 this.formatter = new HelpFormatter();
                 getOptions();
-                this.helpOptions = new Options();
-                helpOptions.addOption(Option.builder("h").longOpt("help").hasArg(false).build());
-                this.helpmsg = "mvn -q exec:java -Dexec.mainClass=\"fi.oulu.fcg.ces.Main\" "
-                                + "-Dexec.args=\"-i <setting_folder> -o <output_folder> -m <model_folder> [OTHER OPTIONS]\"";
+                this.helpmsg = "java -cp <classpath> fi.oulu.fcg.ces.Main --config <config_file> [OPTIONS]";
         }
 
         /**
@@ -48,78 +46,28 @@ public class ArgumentParser {
          */
         public boolean parseArguments(String[] args) {
                 try {
-                        // Check whether help was requested, must be done separately as this.options has
-                        // required options
-                        // The following only works if help is the first option
-                        CommandLine cmdHelp = parser.parse(helpOptions, args, true);
-                        cmdHelp = parser.parse(helpOptions, args, true);
-                        if (cmdHelp.hasOption("help")) {
-                                formatter.printHelp(helpmsg, "Required options: i, o, m (or --config)", options, "");
-                                return false;
+                        CommandLine cmd = parser.parse(options, args);
+                        if (!cmd.getArgList().isEmpty()) {
+                                throw new ParseException("Unexpected arguments: " + cmd.getArgList());
                         }
-
-                        // Check for --config option or CES_CONFIG_JSON environment variable
-                        // (allows bypassing legacy required options i, o, m)
-                        Options configCheckOptions = new Options();
-                        configCheckOptions.addOption(Option.builder().longOpt("config").hasArg().build());
-                        CommandLine configCheck = parser.parse(configCheckOptions, args, true);
-
-                        String environmentConfig = JsonConfigLoader.getEnvironmentConfigJson();
-                        boolean environmentConfigPresent = environmentConfig != null;
-
-                        if (configCheck.hasOption("config") || environmentConfigPresent) {
-                                if (configCheck.hasOption("config")) {
-                                        this.configPath = configCheck.getOptionValue("config");
-                                }
-                                
-                                // Load JSON config into SimulationParameters first
-                                // This ensures the base state is set before any other logic
-                                JsonConfigLoader.load(this.configPath != null ? this.configPath : environmentConfig);
-                                
-                                // Use a copy of options without required constraints to parse other passed flags
-                                Options laxOptions = new Options();
-                                for (Option opt : options.getOptions()) {
-                                        Option laxOpt = (Option) opt.clone();
-                                        laxOpt.setRequired(false);
-                                        laxOptions.addOption(laxOpt);
-                                }
-                                CommandLine cmd = parser.parse(laxOptions, args, true);
-                                setParameters(cmd);
-                                return true;
-                        }
-
-                        CommandLine cmd = parser.parse(options, args, false);
-                        // In case that for some reason user specified the required options and also
-                        // used help option
                         if (cmd.hasOption("help")) {
-                                formatter.printHelp(helpmsg, "Required options: i, o, m (or --config)", options, "");
+                                formatter.printHelp(helpmsg,
+                                                "Provide --config or set CES_CONFIG_JSON.", options, "");
                                 return false;
                         }
+
+                        JsonConfigLoader loader = new JsonConfigLoader();
+                        if (cmd.hasOption("config")) {
+                                loader.loadFromFile(cmd.getOptionValue("config"));
+                        } else if (!loader.loadFromEnvironment()) {
+                                throw new ParseException("Provide --config or set CES_CONFIG_JSON.");
+                        }
+
                         setParameters(cmd);
-                } catch (ParseException e) {
-                        System.out.println(e.getMessage());
-                        formatter.printHelp(helpmsg, "Required options: i, o, m (or --config)", options, "");
-                        return false;
+                        return true;
+                } catch (ParseException | IOException e) {
+                        throw new IllegalArgumentException(e.getMessage(), e);
                 }
-                return true;
-        }
-
-        /**
-         * Returns the path to the JSON configuration file if --config was specified.
-         *
-         * @return Path to config file, or null if not specified
-         */
-        public String getConfigPath() {
-                return this.configPath;
-        }
-
-        /**
-         * Checks if a configuration file was specified via --config.
-         *
-         * @return True if --config was provided
-         */
-        public boolean hasConfig() {
-                return this.configPath != null && !this.configPath.isEmpty();
         }
 
         /**
@@ -128,6 +76,7 @@ public class ArgumentParser {
          */
         protected void getOptions() {
                 this.options = new Options();
+                OptionGroup pricingModels = new OptionGroup();
                 options.addOption(
                                 Option.builder("h")
                                                 .longOpt("help")
@@ -135,19 +84,10 @@ public class ArgumentParser {
                                                 .desc("Print this help and exit.")
                                                 .build());
                 options.addOption(
-                                Option.builder("i")
-                                                .longOpt("input")
-                                                .hasArg()
-                                                .argName("setting_folder")
-                                                .required()
-                                                .desc("Path to the setting folder that contains the setting files for the simulation.")
-                                                .build());
-                options.addOption(
                                 Option.builder("o")
                                                 .longOpt("output")
                                                 .hasArg()
                                                 .argName("output_folder")
-                                                .required()
                                                 .desc("Path to the output folder where the simulation results are saved.")
                                                 .build());
                 options.addOption(
@@ -155,7 +95,6 @@ public class ArgumentParser {
                                                 .longOpt("model-folder")
                                                 .hasArg()
                                                 .argName("model_folder")
-                                                .required()
                                                 .desc("Path to the folder where the agent models are saved. "
                                                                 + "Models are also loaded from this folder during simulation "
                                                                 + "if the model files already exist.")
@@ -249,13 +188,13 @@ public class ArgumentParser {
                                                 .argName("noise_decay")
                                                 .desc("The rate at which noise is decayed during training. Default value is 1e-6.")
                                                 .build());
-                options.addOption(
+                pricingModels.addOption(
                                 Option.builder("S")
                                                 .longOpt("stackelberg")
                                                 .hasArg(false)
                                                 .desc("Use the Myopic Stackelberg pricing agent instead of DDPG.")
                                                 .build());
-                options.addOption(
+                pricingModels.addOption(
                                 Option.builder("F")
                                                 .longOpt("fixed-price")
                                                 .hasArg()
@@ -268,24 +207,25 @@ public class ArgumentParser {
                                                 .hasArg(false)
                                                 .desc("Use heterogeneous server configuration (capacity-differentiated costs).")
                                                 .build());
-                options.addOption(
+                pricingModels.addOption(
                                 Option.builder("G")
                                                 .longOpt("greedy")
                                                 .hasArg(false)
                                                 .desc("Use the Load-Proportional pricing agent.")
                                                 .build());
-                options.addOption(
+                pricingModels.addOption(
                                 Option.builder("SS")
                                                 .longOpt("standard-stackelberg")
                                                 .hasArg(false)
                                                 .desc("Use the Standard Stackelberg pricing agent.")
                                                 .build());
-                options.addOption(
+                pricingModels.addOption(
                                 Option.builder("L")
                                                 .longOpt("lyapunov")
                                                 .hasArg(false)
                                                 .desc("Use the Lyapunov Optimization pricing agent.")
                                                 .build());
+                options.addOptionGroup(pricingModels);
                 options.addOption(
                                 Option.builder("V")
                                                 .longOpt("lyapunov-v")
@@ -315,13 +255,6 @@ public class ArgumentParser {
                                                 .desc("High load threshold for Load-Proportional pricing. Default 0.70.")
                                                 .build());
                 options.addOption(
-                                Option.builder("P")
-                                                .longOpt("base-properties")
-                                                .hasArg()
-                                                .argName("base_properties_file")
-                                                .desc("Path to the common simulation_parameters.properties file.")
-                                                .build());
-                options.addOption(
                                 Option.builder("topo")
                                                 .longOpt("topology")
                                                 .hasArg()
@@ -340,7 +273,7 @@ public class ArgumentParser {
                                                 .longOpt("config")
                                                 .hasArg()
                                                 .argName("config_file")
-                                                .desc("Path to JSON configuration file. When provided, most other options are optional.")
+                                                .desc("Path to JSON configuration file. Overrides CES_CONFIG_JSON.")
                                                 .build());
         }
 
@@ -353,9 +286,6 @@ public class ArgumentParser {
          *            an Options object.
          */
         protected void setParameters(CommandLine cmd) {
-                if (cmd.hasOption("input")) {
-                        CesSimulationParameters.settingFolder = cmd.getOptionValue("input");
-                }
                 if (cmd.hasOption("output")) {
                         CesSimulationParameters.outputFolder = cmd.getOptionValue("output");
                 }
@@ -421,22 +351,21 @@ public class ArgumentParser {
                                         Float.parseFloat(cmd.getOptionValue("noise-decay")));
                 }
 
-                if (cmd.hasOption("stackelberg")) {
-                        CesSimulationParameters.useStackelberg = true;
+                if (cmd.hasOption("stackelberg") || cmd.hasOption("fixed-price")
+                                || cmd.hasOption("greedy") || cmd.hasOption("lyapunov")
+                                || cmd.hasOption("standard-stackelberg")) {
+                        CesSimulationParameters.useStackelberg = cmd.hasOption("stackelberg");
+                        CesSimulationParameters.useFixedPrice = cmd.hasOption("fixed-price");
+                        CesSimulationParameters.useLoadProportional = cmd.hasOption("greedy");
+                        CesSimulationParameters.useLyapunov = cmd.hasOption("lyapunov");
+                        CesSimulationParameters.useStandardStackelberg = cmd.hasOption("standard-stackelberg");
                 }
                 if (cmd.hasOption("fixed-price")) {
                         float fixedPrice = Float.parseFloat(cmd.getOptionValue("fixed-price"));
                         if (!Float.isFinite(fixedPrice) || fixedPrice < 0.0f || fixedPrice > 1.0f) {
                                 throw new IllegalArgumentException("--fixed-price must be in [0,1]");
                         }
-                        CesSimulationParameters.useFixedPrice = true;
                         CesSimulationParameters.fixedPrice = fixedPrice;
-                }
-                if (cmd.hasOption("greedy")) {
-                        CesSimulationParameters.useLoadProportional = true;
-                }
-                if (cmd.hasOption("lyapunov")) {
-                        CesSimulationParameters.useLyapunov = true;
                 }
                 if (cmd.hasOption("lyapunov-v")) {
                         CesSimulationParameters.lyapunovV = Math.max(0.1f,
@@ -445,9 +374,6 @@ public class ArgumentParser {
                 if (cmd.hasOption("stackelberg-gamma")) {
                         CesSimulationParameters.stackelbergGamma = Math.max(0.0,
                                         Double.parseDouble(cmd.getOptionValue("stackelberg-gamma")));
-                }
-                if (cmd.hasOption("standard-stackelberg")) {
-                        CesSimulationParameters.useStandardStackelberg = true;
                 }
                 if (cmd.hasOption("hetero")) {
                         CesSimulationParameters.heterogeneousConfig = true;
@@ -472,9 +398,6 @@ public class ArgumentParser {
                         }
                 }
 
-                if (cmd.hasOption("base-properties")) {
-                        CesSimulationParameters.basePropertiesFile = cmd.getOptionValue("base-properties");
-                }
 
                 if (cmd.hasOption("topology")) {
                         CesSimulationParameters.topology = cmd.getOptionValue("topology");

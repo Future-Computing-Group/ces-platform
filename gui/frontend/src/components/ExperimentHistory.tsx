@@ -204,11 +204,11 @@ export default function ExperimentHistory() {
     const getStatusIcon = (status: string) => {
         switch (status.toLowerCase()) {
             case 'completed': return <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent)]" />;
-            case 'failed': return <XCircle className="w-3.5 h-3.5 text-red-500" />;
+            case 'failed': return <XCircle className="w-3.5 h-3.5 text-[var(--red)]" />;
             case 'running': return <Loader2 className="w-3.5 h-3.5 text-[var(--accent-strong)] animate-spin" />;
             case 'cancelled':
             case 'canceled':
-                return <XCircle className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />;
+                return <XCircle className="w-3.5 h-3.5 text-[var(--ink4)]" />;
             default: return <Clock className="w-3.5 h-3.5 text-[var(--accent)]" />;
         }
     };
@@ -217,10 +217,10 @@ export default function ExperimentHistory() {
         switch (s.toLowerCase()) {
             case 'completed': return 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-line)]';
             case 'running': return 'bg-[var(--blue-bg)] text-[var(--accent-strong)] border-[var(--blue-line)]';
-            case 'failed': return 'bg-red-500/5 text-red-600 border-red-500/20';
+            case 'failed': return 'bg-[var(--red-bg)] text-[var(--red)] border-[color-mix(in_srgb,var(--red)_35%,transparent)]';
             case 'cancelled':
             case 'canceled':
-                return 'bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 border-zinc-500/20';
+                return 'bg-[var(--surface2)] text-[var(--ink4)] border-[var(--line)]';
             default: return 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-line)]';
         }
     };
@@ -261,7 +261,7 @@ export default function ExperimentHistory() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                    <div className="text-[11px] font-mono text-[#6b6862] dark:text-[#a3a3a3] mr-4 self-center" data-testid="history-count">
+                    <div className="text-[11px] font-mono text-[var(--ink3)] mr-4 self-center" data-testid="history-count">
                         {filtersDirty
                             ? `${filteredCount} / ${totalCount} run${totalCount === 1 ? '' : 's'}`
                             : `${totalCount} run${totalCount === 1 ? '' : 's'}`}
@@ -280,14 +280,14 @@ export default function ExperimentHistory() {
             <div className="premium-card !p-3">
                 <div className="flex flex-wrap items-center gap-3">
                     <div className="relative flex-1 min-w-[180px]">
-                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#b0ada8]" />
+                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink4)]" />
                         <input
                             type="text"
                             value={filters.search}
                             onChange={(e) => setFilter('search', e.target.value)}
                             placeholder="Search name, campaign, ID, or target..."
                             aria-label="Search experiment history"
-                            className="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-md bg-[var(--surface2)] border border-[var(--line)] text-[var(--ink)] placeholder:text-[#b0ada8] focus:outline-none focus:border-[var(--accent-line)]"
+                            className="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-md bg-[var(--surface2)] border border-[var(--line)] text-[var(--ink)] placeholder:text-[var(--ink4)] focus:outline-none focus:border-[var(--accent-line)]"
                         />
                     </div>
 
@@ -344,7 +344,7 @@ export default function ExperimentHistory() {
                         <button
                             type="button"
                             onClick={() => setFilters(DEFAULT_FILTERS)}
-                            className="inline-flex items-center gap-1 text-[11px] py-1.5 px-2 rounded-md text-[#6b6862] dark:text-[#a3a3a3] hover:text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] transition-colors"
+                            className="inline-flex items-center gap-1 text-[11px] py-1.5 px-2 rounded-md text-[var(--ink3)] hover:text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] transition-colors"
                             aria-label="Clear filters"
                         >
                             <X className="w-3 h-3" />
@@ -369,7 +369,7 @@ export default function ExperimentHistory() {
                     </div>
                 ) : filteredExperiments.length === 0 ? (
                     <div className="premium-card border-dashed flex flex-col items-center justify-center py-14" data-testid="no-matches">
-                        <div className="text-[#b0ada8] text-sm italic font-medium">
+                        <div className="text-[var(--ink4)] text-sm italic font-medium">
                             No simulations match the current filters
                         </div>
                         <button
@@ -471,7 +471,7 @@ export default function ExperimentHistory() {
                                                         <div className="flex flex-col gap-2">
                                                             <div className="flex items-center gap-2">
                                                                 <span className="text-[10px] font-bold text-[var(--ink3)] uppercase tracking-tighter w-20 opacity-60">Net Profit</span>
-                                                                <span className={`text-xs font-black ${(exp.finalNetProfit ?? 0) >= 0 ? 'text-[var(--accent)]' : 'text-red-500'}`}>
+                                                                <span className={`text-xs font-black ${(exp.finalNetProfit ?? 0) >= 0 ? 'text-[var(--accent)]' : 'text-[var(--red)]'}`}>
                                                                     ${(exp.finalNetProfit ?? exp.maxProfit ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </span>
                                                             </div>

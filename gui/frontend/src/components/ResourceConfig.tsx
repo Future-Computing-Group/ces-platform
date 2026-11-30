@@ -238,7 +238,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
   };
 
   const usagePercent = getUsagePercent();
-  const usageColor = usagePercent > 90 ? 'bg-red-500' : usagePercent > 70 ? 'bg-[var(--accent)]' : 'bg-[var(--accent-strong)]';
+  const usageColor = usagePercent > 90 ? 'bg-[var(--red)]' : usagePercent > 70 ? 'bg-[var(--accent)]' : 'bg-[var(--accent-strong)]';
 
   // Check if exceeds available memory on host
   const exceedsAvailable = currentSpec && hostResources && currentSpec.memory_mb > hostResources.available_memory_mb;
@@ -289,14 +289,14 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
   }, [resourceMode, resourceSpec, effectiveMemoryMax, onResourceSpecChange]);
 
   return (
-    <div className="border-b border-[#e8e6e3] dark:border-[#222]">
+    <div className="border-b border-[var(--line)] ">
       {/* Header - always visible */}
       <button
         onClick={() => setIsExpanded(!isExpanded)}
         className="w-full p-4 flex items-center justify-between hover:bg-[var(--surface2)] transition-colors"
       >
         <div className="flex items-center gap-2">
-          <div className="text-[10px] font-semibold text-[#b0ada8] tracking-widest uppercase">
+          <div className="text-[10px] font-semibold text-[var(--ink4)] tracking-widest uppercase">
             RESOURCES
           </div>
           {currentSpec && (
@@ -307,14 +307,14 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
         </div>
         <div className="flex items-center gap-2">
           {normalizedCurrentSpec && (
-            <span className="text-[11px] text-[#6b6862] dark:text-[#a3a3a3] font-mono">
+            <span className="text-[11px] text-[var(--ink3)] font-mono">
               {formatMemory(normalizedCurrentSpec.memory_mb)} · {normalizedCurrentSpec.cpu_cores} cores
             </span>
           )}
           {isExpanded ? (
-            <ChevronUp className="w-4 h-4 text-[#b0ada8]" />
+            <ChevronUp className="w-4 h-4 text-[var(--ink4)]" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-[#b0ada8]" />
+            <ChevronDown className="w-4 h-4 text-[var(--ink4)]" />
           )}
         </div>
       </button>
@@ -342,7 +342,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
           {estimated && resourceMode === 'auto' && (
             <div className="field-panel p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-[#6b6862] dark:text-[#a3a3a3]">
+                <span className="text-[11px] text-[var(--ink3)] ">
                   Estimated for current config:
                 </span>
                 {estimated.tier && (
@@ -353,20 +353,20 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="flex items-center gap-1.5">
-                  <MemoryStick className="w-3 h-3 text-[#b0ada8]" />
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <MemoryStick className="w-3 h-3 text-[var(--ink4)]" />
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {formatMemory(estimated.memory_mb)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Cpu className="w-3 h-3 text-[#b0ada8]" />
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <Cpu className="w-3 h-3 text-[var(--ink4)]" />
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {estimated.cpu_cores} cores
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <HardDrive className="w-3 h-3 text-[#b0ada8]" />
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <HardDrive className="w-3 h-3 text-[var(--ink4)]" />
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {formatStorage(estimated.storage_mb)}
                   </span>
                 </div>
@@ -379,11 +379,11 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
             <div className="field-panel p-3 space-y-3">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-[#6b6862] dark:text-[#a3a3a3] flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--ink3)] flex items-center gap-1.5">
                     <MemoryStick className="w-3 h-3" />
                     Memory
                   </span>
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {formatMemory(normalizedCurrentSpec.memory_mb)}
                   </span>
                 </div>
@@ -396,7 +396,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
                   onChange={(e) => handleManualChange('memory_mb', parseInt(e.target.value))}
                   className="range-input w-full h-1.5 bg-[var(--surface2)] rounded-full appearance-none cursor-pointer"
                 />
-                <div className="flex justify-between text-[9px] text-[#b0ada8]">
+                <div className="flex justify-between text-[9px] text-[var(--ink4)]">
                   <span>8 GB</span>
                   <span>{formatMemory(effectiveMemoryMax)}</span>
                 </div>
@@ -404,11 +404,11 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-[#6b6862] dark:text-[#a3a3a3] flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--ink3)] flex items-center gap-1.5">
                     <Cpu className="w-3 h-3" />
                     CPU Cores
                   </span>
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {normalizedCurrentSpec.cpu_cores}
                   </span>
                 </div>
@@ -421,7 +421,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
                   onChange={(e) => handleManualChange('cpu_cores', parseFloat(e.target.value))}
                   className="range-input w-full h-1.5 bg-[var(--surface2)] rounded-full appearance-none cursor-pointer"
                 />
-                <div className="flex justify-between text-[9px] text-[#b0ada8]">
+                <div className="flex justify-between text-[9px] text-[var(--ink4)]">
                   <span>1</span>
                   <span>{hostResources?.total_cpu_cores || 16}</span>
                 </div>
@@ -429,11 +429,11 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-[#6b6862] dark:text-[#a3a3a3] flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--ink3)] flex items-center gap-1.5">
                     <HardDrive className="w-3 h-3" />
                     Storage
                   </span>
-                  <span className="text-[10px] font-mono text-[#1a1917] dark:text-[#f5f5f5]">
+                  <span className="text-[10px] font-mono text-[var(--ink)] ">
                     {formatStorage(normalizedCurrentSpec.storage_mb)}
                   </span>
                 </div>
@@ -446,7 +446,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
                   onChange={(e) => handleManualChange('storage_mb', parseInt(e.target.value))}
                   className="range-input w-full h-1.5 bg-[var(--surface2)] rounded-full appearance-none cursor-pointer"
                 />
-                <div className="flex justify-between text-[9px] text-[#b0ada8]">
+                <div className="flex justify-between text-[9px] text-[var(--ink4)]">
                   <span>256 MB</span>
                   <span>20 GB</span>
                 </div>
@@ -458,20 +458,20 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
           {hostResources && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#6b6862] dark:text-[#a3a3a3]">
+                <span className="text-[var(--ink3)] ">
                   Host capacity:
                 </span>
-                <span className="text-[#1a1917] dark:text-[#f5f5f5] font-mono">
+                <span className="text-[var(--ink)] font-mono">
                   {formatMemory(hostResources.available_memory_mb)} free / {formatMemory(hostResources.total_memory_mb)} total
                 </span>
               </div>
-              <div className="h-1.5 bg-[#e8e6e3] dark:bg-[#222] rounded-full overflow-hidden">
+              <div className="h-1.5 bg-[var(--line)] rounded-full overflow-hidden">
                 <div
                   className={`h-full ${usageColor} transition-all`}
                   style={{ width: `${usagePercent}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[9px] text-[#b0ada8]">
+              <div className="flex justify-between text-[9px] text-[var(--ink4)]">
                 <span>{usagePercent.toFixed(0)}% of total capacity</span>
                 {exceedsAvailable && (
                   <div className="flex flex-col items-end gap-1">
@@ -504,7 +504,7 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
           )}
 
           {/* Info about resource estimation */}
-          <div className="flex items-start gap-1.5 text-[9px] text-[#b0ada8]">
+          <div className="flex items-start gap-1.5 text-[9px] text-[var(--ink4)]">
             <Info className="w-3 h-3 mt-0.5 shrink-0" />
             <span>
               {resourceMode === 'auto'
@@ -514,13 +514,13 @@ const ResourceConfig: React.FC<ResourceConfigProps> = ({
           </div>
 
           {isLoading && (
-            <div className="text-[10px] text-[#b0ada8] text-center">
+            <div className="text-[10px] text-[var(--ink4)] text-center">
               Estimating resources...
             </div>
           )}
 
           {error && (
-            <div className="flex items-center gap-1.5 text-[10px] text-red-500">
+            <div className="flex items-center gap-1.5 text-[10px] text-[var(--red)]">
               <AlertTriangle className="w-3 h-3" />
               <span>{error}</span>
             </div>

@@ -6,7 +6,7 @@ import static org.junit.Assert.assertTrue;
 import java.lang.reflect.Method;
 import org.junit.Test;
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
@@ -49,7 +49,7 @@ public class AdmissionRejectionLifecycleTest {
     private CesTask task(SimulationManager manager) {
         new RejectingOrchestrator(manager);
         CesTask task = new CesTask(42);
-        task.setEdgeDevice(new DefaultComputingNode(manager, 1000, 1, 10000, 4096));
+        task.setEdgeDevice(new CesExecutionNode(manager, 1000, 1, 10000, 4096));
         task.startNetworkPhase(Task.NetworkPhase.DEVICE_TO_ORCHESTRATOR, 0);
         return task;
     }

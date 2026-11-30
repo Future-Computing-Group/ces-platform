@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import axios from 'axios';
 
 vi.mock('axios', () => ({
@@ -184,24 +184,20 @@ describe('App', () => {
     expect(screen.getByText('CONFIGURE')).toBeInTheDocument();
     expect(screen.getByText('RUN')).toBeInTheDocument();
     expect(screen.getByText('ANALYZE')).toBeInTheDocument();
-    expect(screen.getByText('Active Runs')).toBeInTheDocument();
-    expect(screen.getByText('Run History')).toBeInTheDocument();
-
-    // Verify new sidebar items (some labels like "Devices" may appear in both sidebar and control panel)
-    expect(screen.getByText('Scenario')).toBeInTheDocument();
-    expect(screen.getAllByText('Devices').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Pricing').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Workloads').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Compute')).toBeInTheDocument();
-    expect(screen.getByText('Compare')).toBeInTheDocument();
-    expect(screen.getAllByText('Evaluation').length).toBeGreaterThanOrEqual(1);
+    const primary = screen.getByRole('navigation', { name: 'Primary' });
+    for (const label of ['Scenario', 'Compute targets', 'Scientific workflows', 'Active runs', 'Run history', 'Evaluation', 'Compare runs']) {
+      expect(within(primary).getByRole('link', { name: label })).toBeInTheDocument();
+    }
+    // Devices, workloads and pricing are steps of the scenario, not separate pages.
+    expect(within(primary).queryByRole('link', { name: 'Devices' })).not.toBeInTheDocument();
   });
 
   it('shows the single-provider pricing selector by default', async () => {
+    window.history.pushState({}, '', '/scenario/economics');
     await act(async () => render(<App />));
 
-    expect(screen.getByText('Pricing model')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'DDPG' })).toBeInTheDocument();
+    expect(await screen.findByText('Pricing model')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^DDPG/ })).toBeInTheDocument();
     expect(screen.queryByText('Provider pricing')).not.toBeInTheDocument();
   });
 
@@ -360,13 +356,15 @@ describe('App', () => {
   it('shows the Oulu research identity in the app shell', async () => {
     await act(async () => render(<App />));
 
-    expect(screen.getByText('University of Oulu · Center for Applied Computing · Future Computing Group')).toBeInTheDocument();
-    expect(screen.getByText('Continuum Ecosystem Simulator')).toBeInTheDocument();
+    expect(screen.getByText('Future Computing Group')).toBeInTheDocument();
+    expect(screen.getByText('University of Oulu')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'CES home' })).toHaveAttribute('href', '/scenario');
   });
 
   it('shows both independent provider pricing rules after provider mode is enabled', async () => {
+    window.history.pushState({}, '', '/scenario/economics');
     await act(async () => render(<App />));
-    fireEvent.click(screen.getByLabelText('Enable two-provider broker'));
+    fireEvent.click(await screen.findByLabelText('Enable two-provider broker'));
     expect(screen.getAllByText('Provider A').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Provider B').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Fixed').length).toBeGreaterThan(0);
@@ -414,17 +412,41 @@ describe('App', () => {
     expect(screen.getByText('Run Locally')).toBeInTheDocument();
   });
 
+  it('shows the captured cause and fix when a submitted run fails on another page', async () => {
+    mockedAxios.get.mockImplementation((url: string) => {
+      if (url.includes('/failure-diagnostics')) return Promise.resolve({ data: { status: 'ready', data: {
+        failure: { cause: 'The shared quota rejected this run.', suggested_fix: 'Wait for capacity.' },
+      } } });
+      return Promise.resolve({ data: { status: 'success', data: [] } });
+    });
+    await act(async () => render(<App />));
+    await openRunReview();
+    await confirmRunReview();
+    await act(async () => { vi.advanceTimersByTime(4000); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The shared quota rejected this run. Suggested fix: Wait for capacity.');
+    expect(screen.getByRole('link', { name: 'View failure evidence' })).toHaveAttribute('href', '/simulations/new-exp');
+  });
+
+  it('submits the small fixed-price deployment-host default', async () => {
+    await act(async () => render(<App />));
+    expect(screen.getByLabelText('Target')).toHaveValue('local-default');
+    await openRunReview();
+    await confirmRunReview();
+    const call = mockedAxios.post.mock.calls.find(([url]) => url.includes('/api/queue'));
+    expect(call?.[1]).toMatchObject({ duration: 5, iterations: 1, device_count: 50, pricing_model: 'Fixed' });
+  });
+
   it('sends correct config parameters when starting simulation', async () => {
     await act(async () => render(<App />));
 
-    // Update duration input (default 60)
-    const durationInput = screen.getByDisplayValue('60');
+    // Update duration input (default 5)
+    const durationInput = screen.getByLabelText('Duration (min)');
     await act(async () => {
       fireEvent.change(durationInput, { target: { value: '120' } });
     });
 
-    // Update device count input (default 1000)
-    const deviceCountInput = screen.getByDisplayValue('1000');
+    // Update device count input (default 50)
+    const deviceCountInput = screen.getByDisplayValue('50');
     await act(async () => {
       fireEvent.change(deviceCountInput, { target: { value: '500' } });
     });

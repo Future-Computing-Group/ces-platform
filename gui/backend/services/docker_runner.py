@@ -19,22 +19,25 @@ from docker.types import Mount
 from docker.models.containers import Container
 
 from services.config_loader import (
-    get_container_bind_roots,
     get_container_data_root,
     get_default_docker_image,
     get_local_output_revision_root,
-    get_local_settings_dir,
 )
-from services.pricing_model import DDPG, STACKELBERG, LYAPUNOV, canonicalize_pricing_model, is_learning_pricing_model
+from services.pricing_model import (
+    DDPG,
+    STACKELBERG,
+    LYAPUNOV,
+    canonicalize_pricing_model,
+    is_learning_pricing_model,
+)
 from services.runtime_artifacts import (
     digest_from_reference,
     docker_repository,
     resolve_docker_reference,
 )
 
-
 # Centralized resource limits
-MIN_MEMORY_MB = 8192   # 8 GB minimum for all simulations
+MIN_MEMORY_MB = 8192  # 8 GB minimum for all simulations
 MAX_MEMORY_MB = 65536  # 64 GB maximum
 MIN_CPU = 1.0
 MAX_CPU = 32.0
@@ -47,13 +50,19 @@ def _get_client() -> docker.DockerClient:
     global _docker_client
     if _docker_client is None:
         base_url = os.getenv("DOCKER_HOST", None)  # default local unix socket
-        _docker_client = docker.from_env() if base_url is None else docker.DockerClient(base_url=base_url)
+        _docker_client = (
+            docker.from_env()
+            if base_url is None
+            else docker.DockerClient(base_url=base_url)
+        )
     return _docker_client
 
 
 def _image_repo_digest(image_obj: Any, requested_reference: str) -> str:
     """Return the best matching repository digest from a Docker SDK image."""
-    repo_digests = list((getattr(image_obj, "attrs", {}) or {}).get("RepoDigests") or [])
+    repo_digests = list(
+        (getattr(image_obj, "attrs", {}) or {}).get("RepoDigests") or []
+    )
     requested_repository = docker_repository(requested_reference)
     for repo_digest in repo_digests:
         if str(repo_digest).split("@", 1)[0] == requested_repository:
@@ -61,7 +70,9 @@ def _image_repo_digest(image_obj: Any, requested_reference: str) -> str:
     return ""
 
 
-def ensure_docker_image(config: Dict[str, Any], *, client: Any = None) -> tuple[str, str, str]:
+def ensure_docker_image(
+    config: Dict[str, Any], *, client: Any = None
+) -> tuple[str, str, str]:
     """Resolve, materialize, and verify the local Docker runtime image.
 
     Returns ``(reference, digest, cache_status)`` and updates ``config`` so the
@@ -89,7 +100,10 @@ def ensure_docker_image(config: Dict[str, Any], *, client: Any = None) -> tuple[
                 "Alternatively, configure an available registry runtime image."
             ) from None
         cache_status = "materialized"
-        print(f"[RuntimeArtifact] Docker image is not cached; pulling {reference}", flush=True)
+        print(
+            f"[RuntimeArtifact] Docker image is not cached; pulling {reference}",
+            flush=True,
+        )
         image_obj = docker_client.images.pull(reference)
 
     repo_digest = _image_repo_digest(image_obj, reference)
@@ -165,7 +179,9 @@ def _add_pretrained_server_aliases(model_root: str, experiment_id: str) -> None:
             if idx < 0:
                 continue
             _safe_symlink_alias(agent_dir, os.path.join(scenario_dir, f"server-{idx}"))
-            _safe_symlink_alias(agent_dir, os.path.join(scenario_dir, f"server-default-{idx}"))
+            _safe_symlink_alias(
+                agent_dir, os.path.join(scenario_dir, f"server-default-{idx}")
+            )
 
         # Single-agent fallback (common in centralized scenarios)
         if len(subdirs) == 1:
@@ -173,14 +189,19 @@ def _add_pretrained_server_aliases(model_root: str, experiment_id: str) -> None:
             _safe_symlink_alias(only, os.path.join(scenario_dir, "server-0"))
             _safe_symlink_alias(only, os.path.join(scenario_dir, "server-default-0"))
 
-    print(f"[{experiment_id}] Added pretrained model alias links for server naming compatibility", flush=True)
+    print(
+        f"[{experiment_id}] Added pretrained model alias links for server naming compatibility",
+        flush=True,
+    )
 
 
 def _is_learning_pricing_model(pricing_model) -> bool:
     return is_learning_pricing_model(pricing_model)
 
 
-def get_resource_limits_from_config(config: Dict[str, Any]) -> Tuple[Optional[float], Optional[int]]:
+def get_resource_limits_from_config(
+    config: Dict[str, Any],
+) -> Tuple[Optional[float], Optional[int]]:
     """
     Extract resource limits from simulation config.
 
@@ -199,17 +220,24 @@ def get_resource_limits_from_config(config: Dict[str, Any]) -> Tuple[Optional[fl
         # Use explicit resource specification
         cpu_limit = resource_spec.get("cpu_cores")
         mem_limit_mb = resource_spec.get("memory_mb")
-        print(f"[ResourceLimits] Using manual spec: {cpu_limit} CPUs, {mem_limit_mb} MB RAM", flush=True)
+        print(
+            f"[ResourceLimits] Using manual spec: {cpu_limit} CPUs, {mem_limit_mb} MB RAM",
+            flush=True,
+        )
     else:
         # Auto-estimate based on config parameters
         # Import here to avoid circular imports
         try:
             from services.resource_estimator import get_estimator
+
             estimator = get_estimator()
             spec = estimator.estimate(config)
             cpu_limit = spec.cpu_cores
             mem_limit_mb = spec.memory_mb
-            print(f"[ResourceLimits] Auto-estimated: {cpu_limit} CPUs, {mem_limit_mb} MB RAM (tier: {spec.tier})", flush=True)
+            print(
+                f"[ResourceLimits] Auto-estimated: {cpu_limit} CPUs, {mem_limit_mb} MB RAM (tier: {spec.tier})",
+                flush=True,
+            )
         except ImportError as e:
             # Fallback if resource_estimator not available
             print(f"[ResourceLimits] resource_estimator not available: {e}", flush=True)
@@ -217,7 +245,10 @@ def get_resource_limits_from_config(config: Dict[str, Any]) -> Tuple[Optional[fl
 
     # Default fallback if estimation failed or not manual
     if cpu_limit is None or mem_limit_mb is None:
-        pricing_model = canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG) or STACKELBERG
+        pricing_model = (
+            canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG)
+            or STACKELBERG
+        )
         device_count = config.get("device_count", 1000)
 
         # Base memory: 8GB minimum
@@ -276,25 +307,28 @@ def create_and_start_container(
 
     # Host paths
     # docker_runner.py is in gui/backend/services/, repo root is 3 levels up
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-
-    # Use the specifically prepared settings directory for this job
-    settings_dir = config.get("_exp_settings_dir")
-    if not settings_dir or not os.path.exists(settings_dir):
-        # Fallback to default if not provided (should not happen with new worker flow)
-        settings_dir = get_local_settings_dir(repo_root=repo_root)
+    repo_root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..")
+    )
 
     output_root = get_local_output_revision_root(repo_root=repo_root)
     os.makedirs(output_root, exist_ok=True)
 
-    exp_output_dir = config.get("_output_dir_hint") or os.path.join(output_root, f"exp_{experiment_id}")
+    exp_output_dir = config.get("_output_dir_hint") or os.path.join(
+        output_root, f"exp_{experiment_id}"
+    )
     os.makedirs(exp_output_dir, exist_ok=True)
 
-    exp_model_dir = config.get("_model_dir_hint") or os.path.join(output_root, f"models_{experiment_id}")
+    exp_model_dir = config.get("_model_dir_hint") or os.path.join(
+        output_root, f"models_{experiment_id}"
+    )
     os.makedirs(exp_model_dir, exist_ok=True)
 
     # Check for pretrained model path (DDPG only).
-    pricing_model = canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG) or STACKELBERG
+    pricing_model = (
+        canonicalize_pricing_model(config.get("pricing_model"), default=STACKELBERG)
+        or STACKELBERG
+    )
     pretrained_model_path = config.get("pretrained_model_path")
     if not _is_learning_pricing_model(pricing_model) and pretrained_model_path:
         print(
@@ -302,17 +336,23 @@ def create_and_start_container(
             flush=True,
         )
     elif pretrained_model_path and os.path.exists(pretrained_model_path):
-        print(f"[{experiment_id}] Copying pretrained models from: {pretrained_model_path}", flush=True)
+        print(
+            f"[{experiment_id}] Copying pretrained models from: {pretrained_model_path}",
+            flush=True,
+        )
 
         # Determine if the provided path is a scenario folder itself or a parent of scenario folders
-        dirname = os.path.basename(pretrained_model_path.rstrip('/'))
+        dirname = os.path.basename(pretrained_model_path.rstrip("/"))
         if dirname.startswith("scenario_"):
             # It's a single scenario folder, copy it as a subfolder of exp_model_dir
             dst = os.path.join(exp_model_dir, dirname)
             if os.path.exists(dst):
                 shutil.rmtree(dst)
             shutil.copytree(pretrained_model_path, dst)
-            print(f"[{experiment_id}] Copied single scenario folder: {dirname}", flush=True)
+            print(
+                f"[{experiment_id}] Copied single scenario folder: {dirname}",
+                flush=True,
+            )
         else:
             # Assume it's a parent folder containing multiple scenario folders
             for item in os.listdir(pretrained_model_path):
@@ -324,22 +364,29 @@ def create_and_start_container(
                     shutil.copytree(src, dst)
                 else:
                     shutil.copy2(src, dst)
-            print(f"[{experiment_id}] Pretrained models from parent folder copied successfully", flush=True)
+            print(
+                f"[{experiment_id}] Pretrained models from parent folder copied successfully",
+                flush=True,
+            )
 
         # Add aliases like dc1 -> server-0 to support current JSON topology naming.
         _add_pretrained_server_aliases(exp_model_dir, experiment_id)
 
-    # Mount the configured container root plus legacy aliases so local Docker
-    # stays in sync with remote launcher path resolution.
-    mounts = []
-    for root in get_container_bind_roots():
-        mounts.extend(
-            [
-                Mount(target=f"{root}/ces_settings", source=settings_dir, type="bind", read_only=True),
-                Mount(target=f"{root}/ces_output", source=exp_output_dir, type="bind", read_only=False),
-                Mount(target=f"{root}/ces_models", source=exp_model_dir, type="bind", read_only=False),
-            ]
-        )
+    root = get_container_data_root()
+    mounts = [
+        Mount(
+            target=f"{root}/ces_output",
+            source=exp_output_dir,
+            type="bind",
+            read_only=False,
+        ),
+        Mount(
+            target=f"{root}/ces_models",
+            source=exp_model_dir,
+            type="bind",
+            read_only=False,
+        ),
+    ]
 
     # Get resource limits: explicit params > config > auto-estimate
     if cpu_limit is None or mem_limit_mb is None:
@@ -365,27 +412,24 @@ def create_and_start_container(
     # We use a more conservative 66% for heap to leave ~34% for off-heap (ND4J/GCP/Direct)
     # and OS overhead. This specifically addresses OOM kills (-9) in pricing models.
     heap_size = int(mem_limit_mb * 0.66)
-    
+
     # Add ND4J/JavaCPP memory constraints to prevent off-heap runaway allocations
     # Max physical bytes set to 90% of container limit
     # Max bytes (off-heap) set to 30% of container limit
     max_physical = int(mem_limit_mb * 0.90)
     max_off_heap = int(mem_limit_mb * 0.30)
-    
+
     extra_jvm_opts = (
         f"-Dorg.bytedeco.javacpp.maxbytes={max_off_heap}m "
         f"-Dorg.bytedeco.javacpp.maxphysicalbytes={max_physical}m"
     )
-    
+
     java_opts = os.environ.get("JAVA_OPTS", f"-Xmx{heap_size}m {extra_jvm_opts}")
 
     # Build command / args contract
     # We delegate interpretation of config to container entrypoint.
     # Use existing CES_CONFIG_JSON if provided, otherwise generate from config.
-    ces_config_json = (
-        config.get("CES_CONFIG_JSON")
-        or config.get("EISIM_CONFIG_JSON")
-    )
+    ces_config_json = config.get("CES_CONFIG_JSON")
     if not ces_config_json:
         # Add resource info to config for logging/debugging
         config_with_resources = {
@@ -394,23 +438,22 @@ def create_and_start_container(
                 "memory_mb": mem_limit_mb,
                 "cpu_cores": cpu_limit,
                 "jvm_heap_mb": heap_size,
-            }
+            },
         }
         ces_config_json = json.dumps(config_with_resources)
 
     environment = {
         "CES_EXPERIMENT_ID": experiment_id,
-        "EISIM_EXPERIMENT_ID": experiment_id,
         "CES_CONFIG_JSON": ces_config_json,
-        "EISIM_CONFIG_JSON": ces_config_json,
         "CES_CONTAINER_DATA_ROOT": get_container_data_root(),
-        "EISIM_CONTAINER_DATA_ROOT": get_container_data_root(),
         "JAVA_OPTS": java_opts,
     }
 
-
     # Log resource allocation
-    print(f"[{experiment_id}] Resource allocation: {mem_limit_mb}MB RAM, {cpu_limit} CPU cores, JVM heap {heap_size}MB", flush=True)
+    print(
+        f"[{experiment_id}] Resource allocation: {mem_limit_mb}MB RAM, {cpu_limit} CPU cores, JVM heap {heap_size}MB",
+        flush=True,
+    )
 
     kwargs: Dict[str, Any] = {
         "image": image,

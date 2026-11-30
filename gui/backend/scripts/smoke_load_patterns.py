@@ -22,11 +22,9 @@ from glob import glob
 from pathlib import Path
 from typing import Dict, List, Sequence
 
-
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent.parent
 CES_ROOT = REPO_ROOT / "ces"
-CES_SETTINGS_ROOT = REPO_ROOT / "ces_settings"
 
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
@@ -157,25 +155,8 @@ def _run_java_with_config(config_path: Path, log_path: Path) -> None:
         )
     if process.returncode != 0:
         raise RuntimeError(
-            f"Java simulation failed for config {config_path}. "
-            f"See log: {log_path}"
+            f"Java simulation failed for config {config_path}. " f"See log: {log_path}"
         )
-
-
-def _resolve_settings_folder(topology: str, server_count: int) -> Path:
-    top = (topology or "C").strip().upper()
-    preferred = CES_SETTINGS_ROOT / f"settings_{top}_{server_count}servers"
-    if preferred.exists():
-        return preferred
-
-    fallback = CES_SETTINGS_ROOT / f"settings_{top}_20servers"
-    if fallback.exists():
-        return fallback
-
-    raise FileNotFoundError(
-        f"No settings folder found for topology '{top}'. "
-        f"Tried: {preferred} and {fallback}"
-    )
 
 
 def _build_java_config(
@@ -221,11 +202,8 @@ def _build_java_config(
     config = ConfigAdapter.from_dict(payload)
     ConfigAdapter.from_topology_data(config, coords, servers, connections, None)
 
-    settings_folder = _resolve_settings_folder(topology, server_count)
-    config.paths.settingsFolder = str(settings_folder) + "/"
     config.paths.outputFolder = str(output_dir) + "/"
     config.paths.modelFolder = str(model_dir) + "/"
-    config.paths.baseProperties = str(CES_SETTINGS_ROOT / "base_simulation_parameters.properties")
 
     return ConfigAdapter.to_json_for_java(config)
 
@@ -241,12 +219,22 @@ def _extract_result(
     row = _load_summary_row(summary_csv)
     return SmokeResult(
         pattern=pattern,
-        generated_tasks=_as_int(row.get("Number of generated tasks", "0"), "Number of generated tasks"),
-        successful_tasks=_as_int(row.get("Tasks successfully executed", "0"), "Tasks successfully executed"),
-        failed_delay_tasks=_as_int(row.get("Tasks failed (delay)", "0"), "Tasks failed (delay)"),
+        generated_tasks=_as_int(
+            row.get("Number of generated tasks", "0"), "Number of generated tasks"
+        ),
+        successful_tasks=_as_int(
+            row.get("Tasks successfully executed", "0"), "Tasks successfully executed"
+        ),
+        failed_delay_tasks=_as_int(
+            row.get("Tasks failed (delay)", "0"), "Tasks failed (delay)"
+        ),
         total_profit=_as_float(row.get("Total Profit", "0"), "Total Profit"),
-        avg_user_utility=_as_float(row.get("Average User Utility", "0"), "Average User Utility"),
-        active_ues=_as_int(row.get("Active UE Population", "0"), "Active UE Population"),
+        avg_user_utility=_as_float(
+            row.get("Average User Utility", "0"), "Average User Utility"
+        ),
+        active_ues=_as_int(
+            row.get("Active UE Population", "0"), "Active UE Population"
+        ),
         output_dir=str(run_dir),
         summary_csv=str(summary_csv),
         metrics_csv=str(metrics_csv),
@@ -270,7 +258,9 @@ def _validate_results(results: Sequence[SmokeResult]) -> None:
         if result.generated_tasks <= 0:
             raise RuntimeError(f"Pattern '{result.pattern}' generated no tasks")
         if result.active_ues <= 0:
-            raise RuntimeError(f"Pattern '{result.pattern}' reported non-positive active UE population")
+            raise RuntimeError(
+                f"Pattern '{result.pattern}' reported non-positive active UE population"
+            )
 
 
 def _write_summary(run_root: Path, results: Sequence[SmokeResult]) -> None:
@@ -290,7 +280,9 @@ def _write_summary(run_root: Path, results: Sequence[SmokeResult]) -> None:
 def _print_table(results: Sequence[SmokeResult]) -> None:
     print("")
     print("Pattern Smoke Results")
-    print("pattern, generated_tasks, successful_tasks, failed_delay_tasks, total_profit, avg_user_utility, active_ues")
+    print(
+        "pattern, generated_tasks, successful_tasks, failed_delay_tasks, total_profit, avg_user_utility, active_ues"
+    )
     for r in results:
         print(
             f"{r.pattern}, {r.generated_tasks}, {r.successful_tasks}, "
@@ -340,8 +332,12 @@ def run_smoke(
         log_path = run_root / "logs" / f"{pattern}.log"
         print(f"[{pattern}] running...")
         _run_java_with_config(config_path, log_path)
-        run_dir, summary_csv, metrics_csv, queue_csv = _find_required_outputs(pattern_out_dir)
-        result = _extract_result(pattern, run_dir, summary_csv, metrics_csv, queue_csv, log_path)
+        run_dir, summary_csv, metrics_csv, queue_csv = _find_required_outputs(
+            pattern_out_dir
+        )
+        result = _extract_result(
+            pattern, run_dir, summary_csv, metrics_csv, queue_csv, log_path
+        )
         results.append(result)
         print(
             f"[{pattern}] done: generated_tasks={result.generated_tasks}, "

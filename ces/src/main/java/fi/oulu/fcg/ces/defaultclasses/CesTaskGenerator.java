@@ -9,12 +9,12 @@ import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
 import fi.oulu.fcg.ces.core.taskgenerator.TaskGenerator;
-import fi.oulu.fcg.ces.core.taskgenerator.TaskTraceEntry;
+import fi.oulu.fcg.ces.extensions.trace.TaskTraceEntry;
 
 /**
  * Generates all the tasks according to the application types and usage
  * percentages specified in
- * applications.xml setting file.
+ * JSON configuration.
  * 
  * @author Henna Kokkonen
  * 

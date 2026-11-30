@@ -23,16 +23,13 @@ import {
   parseScenarioDocument,
 } from './scenario/document';
 
-const TopologyConfig = lazy(() => import('./components/TopologyConfig'));
+const ScenarioWorkspace = lazy(() => import('./components/scenario/ScenarioWorkspace'));
 const TrainingDashboard = lazy(() => import('./components/TrainingDashboard'));
 const ComputeConfig = lazy(() => import('./components/ComputeConfig'));
 const EvaluationResults = lazy(() => import('./components/EvaluationResults'));
 const SimulationDetail = lazy(() => import('./components/SimulationDetail'));
 const ExperimentHistory = lazy(() => import('./components/ExperimentHistory'));
 const SimulationCompare = lazy(() => import('./components/SimulationCompare'));
-const NetworkDeviceConfig = lazy(() => import('./components/NetworkDeviceConfig'));
-const ApplicationsConfig = lazy(() => import('./components/ApplicationsConfig'));
-const PricingConfigPage = lazy(() => import('./components/PricingConfigPage'));
 const ScientificWorkflow = lazy(() => import('./components/ScientificWorkflow'));
 
 export interface HomoConfig {
@@ -403,14 +400,15 @@ export interface ActiveJob {
 export interface UserNotice {
   tone: 'info' | 'success' | 'error';
   message: string;
+  href?: string;
 }
 
 const DEFAULT_COMPUTE_TARGETS = createDefaultComputeTargets();
 
 const PlaceholderView = ({ title }: { title: string }) => (
   <div className="p-8">
-    <h2 className="text-2xl font-semibold text-[#1a1917] dark:text-[#f5f5f5] mb-6 uppercase tracking-wider text-sm">{title}</h2>
-    <div className="border border-[#e8e6e3] dark:border-[#222] border-dashed rounded-xl p-12 text-center text-[#b0ada8]">
+    <h1 className="page-title mb-6">{title}</h1>
+    <div className="border border-[var(--line)] border-dashed rounded-[var(--radius-card)] p-12 text-center text-[var(--ink4)]">
       Content for {title} goes here.
     </div>
   </div>
@@ -443,8 +441,8 @@ const AppContent = () => {
     orchestration: 'EDGE_ONLY',
     serverCount: 20 as number | 'Custom',
     customServerCount: 50,
-    pricingModel: 'DDPG',
-    pricingCategory: 'rl',
+    pricingModel: 'Fixed',
+    pricingCategory: 'classic',
     executionMode: 'both',
     seed: 42,
     ddpgConfig: {
@@ -536,13 +534,13 @@ const AppContent = () => {
     selectedTargetId: initialTargetPreferences.selectedTargetId,
     targetCheckResults: {},
     publicationEvidenceRequired: false,
-    duration: 60,
+    duration: 5,
     iterations: 1,
     parallelSimulation: false,
     updateInterval: 1.0,
     simBatchSize: 100,
     waitForAllTasks: true,
-    deviceCount: 1000,
+    deviceCount: 50,
     resourceMode: 'auto',
     resourceSpec: null,
     networkConfig: {
@@ -676,6 +674,20 @@ const AppContent = () => {
               currentIds.includes(a.id) && (a.status === 'running' || a.status === 'queued')
             );
             if (!stillRunning) {
+              // Surface failures even when the user is viewing another workspace page.
+              for (const finishedId of currentIds) {
+                try {
+                  const failure = await axios.get(`${BACKEND_URL}/api/queue/${finishedId}/failure-diagnostics`);
+                  if (failure.data?.status === 'ready' && failure.data.data?.failure) {
+                    const diagnosis = failure.data.data.failure;
+                    setNotice({ tone: 'error',
+                      message: `${diagnosis.cause} Suggested fix: ${diagnosis.suggested_fix}`,
+                      href: `/simulations/${finishedId}`,
+                    });
+                    break;
+                  }
+                } catch { /* The detail page retries automatic diagnosis retrieval. */ }
+              }
               setRunning(false);
               setExpIds([]);
               setActiveJob(null);
@@ -888,18 +900,27 @@ const AppContent = () => {
         />
         <Suspense fallback={<div className="route-loading" role="status">Loading workspace…</div>}>
           <Routes>
-          <Route path="/" element={<TopologyConfig sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} />} />
-          <Route path="/scenario" element={<TopologyConfig sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} />} />
+          <Route path="/" element={<Navigate to="/scenario/infrastructure" replace />} />
+          <Route path="/scenario/:step?" element={(
+            <ScenarioWorkspace
+              sharedConfig={sharedConfig}
+              setSharedConfig={setSharedConfig}
+              evidenceState={evidenceState}
+              onVerify={verifyConfiguration}
+              onStart={startSimulation}
+              isSubmitting={isSubmitting}
+            />
+          )} />
           <Route path="/config/compute" element={<ComputeConfig sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} systemDefaults={systemDefaults} />} />
           <Route path="/results/charts" element={<TrainingDashboard expIds={expIds} setRunning={setRunning} />} />
           <Route path="/results/evaluation" element={<EvaluationResults />} />
           <Route path="/results/history" element={<ExperimentHistory />} />
-
           <Route path="/simulations/:id" element={<SimulationDetail />} />
           <Route path="/compare" element={<SimulationCompare />} />
-          <Route path="/config/devices" element={<NetworkDeviceConfig sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} />} />
-          <Route path="/config/pricing" element={<PricingConfigPage sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} />} />
-          <Route path="/config/tasks" element={<ApplicationsConfig sharedConfig={sharedConfig} setSharedConfig={setSharedConfig} />} />
+          {/* Earlier standalone configuration pages now live inside the scenario steps. */}
+          <Route path="/config/devices" element={<Navigate to="/scenario/workload" replace />} />
+          <Route path="/config/tasks" element={<Navigate to="/scenario/workload" replace />} />
+          <Route path="/config/pricing" element={<Navigate to="/scenario/economics" replace />} />
           <Route path="/workflows" element={<ScientificWorkflow />} />
           <Route path="/config/*" element={<PlaceholderView title="Configuration Settings" />} />
           <Route path="/results/*" element={<PlaceholderView title="Results & Evaluation" />} />

@@ -12,7 +12,10 @@ def test_pvc_relative_path_requires_path_inside_mount(monkeypatch, tmp_path):
     target.mkdir(parents=True)
     monkeypatch.setenv("CES_OPENSHIFT_PVC_MOUNT", str(pvc))
 
-    assert openshift_runner._pvc_relative_path(str(target)) == "ces_output/revision/run/output"
+    assert (
+        openshift_runner._pvc_relative_path(str(target))
+        == "ces_output/revision/run/output"
+    )
 
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -34,9 +37,8 @@ def test_build_job_manifest_mounts_pvc_subpaths(monkeypatch):
             "pricing_model": "DDPG",
             "server_count": 20,
             "device_count": 1000,
-            "CES_CONFIG_JSON": "{\"version\":\"1.0\"}",
+            "CES_CONFIG_JSON": '{"version":"1.0"}',
         },
-        settings_sub_path="openshift_jobs/0fa3d73e/settings",
         output_sub_path="ces_output/revision/manual/run/output",
         model_sub_path="ces_output/revision/manual/run/models",
     )
@@ -45,11 +47,17 @@ def test_build_job_manifest_mounts_pvc_subpaths(monkeypatch):
     assert manifest["metadata"]["name"].startswith("ces-sim-0fa3d73e")
     container = manifest["spec"]["template"]["spec"]["containers"][0]
     assert container["image"].endswith("/eisim-simulation:latest")
-    mounts = {mount["mountPath"]: mount["subPath"] for mount in container["volumeMounts"]}
-    assert mounts["/tmp/ces/ces_settings"] == "openshift_jobs/0fa3d73e/settings"
+    mounts = {
+        mount["mountPath"]: mount["subPath"] for mount in container["volumeMounts"]
+    }
     assert mounts["/tmp/ces/ces_output"] == "ces_output/revision/manual/run/output"
     assert mounts["/tmp/ces/ces_models"] == "ces_output/revision/manual/run/models"
-    assert manifest["spec"]["template"]["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"] == "eisim-backend-data"
+    assert (
+        manifest["spec"]["template"]["spec"]["volumes"][0]["persistentVolumeClaim"][
+            "claimName"
+        ]
+        == "eisim-backend-data"
+    )
 
 
 def test_publication_job_uses_request_digest_instead_of_deployment_tag(monkeypatch):
@@ -68,7 +76,6 @@ def test_publication_job_uses_request_digest_instead_of_deployment_tag(monkeypat
             "container_image": "ghcr.io/future-computing-group/ces-sim:ignored-tag",
             "container_digest": f"sha256:{digest}",
         },
-        settings_sub_path="settings",
         output_sub_path="output",
         model_sub_path="models",
     )
@@ -94,7 +101,6 @@ def test_publication_job_rejects_mutable_or_conflicting_image_identity(monkeypat
         openshift_runner.build_job_manifest(
             experiment_id="mutable-image",
             config=base,
-            settings_sub_path="settings",
             output_sub_path="output",
             model_sub_path="models",
         )
@@ -111,7 +117,6 @@ def test_publication_job_rejects_mutable_or_conflicting_image_identity(monkeypat
         openshift_runner.build_job_manifest(
             experiment_id="conflicting-image",
             config=conflicting,
-            settings_sub_path="settings",
             output_sub_path="output",
             model_sub_path="models",
         )
@@ -126,7 +131,6 @@ def test_job_adds_only_valid_configured_image_pull_secret_names(monkeypatch):
     manifest = openshift_runner.build_job_manifest(
         experiment_id="pull-secret",
         config={"pricing_model": "Fixed"},
-        settings_sub_path="settings",
         output_sub_path="output",
         model_sub_path="models",
     )
@@ -142,7 +146,6 @@ def test_job_adds_only_valid_configured_image_pull_secret_names(monkeypatch):
         openshift_runner.build_job_manifest(
             experiment_id="bad-secret-name",
             config={"pricing_model": "Fixed"},
-            settings_sub_path="settings",
             output_sub_path="output",
             model_sub_path="models",
         )
@@ -162,7 +165,6 @@ def test_build_job_manifest_clamps_resources_for_openshift_quota(monkeypatch):
             "duration": 60,
             "iterations": 1,
         },
-        settings_sub_path="settings",
         output_sub_path="output",
         model_sub_path="models",
     )
@@ -184,7 +186,6 @@ def test_quota_admission_fails_before_job_creation(monkeypatch):
     manifest = openshift_runner.build_job_manifest(
         experiment_id="quota-failure",
         config={"pricing_model": "Fixed", "resource_mode": "auto"},
-        settings_sub_path="settings",
         output_sub_path="output",
         model_sub_path="models",
     )
@@ -201,7 +202,10 @@ def test_quota_admission_fails_before_job_creation(monkeypatch):
                         "status": {
                             "total": {
                                 "hard": {"limits.cpu": "4", "limits.memory": "16Gi"},
-                                "used": {"limits.cpu": "3500m", "limits.memory": "12Gi"},
+                                "used": {
+                                    "limits.cpu": "3500m",
+                                    "limits.memory": "12Gi",
+                                },
                             }
                         },
                     }
@@ -210,7 +214,9 @@ def test_quota_admission_fails_before_job_creation(monkeypatch):
         raise AssertionError(path)
 
     monkeypatch.setattr(openshift_runner, "_request", fake_request)
-    with pytest.raises(openshift_runner.OpenShiftRunnerError, match="quota admission") as exc:
+    with pytest.raises(
+        openshift_runner.OpenShiftRunnerError, match="quota admission"
+    ) as exc:
         openshift_runner._validate_job_quota("eisim-gui", manifest)
     assert "500m CPU available" in str(exc.value)
     assert "4096 MiB memory available" in str(exc.value)
@@ -239,7 +245,9 @@ def test_pod_creation_timeout_includes_openshift_warning(monkeypatch):
 
     monotonic_values = iter([0.0, 0.0, 2.0])
     monkeypatch.setattr(openshift_runner, "_request", fake_request)
-    monkeypatch.setattr(openshift_runner.time, "monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr(
+        openshift_runner.time, "monotonic", lambda: next(monotonic_values)
+    )
     monkeypatch.setattr(openshift_runner.time, "sleep", lambda _seconds: None)
 
     with pytest.raises(openshift_runner.OpenShiftRunnerError, match="exceeded quota"):
@@ -247,63 +255,137 @@ def test_pod_creation_timeout_includes_openshift_warning(monkeypatch):
     assert calls["pods"] == 1
 
 
-def test_prepare_job_inputs_copies_settings_and_pretrained(monkeypatch, tmp_path):
-    repo = tmp_path / "repo"
-    settings = repo / "ces_settings"
-    settings.mkdir(parents=True)
-    (settings / "simulation_parameters.properties").write_text("x=1\n", encoding="utf-8")
+def test_prepare_job_inputs_only_stages_outputs_and_pretrained(monkeypatch, tmp_path):
 
     pvc = tmp_path / "pvc"
     output_dir = pvc / "ces_output" / "revision" / "case" / "output"
     model_dir = pvc / "ces_output" / "revision" / "case" / "models"
-    pretrained = pvc / "trained" / "case" / "models" / "checkpoint" / "scenario_1" / "dc1"
+    pretrained = (
+        pvc / "trained" / "case" / "models" / "checkpoint" / "scenario_1" / "dc1"
+    )
     pretrained.mkdir(parents=True)
     (pretrained / "actor.zip").write_text("actor", encoding="utf-8")
 
     monkeypatch.setenv("CES_OPENSHIFT_PVC_MOUNT", str(pvc))
 
-    settings_sub, output_sub, model_sub = openshift_runner.prepare_job_inputs(
+    output_sub, model_sub = openshift_runner.prepare_job_inputs(
         experiment_id="exp-1",
         config={
-            "_exp_settings_dir": str(settings),
             "pricing_model": "DDPG",
             "pretrained_model_path": str(pretrained.parents[1]),
         },
-        repo_root=str(repo),
         output_dir=str(output_dir),
         model_dir=str(model_dir),
     )
 
-    assert settings_sub == "openshift_jobs/exp-1/settings"
     assert output_sub == "ces_output/revision/case/output"
     assert model_sub == "ces_output/revision/case/models"
-    assert (pvc / settings_sub / "simulation_parameters.properties").is_file()
+    assert not (pvc / "openshift_jobs").exists()
     assert (model_dir / "scenario_1" / "dc1" / "actor.zip").is_file()
     assert (model_dir / "scenario_1" / "server-0").exists()
 
-@pytest.mark.parametrize('field', ['container_image', 'docker_image'])
+
+@pytest.mark.parametrize("field", ["container_image", "docker_image"])
 def test_auto_laptop_image_uses_cluster_runtime(monkeypatch, field):
-    monkeypatch.setenv('CES_OPENSHIFT_SIM_IMAGE', 'registry.cluster/ces:latest')
-    assert openshift_runner._job_image({field: 'ces-sim:latest'}) == 'registry.cluster/ces:latest'
-    assert openshift_runner._job_image({field: 'ces-sim:latest', 'runtime_artifact_mode': 'advanced'}) == 'ces-sim:latest'
+    monkeypatch.setenv("CES_OPENSHIFT_SIM_IMAGE", "registry.cluster/ces:latest")
+    assert (
+        openshift_runner._job_image({field: "ces-sim:latest"})
+        == "registry.cluster/ces:latest"
+    )
+    assert (
+        openshift_runner._job_image(
+            {field: "ces-sim:latest", "runtime_artifact_mode": "advanced"}
+        )
+        == "ces-sim:latest"
+    )
 
 
-@pytest.mark.parametrize('reason', ['ErrImagePull', 'ImagePullBackOff', 'CreateContainerConfigError'])
+@pytest.mark.parametrize(
+    "reason", ["ErrImagePull", "ImagePullBackOff", "CreateContainerConfigError"]
+)
 def test_run_job_reports_startup_failure_and_cleans_up(monkeypatch, reason):
-    monkeypatch.setattr(openshift_runner, 'prepare_job_inputs', lambda **kwargs: ('settings', 'output', 'models'))
-    monkeypatch.setattr(openshift_runner, '_namespace', lambda: 'eisim-gui')
-    monkeypatch.setattr(openshift_runner, '_validate_job_quota', lambda *args: None)
-    monkeypatch.setattr(openshift_runner, '_wait_for_job_pod', lambda *args: 'pod')
-    monkeypatch.delenv('CES_OPENSHIFT_KEEP_JOBS', raising=False)
+    monkeypatch.setattr(
+        openshift_runner, "prepare_job_inputs", lambda **kwargs: ("output", "models")
+    )
+    monkeypatch.setattr(openshift_runner, "_namespace", lambda: "eisim-gui")
+    monkeypatch.setattr(
+        openshift_runner, "_validate_job_quota", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(openshift_runner, "_wait_for_job_pod", lambda *args: "pod")
+    monkeypatch.delenv("CES_OPENSHIFT_KEEP_JOBS", raising=False)
     requests = []
+
     def request(method, path, *args):
         requests.append((method, path))
-        return {'status': {'containerStatuses': [{'name': 'simulation', 'state': {
-            'waiting': {'reason': reason, 'message': 'registry denied image'}
-        }}]}}
-    monkeypatch.setattr(openshift_runner, '_request', request)
-    monkeypatch.setattr(openshift_runner, '_log_request', lambda *args: pytest.fail('Logs requested before startup'))
+        return {
+            "status": {
+                "containerStatuses": [
+                    {
+                        "name": "simulation",
+                        "state": {
+                            "waiting": {
+                                "reason": reason,
+                                "message": "registry denied image",
+                            }
+                        },
+                    }
+                ]
+            }
+        }
+
+    monkeypatch.setattr(openshift_runner, "_request", request)
+    monkeypatch.setattr(
+        openshift_runner,
+        "_log_request",
+        lambda *args: pytest.fail("Logs requested before startup"),
+    )
     with pytest.raises(openshift_runner.OpenShiftRunnerError, match=reason):
-        openshift_runner.run_job(experiment_id='startup-test', config={'CES_CONFIG_JSON': '{}'},
-            repo_root='/repo', output_dir='/output', model_dir='/models', log=lambda line: None)
-    assert requests[-1][0] == 'DELETE'
+        openshift_runner.run_job(
+            experiment_id="startup-test",
+            config={"CES_CONFIG_JSON": "{}"},
+            output_dir="/output",
+            model_dir="/models",
+            log=lambda line: None,
+        )
+    assert requests[-1][0] == "DELETE"
+
+
+def test_termination_reason_is_captured_before_job_cleanup(monkeypatch):
+    monkeypatch.setattr(
+        openshift_runner, "prepare_job_inputs", lambda **kwargs: ("output", "models")
+    )
+    monkeypatch.setattr(openshift_runner, "_namespace", lambda: "eisim-gui")
+    monkeypatch.setattr(
+        openshift_runner, "_validate_job_quota", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(openshift_runner, "_wait_for_job_pod", lambda *args: "pod")
+    monkeypatch.setattr(openshift_runner, "_log_request", lambda *args: "")
+    requests = []
+
+    def request(method, path, *args):
+        requests.append((method, path))
+        return {
+            "status": {
+                "containerStatuses": [
+                    {
+                        "name": "simulation",
+                        "state": {
+                            "terminated": {"exitCode": 137, "reason": "OOMKilled"}
+                        },
+                    }
+                ]
+            }
+        }
+
+    monkeypatch.setattr(openshift_runner, "_request", request)
+    lines = []
+    code = openshift_runner.run_job(
+        experiment_id="oom-test",
+        config={},
+        output_dir="/output",
+        model_dir="/models",
+        log=lines.append,
+    )
+    assert code == 137
+    assert any("reason=OOMKilled" in line for line in lines)
+    assert requests[-1][0] == "DELETE"

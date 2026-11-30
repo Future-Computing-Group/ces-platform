@@ -25,6 +25,31 @@ interface LayoutProps {
     onImport: () => void;
 }
 
+const ROUTE_LABELS: Record<string, string[]> = {
+    '/scenario/infrastructure': ['Scenario', 'Infrastructure'],
+    '/scenario/workload': ['Scenario', 'Workload'],
+    '/scenario/placement': ['Scenario', 'Placement & SLOs'],
+    '/scenario/economics': ['Scenario', 'Economics & carbon'],
+    '/scenario/review': ['Scenario', 'Review & run'],
+    '/config/compute': ['Compute targets'],
+    '/workflows': ['Scientific workflows'],
+    '/results/charts': ['Active runs'],
+    '/results/history': ['Run history'],
+    '/results/evaluation': ['Evaluation'],
+    '/compare': ['Compare runs'],
+};
+
+/** Human-readable breadcrumb for the current route. */
+export function breadcrumbFor(pathname: string): string[] {
+    const path = pathname.replace(/\/+$/, '') || '/';
+    if (ROUTE_LABELS[path]) return ROUTE_LABELS[path];
+    if (path === '/' || path.startsWith('/scenario')) return ['Scenario'];
+    const run = path.match(/^\/simulations\/([^/]+)/);
+    if (run) return ['Runs', decodeURIComponent(run[1])];
+    const segments = path.split('/').filter(Boolean);
+    return segments.map(s => s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' '));
+}
+
 /** Returns true when viewport matches the given media query. */
 function useMediaQuery(query: string): boolean {
     const [matches, setMatches] = useState(() => {
@@ -62,10 +87,7 @@ const Layout: React.FC<LayoutProps> = ({
     onImport,
 }) => {
     const location = useLocation();
-    const segments = location.pathname.split('/').filter(Boolean);
-    const breadcrumb = segments.length > 0
-        ? segments.map(s => s.charAt(0).toUpperCase() + s.slice(1))
-        : ['Deployment Management'];
+    const breadcrumb = breadcrumbFor(location.pathname);
 
     // Three persistent columns need enough room for scientific forms and the
     // topology canvas. At compact laptop/tablet widths, drawers preserve a
@@ -142,7 +164,7 @@ const Layout: React.FC<LayoutProps> = ({
                 )}
 
                 {/* Main content */}
-                <main id="main-content" tabIndex={-1} className="app-main flex-1 min-w-0 overflow-y-auto page-transition px-4 py-4 md:px-5 md:py-5 xl:px-6 xl:py-5">
+                <main id="main-content" tabIndex={-1} className="app-main flex-1 min-w-0 overflow-y-auto page-transition px-4 py-5 md:px-8 md:py-7">
                     {children}
                 </main>
 

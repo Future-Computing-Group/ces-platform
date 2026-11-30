@@ -18,10 +18,9 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EXPERIMENTS_ROOT = REPO_ROOT / "experiments"
-TOOLS_ROOT = REPO_ROOT / "tools"
+RQ1_RUNNERS_ROOT = REPO_ROOT / "tools/rq1"
 
 
 @dataclass(frozen=True)
@@ -43,26 +42,45 @@ class RunnerSpec:
 
 
 COMMON_CLASSES = InputSpec(
-    "classes", "--classes", "Compiled Java classes", help="Isolated compiled CES classes directory."
+    "classes",
+    "--classes",
+    "Compiled Java classes",
+    help="Isolated compiled CES classes directory.",
 )
 COMMON_DEPENDENCIES = InputSpec(
-    "dependencies", "--dependencies", "Dependency directory", help="Pinned Java dependency directory."
+    "dependencies",
+    "--dependencies",
+    "Dependency directory",
+    help="Pinned Java dependency directory.",
 )
 COMMON_JAVA = InputSpec(
-    "java", "--java", "Java executable", kind="executable", default="java",
-    help="Pinned Java executable used by the protocol runner."
+    "java",
+    "--java",
+    "Java executable",
+    kind="executable",
+    default="java",
+    help="Pinned Java executable used by the protocol runner.",
 )
 COMMON_OUTPUT = InputSpec(
-    "output", "--output", "Campaign output", kind="output_path",
-    help="Campaign directory. Existing directories are accepted only for runners with an explicit resume contract."
+    "output",
+    "--output",
+    "Campaign output",
+    kind="output_path",
+    help="Campaign directory. Existing directories are accepted only for runners with an explicit resume contract.",
 )
 COMMON_ENDPOINT = InputSpec(
-    "endpoint", "--endpoint", "Physical-agent endpoint", kind="url",
-    help="HTTP(S) endpoint of the measured physical agent."
+    "endpoint",
+    "--endpoint",
+    "Physical-agent endpoint",
+    kind="url",
+    help="HTTP(S) endpoint of the measured physical agent.",
 )
 COMMON_TOKEN_FILE = InputSpec(
-    "token_file", "--token-file", "Token file", kind="secret_path",
-    help="Local file containing the bearer token. Its contents are never returned or stored in the plan."
+    "token_file",
+    "--token-file",
+    "Token file",
+    kind="secret_path",
+    help="Local file containing the bearer token. Its contents are never returned or stored in the plan.",
 )
 
 
@@ -88,7 +106,10 @@ RUNNERS: dict[str, RunnerSpec] = {
             COMMON_TOKEN_FILE,
             COMMON_CLASSES,
             InputSpec(
-                "dependencies", "--dependencies", "Dependency directory", required=False,
+                "dependencies",
+                "--dependencies",
+                "Dependency directory",
+                required=False,
                 help="Pinned Java dependencies; omitted only when the runner's sibling-lib default is intentional.",
             ),
             COMMON_JAVA,
@@ -104,7 +125,10 @@ RUNNERS: dict[str, RunnerSpec] = {
             COMMON_TOKEN_FILE,
             COMMON_CLASSES,
             InputSpec(
-                "dependencies", "--dependencies", "Dependency directory", required=False,
+                "dependencies",
+                "--dependencies",
+                "Dependency directory",
+                required=False,
                 help="Pinned Java dependencies; omitted only when the runner's sibling-lib default is intentional.",
             ),
             COMMON_JAVA,
@@ -118,7 +142,13 @@ RUNNERS: dict[str, RunnerSpec] = {
             COMMON_OUTPUT,
             COMMON_CLASSES,
             COMMON_JAVA,
-            InputSpec("freeze_only", "--freeze-only", "Freeze only", kind="boolean", required=False),
+            InputSpec(
+                "freeze_only",
+                "--freeze-only",
+                "Freeze only",
+                kind="boolean",
+                required=False,
+            ),
         ),
         "Offline joint-Markov replay. Freeze-only creates the calibration without evaluation.",
     ),
@@ -130,7 +160,13 @@ RUNNERS: dict[str, RunnerSpec] = {
             COMMON_CLASSES,
             COMMON_DEPENDENCIES,
             COMMON_JAVA,
-            InputSpec("limit_cells", "--limit-cells", "Pilot cell limit", kind="positive_integer", required=False),
+            InputSpec(
+                "limit_cells",
+                "--limit-cells",
+                "Pilot cell limit",
+                kind="positive_integer",
+                required=False,
+            ),
         ),
         "Development-only controlled-network pilot; the protocol forbids publication claims.",
     ),
@@ -138,7 +174,11 @@ RUNNERS: dict[str, RunnerSpec] = {
         "run_rq1_v12_compute_holdout.py",
         (
             COMMON_OUTPUT,
-            InputSpec("calibration_source", "--calibration-source", "Frozen calibration source"),
+            InputSpec(
+                "calibration_source",
+                "--calibration-source",
+                "Frozen calibration source",
+            ),
             COMMON_ENDPOINT,
             COMMON_TOKEN_FILE,
             COMMON_CLASSES,
@@ -177,7 +217,10 @@ def _protocol_state(document: dict[str, Any]) -> str:
     status = str(document.get("status", "")).upper()
     if "DEVELOPMENT" in status or document.get("frozenBeforeHoldout") is False:
         return "development"
-    if document.get("frozenBeforeHoldout") is True or document.get("frozenBeforeEvaluation") is True:
+    if (
+        document.get("frozenBeforeHoldout") is True
+        or document.get("frozenBeforeEvaluation") is True
+    ):
         return "frozen"
     if document.get("promotionRule") or document.get("failurePolicy"):
         return "registered"
@@ -185,7 +228,12 @@ def _protocol_state(document: dict[str, Any]) -> str:
 
 
 def _claim_boundary(document: dict[str, Any]) -> str:
-    for key in ("claimBoundary", "scientificBoundary", "promotionRule", "failurePolicy"):
+    for key in (
+        "claimBoundary",
+        "scientificBoundary",
+        "promotionRule",
+        "failurePolicy",
+    ):
         value = document.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
@@ -196,7 +244,10 @@ def _dimension_summary(document: dict[str, Any]) -> list[dict[str, Any]]:
     dimensions: list[dict[str, Any]] = []
     applications = document.get("applications")
     if isinstance(applications, dict):
-        cells = sum(len(value) if isinstance(value, list) else 1 for value in applications.values())
+        cells = sum(
+            len(value) if isinstance(value, list) else 1
+            for value in applications.values()
+        )
         dimensions.append({"label": "Application/size strata", "value": cells})
     for key, label in (
         ("loads", "Offered loads"),
@@ -213,7 +264,9 @@ def _dimension_summary(document: dict[str, Any]) -> list[dict[str, Any]]:
         for key in ("tracesPerStratum", "tasksPerTrace", "seedBase"):
             if key in section:
                 label = re.sub(r"(?<!^)(?=[A-Z])", " ", key).lower()
-                dimensions.append({"label": f"{section_name.title()} {label}", "value": section[key]})
+                dimensions.append(
+                    {"label": f"{section_name.title()} {label}", "value": section[key]}
+                )
     return dimensions[:8]
 
 
@@ -243,17 +296,23 @@ def _record(path: Path) -> dict[str, Any]:
         "state": _protocol_state(document),
         "claim_boundary": _claim_boundary(document),
         "dimensions": _dimension_summary(document),
-        "runner": ({
-            "script": runner.script,
-            "note": runner.note,
-            "inputs": [_serialize_input(item) for item in runner.inputs],
-        } if runner else None),
+        "runner": (
+            {
+                "script": runner.script,
+                "note": runner.note,
+                "inputs": [_serialize_input(item) for item in runner.inputs],
+            }
+            if runner
+            else None
+        ),
         "document": document,
     }
 
 
 def list_protocols() -> list[dict[str, Any]]:
-    records = [_record(path) for path in sorted(EXPERIMENTS_ROOT.glob("*_protocol.json"))]
+    records = [
+        _record(path) for path in sorted(EXPERIMENTS_ROOT.glob("*_protocol.json"))
+    ]
     return sorted(records, key=lambda item: item["filename"], reverse=True)
 
 
@@ -272,7 +331,9 @@ def inspect_protocol(document: Any) -> dict[str, Any]:
     schema = document.get("schema")
     if not isinstance(schema, str) or not schema.startswith("ces-"):
         raise ValueError("protocol schema must be a CES schema identifier")
-    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    canonical = json.dumps(
+        document, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
     return {
         "schema": schema,
         "version": str(document.get("version", "")),
@@ -295,7 +356,9 @@ def _validate_path(value: str, *, secret: bool = False) -> str | None:
     return None
 
 
-def _validate_inputs(specs: Iterable[InputSpec], inputs: dict[str, Any]) -> list[dict[str, str]]:
+def _validate_inputs(
+    specs: Iterable[InputSpec], inputs: dict[str, Any]
+) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     for spec in specs:
         raw = inputs.get(spec.key, spec.default)
@@ -303,7 +366,9 @@ def _validate_inputs(specs: Iterable[InputSpec], inputs: dict[str, Any]) -> list
         if spec.kind == "boolean":
             continue
         if spec.required and not value:
-            issues.append({"field": spec.key, "message": "required operational input is missing"})
+            issues.append(
+                {"field": spec.key, "message": "required operational input is missing"}
+            )
             continue
         if not value:
             continue
@@ -347,7 +412,7 @@ def create_launch_plan(
     runner = RUNNERS.get(protocol_id)
     if runner is None:
         raise ValueError("this registered protocol has no managed runner mapping")
-    script_path = TOOLS_ROOT / runner.script
+    script_path = RQ1_RUNNERS_ROOT / runner.script
     if not script_path.is_file():
         raise RuntimeError(f"registered runner is missing: {runner.script}")
     issues = _validate_inputs(runner.inputs, inputs)
@@ -367,11 +432,14 @@ def create_launch_plan(
         if not value:
             continue
         argv.extend((spec.flag, value))
-        redacted_argv.extend((spec.flag, "<token-file>" if spec.kind == "secret_path" else value))
+        redacted_argv.extend(
+            (spec.flag, "<token-file>" if spec.kind == "secret_path" else value)
+        )
     # Every mapped runner accepts --protocol or has the selected protocol as
     # its fixed default. Supplying it when supported is encoded explicitly.
     supports_protocol_flag = protocol_id not in {
-        "rq1_confirmatory_protocol", "rq1_joint_markov_protocol",
+        "rq1_confirmatory_protocol",
+        "rq1_joint_markov_protocol",
         "rq1_v10_network_evaluation_protocol",
     }
     if supports_protocol_flag:

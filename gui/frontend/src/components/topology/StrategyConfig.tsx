@@ -5,54 +5,66 @@ interface Props {
     setSharedConfig: React.Dispatch<React.SetStateAction<SharedConfig>>;
 }
 
-export default function StrategyConfig({ sharedConfig, setSharedConfig }: Props) {
-    const updateConfig = (key: keyof SharedConfig, value: any) => {
-        setSharedConfig(prev => ({ ...prev, [key]: value }));
-    };
+interface Option { id: string; label: string }
 
+const LINK_OPTIONS: Option[] = [
+    { id: 'tree', label: 'Spanning tree' },
+    { id: 'mesh', label: 'Distance mesh' },
+];
+
+const PLACEMENT_OPTIONS: Option[] = [
+    { id: 'degree', label: 'Degree-based' },
+    { id: 'random', label: 'Random' },
+];
+
+function Segmented({ id, label, help, options, value, onChange }: {
+    id: string;
+    label: string;
+    help: string;
+    options: Option[];
+    value: string;
+    onChange: (value: string) => void;
+}) {
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {/* Link Strategy */}
-            <div className="space-y-4">
-                <div className="section-label">Link Strategy</div>
-                <div className="field-panel p-4 flex flex-wrap items-center gap-2">
-                    {[
-                        { id: 'tree', label: 'Spanning Tree' },
-                        { id: 'mesh', label: 'Distance Mesh' }
-                    ].map((opt) => (
-                        <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateConfig('linkStrategy', opt.id)}
-                            className={`choice-button ${sharedConfig.linkStrategy === opt.id ? 'choice-button-active' : ''}`}
-                        >
-                            {opt.label}
-                        </button>
-                    ))}
-                </div>
-                <p className="text-[10px] text-[var(--ink3)] italic">Determines the network connectivity pattern between Access Points.</p>
+        <div className="flex flex-col gap-2">
+            <div id={id} className="text-[13px] font-semibold text-[var(--ink)]">{label}</div>
+            <div role="group" aria-labelledby={id} className="segmented-control self-start">
+                {options.map(opt => (
+                    <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange(opt.id)}
+                        aria-pressed={value === opt.id}
+                        className={`segmented-item ${value === opt.id ? 'active' : ''}`}
+                    >
+                        {opt.label}
+                    </button>
+                ))}
             </div>
+            <p className="text-[12px] text-[var(--ink4)] m-0">{help}</p>
+        </div>
+    );
+}
 
-            {/* Placement Strategy */}
-            <div className="space-y-4">
-                <div className="section-label">Server Placement Strategy</div>
-                <div className="field-panel p-4 flex flex-wrap items-center gap-2">
-                    {[
-                        { id: 'degree', label: 'Degree-based' },
-                        { id: 'random', label: 'Random' }
-                    ].map((opt) => (
-                        <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateConfig('placementStrategy', opt.id)}
-                            className={`choice-button ${sharedConfig.placementStrategy === opt.id ? 'choice-button-active' : ''}`}
-                        >
-                            {opt.label}
-                        </button>
-                    ))}
-                </div>
-                <p className="text-[10px] text-[var(--ink3)] italic">Determines how Edge Servers are distributed across available Access Points.</p>
-            </div>
+export default function StrategyConfig({ sharedConfig, setSharedConfig }: Props) {
+    return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <Segmented
+                id="link-strategy-label"
+                label="Links between access points"
+                help="How access points are connected."
+                options={LINK_OPTIONS}
+                value={sharedConfig.linkStrategy}
+                onChange={linkStrategy => setSharedConfig(prev => ({ ...prev, linkStrategy }))}
+            />
+            <Segmented
+                id="placement-strategy-label"
+                label="Server placement"
+                help="How Edge servers are assigned to access points."
+                options={PLACEMENT_OPTIONS}
+                value={sharedConfig.placementStrategy}
+                onChange={placementStrategy => setSharedConfig(prev => ({ ...prev, placementStrategy }))}
+            />
         </div>
     );
 }

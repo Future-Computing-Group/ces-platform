@@ -6,6 +6,10 @@ import LinkVariabilityEditor from './network/LinkVariabilityEditor';
 interface Props {
     sharedConfig: SharedConfig;
     setSharedConfig: React.Dispatch<React.SetStateAction<SharedConfig>>;
+    /** Render inside a scenario step: no page heading or width cap. */
+    embedded?: boolean;
+    /** Which cards to show. Defaults to both. */
+    sections?: Array<'network' | 'devices'>;
 }
 
 const NETWORK_LABELS: Record<string, { label: string; desc: string }> = {
@@ -35,7 +39,7 @@ const DEVICE_FIELDS: { key: keyof DeviceClass; label: string; unit: string; step
     { key: 'speed', label: 'Speed', unit: 'm/s', step: 0.1, min: 0 },
 ];
 
-const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
+const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig, embedded = false, sections = ['network', 'devices'] }: Props) => {
     const [expandedDevice, setExpandedDevice] = useState<string | null>(null);
 
     const totalPercent = Object.values(sharedConfig.deviceClasses).reduce((s, d) => s + d.percentage, 0);
@@ -86,16 +90,16 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
     };
 
     return (
-        <div className="space-y-6 max-w-5xl mx-auto">
-            <div>
+        <div className={embedded ? 'space-y-5' : 'space-y-6 max-w-5xl mx-auto'}>
+            {!embedded && <div>
                 <h1 className="text-2xl font-semibold text-[var(--ink)]">Network & Devices</h1>
                 <p className="text-sm text-[var(--ink2)] mt-1">
                     Configure network link properties and edge device population characteristics.
                 </p>
-            </div>
+            </div>}
 
             {/* Network Configuration */}
-            <div className="premium-card">
+            {sections.includes('network') && <div className="premium-card">
                 <div className="text-[var(--ink)] text-sm font-semibold mb-4 flex items-center gap-2">
                     <Network className="section-heading-icon" />
                     Network Links
@@ -112,7 +116,7 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                             <div className="text-[10px] text-[var(--ink3)] mb-3">{NETWORK_LABELS[type]?.desc || ''}</div>
                             <div className="space-y-3">
                                 <div>
-                                    <label htmlFor={`network-${type}-bandwidth`} className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">
+                                    <label htmlFor={`network-${type}-bandwidth`} className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">
                                         Bandwidth (Mbps)
                                     </label>
                                     <input
@@ -126,7 +130,7 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                                     />
                                 </div>
                                 <div>
-                                    <label htmlFor={`network-${type}-latency`} className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">
+                                    <label htmlFor={`network-${type}-latency`} className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">
                                         Latency (seconds)
                                     </label>
                                     <input
@@ -155,23 +159,23 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                         </div>
                     ))}
                 </div>
-            </div>
+            </div>}
 
             {/* Device Classes */}
-            <div className="premium-card">
+            {sections.includes('devices') && <div className="premium-card">
                 <div className="flex justify-between items-center mb-4">
                     <div className="flex items-center gap-2">
                         <Smartphone className="section-heading-icon" />
                         <span className="text-[var(--ink)] text-sm font-semibold">Device Classes</span>
                     </div>
                     <div className="flex items-center gap-3">
-                        <span className={`text-xs font-mono ${totalPercent === 100 ? 'text-[var(--accent)]' : 'text-red-500 font-bold'}`}>
+                        <span className={`text-xs font-mono ${totalPercent === 100 ? 'text-[var(--accent)]' : 'text-[var(--red)] font-bold'}`}>
                             Total: {totalPercent}%
                         </span>
                         <button
                             type="button"
                             onClick={addDeviceClass}
-                            className="btn-level-2 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md"
+                            className="btn-level-2 text-[10px] font-semibold px-2.5 py-1 rounded-md"
                         >
                             + Add Class
                         </button>
@@ -180,7 +184,7 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                 <p className="text-xs text-[var(--ink2)] mb-4">
                     Define the mix of edge devices. Percentages control how many of each type are spawned out of the total device count ({sharedConfig.deviceCount}).
                     {totalPercent !== 100 && (
-                        <span className="text-red-500 font-medium ml-1">Percentages must sum to 100%.</span>
+                        <span className="text-[var(--red)] font-medium ml-1">Percentages must sum to 100%.</span>
                     )}
                 </p>
 
@@ -199,10 +203,10 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                                         aria-expanded={isExpanded}
                                         aria-controls={`device-class-${cls}-details`}
                                     >
-                                        <span className="text-[10px] text-[#b0ada8] w-4" aria-hidden="true">{isExpanded ? '\u25BC' : '\u25B6'}</span>
+                                        <span className="text-[10px] text-[var(--ink4)] w-4" aria-hidden="true">{isExpanded ? '\u25BC' : '\u25B6'}</span>
                                         <span className="text-sm font-medium text-[var(--ink)] flex-1">{label}</span>
                                         <span className="text-xs font-mono text-[var(--ink2)]">{dev.percentage}%</span>
-                                        <span className="hidden sm:inline text-xs font-mono text-[#b0ada8]">{dev.cores}C / {dev.mips} MIPS</span>
+                                        <span className="hidden sm:inline text-xs font-mono text-[var(--ink4)]">{dev.cores}C / {dev.mips} MIPS</span>
                                         <span className={`text-[10px] px-1.5 py-0.5 rounded ${dev.mobility ? 'status-success' : 'bg-gray-100 dark:bg-gray-500/10 text-gray-500'}`}>
                                             {dev.mobility ? 'Mobile' : 'Static'}
                                         </span>
@@ -211,7 +215,7 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                                         <button
                                             type="button"
                                             onClick={() => removeDeviceClass(cls)}
-                                            className="text-[10px] text-red-400 hover:text-red-600 px-3 py-2 mr-1"
+                                            className="text-[10px] text-[var(--red)] hover:text-[var(--red)] px-3 py-2 mr-1"
                                             aria-label={`Remove device class ${label}`}
                                         >
                                             Remove
@@ -227,8 +231,8 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                                                 const inputId = `device-class-${cls}-${key}`;
                                                 return (
                                                 <div key={key}>
-                                                    <label htmlFor={inputId} className="text-[10px] font-medium text-[var(--ink2)] uppercase block mb-1">
-                                                        {fLabel} {unit && <span className="text-[#b0ada8]">({unit})</span>}
+                                                    <label htmlFor={inputId} className="text-[13px] font-semibold text-[var(--ink2)] block mb-1.5">
+                                                        {fLabel} {unit && <span className="text-[var(--ink4)]">({unit})</span>}
                                                     </label>
                                                     <input
                                                         id={inputId}
@@ -269,7 +273,7 @@ const NetworkDeviceConfig = ({ sharedConfig, setSharedConfig }: Props) => {
                         );
                     })}
                 </div>
-            </div>
+            </div>}
         </div>
     );
 };

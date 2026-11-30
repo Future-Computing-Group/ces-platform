@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import pytest
 from unittest import mock
 
 # Ensure backend package imports resolve when tests run from repo root.
@@ -22,6 +23,7 @@ from sim_worker import tasks as worker
 
 async def _async_true(*args, **kwargs):
     return True
+
 
 def _stub_db(monkeypatch):
     # Patch the services.database module directly because sim_worker.tasks imports from there
@@ -39,7 +41,7 @@ def test_worker_publishes_metrics_and_logs(monkeypatch):
 
         def logs(self, stream=True, follow=True):
             yield b"hello\n"
-            yield b"METRICS {\"sim_time\": 1.0, \"edge_profit\": 10.0, \"avg_user_utility\": 0.7}\n"
+            yield b'METRICS {"sim_time": 1.0, "edge_profit": 10.0, "avg_user_utility": 0.7}\n'
 
         def wait(self):
             return {"StatusCode": 0}
@@ -49,13 +51,19 @@ def test_worker_publishes_metrics_and_logs(monkeypatch):
 
     fake_container = FakeContainer()
 
-    with mock.patch.object(docker_runner, "create_and_start_container", return_value=fake_container), \
-        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock, \
-        mock.patch.object(metrics_streamer, "publish_log") as pub_log, \
-        mock.patch.object(metrics_streamer, "publish_logs_batch") as pub_logs_batch, \
-        mock.patch.object(metrics_streamer, "publish_metrics") as pub_metrics, \
-        mock.patch.object(metrics_streamer, "publish_metrics_batch") as pub_metrics_batch, \
-        mock.patch.object(metrics_streamer, "publish_state") as pub_state:
+    with (
+        mock.patch.object(
+            docker_runner, "create_and_start_container", return_value=fake_container
+        ),
+        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock,
+        mock.patch.object(metrics_streamer, "publish_log") as pub_log,
+        mock.patch.object(metrics_streamer, "publish_logs_batch") as pub_logs_batch,
+        mock.patch.object(metrics_streamer, "publish_metrics") as pub_metrics,
+        mock.patch.object(
+            metrics_streamer, "publish_metrics_batch"
+        ) as pub_metrics_batch,
+        mock.patch.object(metrics_streamer, "publish_state") as pub_state,
+    ):
 
         _stub_db(monkeypatch)
         worker.run_simulation_job("exp-test", {"cpu_limit": 1.0, "mem_limit_mb": 512})
@@ -68,7 +76,10 @@ def test_worker_publishes_metrics_and_logs(monkeypatch):
         assert pub_state.called
 
 
-def test_worker_marks_failed_on_nonzero_exit(monkeypatch):
+@pytest.mark.parametrize(
+    "oom_killed, expected_reason", [(False, "EXIT_137"), (True, "OOM_KILLED")]
+)
+def test_worker_marks_failed_on_nonzero_exit(monkeypatch, oom_killed, expected_reason):
     """If Docker exits with non-zero status, worker must mark FAILED and publish state."""
 
     class FakeContainer:
@@ -82,23 +93,28 @@ def test_worker_marks_failed_on_nonzero_exit(monkeypatch):
             return {"StatusCode": 137}
 
         def reload(self):
-            self.attrs = {"State": {"OOMKilled": False}}
+            self.attrs = {"State": {"OOMKilled": oom_killed}}
 
     fake = FakeContainer()
 
-    with mock.patch.object(docker_runner, "create_and_start_container", return_value=fake), \
-        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock, \
-        mock.patch.object(metrics_streamer, "publish_log") as _pub_log, \
-        mock.patch.object(metrics_streamer, "publish_metrics") as _pub_metrics, \
-        mock.patch.object(metrics_streamer, "publish_state") as pub_state:
+    with (
+        mock.patch.object(
+            docker_runner, "create_and_start_container", return_value=fake
+        ),
+        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock,
+        mock.patch.object(metrics_streamer, "publish_log") as _pub_log,
+        mock.patch.object(metrics_streamer, "publish_metrics") as _pub_metrics,
+        mock.patch.object(metrics_streamer, "publish_state") as pub_state,
+    ):
 
         _stub_db(monkeypatch)
         worker.run_simulation_job("exp-fail", {})
 
         assert stop_mock.called
-        # Worker reports EXIT_NONZERO for any non-zero exit code, 
-        # but 137 specifically is reported as Killed (OOM)
-        pub_state.assert_called_with("exp-fail", {"status": "failed", "reason": "Killed (OOM)"})
+        # SIGKILL and confirmed container OOM are different diagnoses.
+        pub_state.assert_called_with(
+            "exp-fail", {"status": "failed", "reason": expected_reason}
+        )
 
 
 def test_worker_timeout_watchdog(monkeypatch):
@@ -132,11 +148,15 @@ def test_worker_timeout_watchdog(monkeypatch):
 
     fake = FakeContainer()
 
-    with mock.patch.object(docker_runner, "create_and_start_container", return_value=fake), \
-        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock, \
-        mock.patch.object(metrics_streamer, "publish_log") as _pub_log, \
-        mock.patch.object(metrics_streamer, "publish_metrics") as _pub_metrics, \
-        mock.patch.object(metrics_streamer, "publish_state") as pub_state:
+    with (
+        mock.patch.object(
+            docker_runner, "create_and_start_container", return_value=fake
+        ),
+        mock.patch.object(docker_runner, "stop_and_remove_container") as stop_mock,
+        mock.patch.object(metrics_streamer, "publish_log") as _pub_log,
+        mock.patch.object(metrics_streamer, "publish_metrics") as _pub_metrics,
+        mock.patch.object(metrics_streamer, "publish_state") as pub_state,
+    ):
 
         _stub_db(monkeypatch)
         # Very small timeout to trigger watchdog quickly
@@ -186,7 +206,9 @@ def test_log_buffer_treats_edge_profit_as_cumulative(monkeypatch):
         return True
 
     monkeypatch.setattr(metrics_streamer, "publish_metrics", fake_publish_metrics)
-    monkeypatch.setattr("services.database.append_metrics_batch", fake_append_metrics_batch)
+    monkeypatch.setattr(
+        "services.database.append_metrics_batch", fake_append_metrics_batch
+    )
 
     async def _run():
         buf = worker.LogBuffer("exp-cumulative-test")
@@ -244,7 +266,9 @@ def test_log_buffer_writes_host_side_debug_log(monkeypatch):
     monkeypatch.setattr(worker, "_host_container_log_path", lambda exp_id: log_path)
     monkeypatch.setattr(metrics_streamer, "publish_log", fake_publish_log)
     monkeypatch.setattr(metrics_streamer, "publish_metrics", fake_publish_metrics)
-    monkeypatch.setattr("services.database.append_metrics_batch", fake_append_metrics_batch)
+    monkeypatch.setattr(
+        "services.database.append_metrics_batch", fake_append_metrics_batch
+    )
 
     async def _run():
         buf = worker.LogBuffer("exp-host-log")
@@ -323,11 +347,17 @@ def test_worker_materializes_distinct_load_patterns_into_java_config(monkeypatch
         captured_configs.append(kwargs.get("config", {}))
         return FakeContainer()
 
-    with mock.patch.object(docker_runner, "create_and_start_container", side_effect=_capture_create_and_start_container), \
-        mock.patch.object(docker_runner, "stop_and_remove_container"), \
-        mock.patch.object(metrics_streamer, "publish_log"), \
-        mock.patch.object(metrics_streamer, "publish_metrics"), \
-        mock.patch.object(metrics_streamer, "publish_state"):
+    with (
+        mock.patch.object(
+            docker_runner,
+            "create_and_start_container",
+            side_effect=_capture_create_and_start_container,
+        ),
+        mock.patch.object(docker_runner, "stop_and_remove_container"),
+        mock.patch.object(metrics_streamer, "publish_log"),
+        mock.patch.object(metrics_streamer, "publish_metrics"),
+        mock.patch.object(metrics_streamer, "publish_state"),
+    ):
 
         _stub_db(monkeypatch)
 
@@ -343,8 +373,12 @@ def test_worker_materializes_distinct_load_patterns_into_java_config(monkeypatch
             "seed": 42,
         }
 
-        worker.run_simulation_job("exp-steady-pattern", {**common, "load_pattern": "steady"})
-        worker.run_simulation_job("exp-burst-pattern", {**common, "load_pattern": "burst"})
+        worker.run_simulation_job(
+            "exp-steady-pattern", {**common, "load_pattern": "steady"}
+        )
+        worker.run_simulation_job(
+            "exp-burst-pattern", {**common, "load_pattern": "burst"}
+        )
 
     assert len(captured_configs) >= 2
 

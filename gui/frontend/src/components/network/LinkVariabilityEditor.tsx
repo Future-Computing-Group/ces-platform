@@ -179,7 +179,7 @@ export default function LinkVariabilityEditor({ value, inheritedValue, onChange,
                             onChange={event => setSamples(event.target.value)} onBlur={commitSamples}
                             aria-invalid={Boolean(sampleError)} />
                     </label>
-                    {sampleError && <p className="text-[10px] text-red-600">{sampleError}</p>}
+                    {sampleError && <p className="text-[10px] text-[var(--red)]">{sampleError}</p>}
                     {summary && <p className="text-[9px] font-mono text-[var(--ink3)]">
                         n={summary.count} · latency p50/p95={summary.p50Latency.toFixed(2)}/{summary.p95Latency.toFixed(2)} ms · throughput p50={summary.p50Bandwidth.toFixed(1)} Mbps
                     </p>}

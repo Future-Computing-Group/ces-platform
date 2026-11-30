@@ -226,14 +226,14 @@ export default function EvaluationResults() {
                                 <BarChart data={comparisonData}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} opacity={0.5} />
                                     <XAxis dataKey="name" hide />
-                                    <YAxis yAxisId="left" stroke="#00aeef" fontSize={10} axisLine={false} tickLine={false} />
-                                    <YAxis yAxisId="right" orientation="right" stroke="#7f8a9b" fontSize={10} axisLine={false} tickLine={false} />
+                                    <YAxis yAxisId="left" stroke="var(--chart-1)" fontSize={10} axisLine={false} tickLine={false} />
+                                    <YAxis yAxisId="right" orientation="right" stroke="var(--chart-5)" fontSize={10} axisLine={false} tickLine={false} />
                                     <RechartsTooltip
                                         contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }}
                                     />
                                     <Legend iconType="circle" wrapperStyle={{ fontSize: '10px', paddingTop: '10px' }} />
-                                    <Bar yAxisId="left" dataKey="successRate" name="Success %" fill="#00aeef" radius={[4, 4, 0, 0]} />
-                                    <Bar yAxisId="right" dataKey="delay" name="Delay (ms)" fill="#7f8a9b" radius={[4, 4, 0, 0]} />
+                                    <Bar yAxisId="left" dataKey="successRate" name="Success %" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
+                                    <Bar yAxisId="right" dataKey="delay" name="Delay (ms)" fill="var(--chart-5)" radius={[4, 4, 0, 0]} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
@@ -246,11 +246,11 @@ export default function EvaluationResults() {
                                 <BarChart data={comparisonData}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} opacity={0.5} />
                                     <XAxis dataKey="name" hide />
-                                    <YAxis stroke="#ef4444" fontSize={10} axisLine={false} tickLine={false} />
+                                    <YAxis stroke="var(--chart-6)" fontSize={10} axisLine={false} tickLine={false} />
                                     <RechartsTooltip
                                         contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }}
                                     />
-                                    <Bar dataKey="energy" name="Energy (Wh)" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                                    <Bar dataKey="energy" name="Energy (Wh)" fill="var(--chart-6)" radius={[4, 4, 0, 0]} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
@@ -263,11 +263,11 @@ export default function EvaluationResults() {
                                     <AreaChart data={comparisonData}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} opacity={0.5} />
                                     <XAxis dataKey="name" stroke="var(--ink3)" fontSize={9} axisLine={false} tickLine={false} />
-                                    <YAxis stroke="#00aeef" fontSize={10} axisLine={false} tickLine={false} />
+                                    <YAxis stroke="var(--chart-1)" fontSize={10} axisLine={false} tickLine={false} />
                                     <RechartsTooltip
                                         contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }}
                                     />
-                                    <Area type="monotone" dataKey="profit" name="Profit ($)" stroke="#00aeef" strokeWidth={3} fillOpacity={0.18} fill="#23408f" />
+                                    <Area type="monotone" dataKey="profit" name="Profit ($)" stroke="var(--chart-1)" strokeWidth={3} fillOpacity={0.18} fill="var(--chart-1)" />
                                 </AreaChart>
                             </ResponsiveContainer>
                         </div>
@@ -306,9 +306,9 @@ export default function EvaluationResults() {
                                     <AreaChart data={timeseriesData}>
                                         <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} opacity={0.5} />
                                         <XAxis dataKey="time" hide />
-                                        <YAxis domain={[0, 100]} stroke="#00aeef" fontSize={10} axisLine={false} tickLine={false} />
+                                        <YAxis domain={[0, 100]} stroke="var(--chart-1)" fontSize={10} axisLine={false} tickLine={false} />
                                         <RechartsTooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }} />
-                                        <Area type="monotone" dataKey="successRate" name="Success %" stroke="#00aeef" strokeWidth={3} fill="#23408f" fillOpacity={0.18} />
+                                        <Area type="monotone" dataKey="successRate" name="Success %" stroke="var(--chart-1)" strokeWidth={3} fill="var(--chart-1)" fillOpacity={0.18} />
                                     </AreaChart>
                                 </ResponsiveContainer>
                             </div>
@@ -324,9 +324,9 @@ export default function EvaluationResults() {
                                         <YAxis stroke="var(--ink3)" fontSize={10} axisLine={false} tickLine={false} />
                                         <RechartsTooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }} />
                                         <Legend iconType="circle" wrapperStyle={{ fontSize: '10px' }} />
-                                        <Line type="monotone" dataKey="totalTasks" name="Load" stroke="#6f91ff" strokeWidth={3} dot={false} />
-                                        <Line type="monotone" dataKey="successfulTasks" name="Pass" stroke="#00aeef" strokeWidth={2} dot={false} />
-                                        <Line type="monotone" dataKey="failedTasks" name="Fail" stroke="#ef4444" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+                                        <Line type="monotone" dataKey="totalTasks" name="Load" stroke="var(--chart-2)" strokeWidth={3} dot={false} />
+                                        <Line type="monotone" dataKey="successfulTasks" name="Pass" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
+                                        <Line type="monotone" dataKey="failedTasks" name="Fail" stroke="var(--chart-6)" strokeWidth={2} strokeDasharray="4 4" dot={false} />
                                     </LineChart>
                                 </ResponsiveContainer>
                             </div>
@@ -346,14 +346,14 @@ export default function EvaluationResults() {
                                             label={{ value: 'Simulation Time (min)', position: 'bottom', offset: 0, fontSize: 10 }}
                                         />
                                         <YAxis 
-                                            stroke="#00aeef" 
+                                            stroke="var(--chart-1)"
                                             fontSize={10} 
                                             axisLine={false} 
                                             tickLine={false}
                                             label={{ value: 'Profit ($)', angle: -90, position: 'insideLeft', fontSize: 10 }}
                                         />
                                         <RechartsTooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: '12px', fontSize: '11px' }} />
-                                        <Area type="monotone" dataKey="profit" name="Net Profit ($)" stroke="#00aeef" strokeWidth={4} fill="#23408f" fillOpacity={0.18} />
+                                        <Area type="monotone" dataKey="profit" name="Net Profit ($)" stroke="var(--chart-1)" strokeWidth={4} fill="var(--chart-1)" fillOpacity={0.18} />
                                     </AreaChart>
                                 </ResponsiveContainer>
                             </div>

@@ -13,7 +13,7 @@ import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
 import fi.oulu.fcg.ces.core.taskorchestrator.Orchestrator;
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.network.InfrastructureGraph;
 import fi.oulu.fcg.ces.core.network.NetworkLink;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
@@ -221,7 +221,7 @@ public class CesOrchestrator extends Orchestrator {
 	 *
 	 * @see #findComputingNode(String[], Task)
 	 * @see Orchestrator#orchestrate(Task)
-	 * @see DefaultComputingNode#setApplicationPlacementLocation(ComputingNode)
+	 * @see CesExecutionNode#setApplicationPlacementLocation(ComputingNode)
 	 * @see DefaultSimulationManager#setFailed(Task, int)
 	 */
 	@Override
@@ -319,7 +319,7 @@ public class CesOrchestrator extends Orchestrator {
 	/**
 	 * Finds the task execution location for an edge device's task. The logic for
 	 * finding the location depends
-	 * on the algorithm defined in the simulation_parameters.properties file.
+	 * on the algorithm defined in the JSON configuration.
 	 */
 	@Override
 	protected int findComputingNode(String[] architectureLayers, Task task) {

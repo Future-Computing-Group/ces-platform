@@ -20,58 +20,17 @@
  **/
 package fi.oulu.fcg.ces.core.scenariomanager;
 
-import fi.oulu.fcg.ces.core.network.NetworkTraceProfile;
+import fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile;
 
 import java.util.List;
 
 import fi.oulu.fcg.ces.core.network.TransferProgress;
 import fi.oulu.fcg.ces.core.simulationmanager.SimLog;
-import fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract.Files;
 import fi.oulu.fcg.ces.core.taskgenerator.Application;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
-import fi.oulu.fcg.ces.core.taskgenerator.TaskTraceEntry;
+import fi.oulu.fcg.ces.extensions.trace.TaskTraceEntry;
 
 public class SimulationParameters {
-
-	/**
-	 * The path to the configuration file.
-	 *
-	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract#setCustomFilePath(String
-	 *      path, Files file)
-	 */
-	public static String simulationParametersFile = "settings/simulation_parameters.properties";
-
-	/**
-	 * The path to the applications characteristics file.
-	 *
-	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract#setCustomFilePath(String,
-	 *      Files)
-	 */
-	public static String applicationFile = "settings/applications.xml";
-
-	/**
-	 * The path to the edge data centers characteristics file.
-	 *
-	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract#setCustomFilePath(String,
-	 *      Files)
-	 */
-	public static String edgeDataCentersFile = "settings/edge_datacenters.xml";
-
-	/**
-	 * The path to the edge devices characteristics file.
-	 *
-	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract#setCustomFilePath(String,
-	 *      Files)
-	 */
-	public static String edgeDevicesFile = "settings/edge_devices.xml";
-
-	/**
-	 * The path to the cloud characteristics file.
-	 *
-	 * @see fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract#setCustomFilePath(String,
-	 *      Files)
-	 */
-	public static String cloudDataCentersFile = "settings/cloud.xml";
 
 	/**
 	 * The output folder path.
@@ -155,15 +114,11 @@ public class SimulationParameters {
 
 	/**
 	 * The number of edge data centers.
-	 *
-	 * @see fi.oulu.fcg.ces.core.scenariomanager.DatacentersParser#typeSpecificChecking(org.w3c.dom.Document)
 	 */
 	public static int numberOfEdgeDataCenters;
 
 	/**
 	 * The number of cloud data centers.
-	 *
-	 * @see fi.oulu.fcg.ces.core.scenariomanager.DatacentersParser#typeSpecificChecking(org.w3c.dom.Document)
 	 */
 	public static int numberOfCloudDataCenters;
 
@@ -191,7 +146,7 @@ public class SimulationParameters {
 	/**
 	 * The types of computing nodes.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDatacentersAndDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateDatacentersAndDevices()
 	 * @see fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode#setType(TYPES)
 	 */
 	public enum TYPES {
@@ -222,7 +177,7 @@ public class SimulationParameters {
 	/**
 	 * The WAN (core+data center network) bandwidth in bits per second.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 */
 	public static double wanBandwidthBitsPerSecond;
@@ -230,7 +185,7 @@ public class SimulationParameters {
 	/**
 	 * The WAN (core+data center network) latency in seconds.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setLatency(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWanUp
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWanDown
@@ -244,7 +199,7 @@ public class SimulationParameters {
 	/**
 	 * The WAN (core+data center network) energy consumption in watthour per bit.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWanUp
@@ -256,7 +211,7 @@ public class SimulationParameters {
 	 * If true, all data sent to /received from the cloud will be transmitted
 	 * through the same WAN network (i.e. share the same bandwidth).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWanUp
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWanDown
@@ -266,7 +221,7 @@ public class SimulationParameters {
 	/**
 	 * The MAN (the links between edge data centers) bandwidth in bits per second.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkMan
 	 */
@@ -275,7 +230,7 @@ public class SimulationParameters {
 	/**
 	 * The MAN (the links between edge data centers) latency in seconds.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setLatency(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkMan
 	 */
@@ -286,7 +241,7 @@ public class SimulationParameters {
 	 * The MAN (the links between edge data centers) energy consumption in watthour
 	 * per bit.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkMan
@@ -296,7 +251,7 @@ public class SimulationParameters {
 	/**
 	 * The WiFI bandwidth in bits per second.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
 	 */
@@ -306,7 +261,7 @@ public class SimulationParameters {
 	 * The energy consumed by the device when transmitting data (in watthour per
 	 * bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
@@ -318,7 +273,7 @@ public class SimulationParameters {
 	/**
 	 * The energy consumed by the device when receiving data (in watthour per bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
@@ -331,7 +286,7 @@ public class SimulationParameters {
 	 * The energy consumed by the WiFi access point when transmitting data in
 	 * watthour per bit.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
@@ -343,7 +298,7 @@ public class SimulationParameters {
 	 * The energy consumed by the WiFi access point when receiving data in watthour
 	 * per bit.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
@@ -354,7 +309,7 @@ public class SimulationParameters {
 	/**
 	 * The WiFi latency in seconds.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setLatency(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkWifi
 	 */
@@ -367,7 +322,7 @@ public class SimulationParameters {
 	/**
 	 * The Ethernet bandwidth in bits per second.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkEthernet
 	 */
@@ -376,7 +331,7 @@ public class SimulationParameters {
 	/**
 	 * The Ethernet energy consumption in watthour per bit.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkEthernet
@@ -386,7 +341,7 @@ public class SimulationParameters {
 	/**
 	 * The Ethernet latency in seconds.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setLatency(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkEthernet
 	 */
@@ -397,7 +352,7 @@ public class SimulationParameters {
 	 * The mobile communication/ cellular network (e.g. 3G, 4G, 5G) bandwidth in
 	 * bits per second.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setBandwidth(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellular
 	 */
@@ -412,7 +367,7 @@ public class SimulationParameters {
 	 * connection (e.g. 3G,
 	 * 4G, 5G) (in watthour per bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellularUp
@@ -424,7 +379,7 @@ public class SimulationParameters {
 	 * connection (e.g. 3G,
 	 * 4G, 5G) (in watthour per bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellularUp
@@ -435,7 +390,7 @@ public class SimulationParameters {
 	 * The mobile base station uplink network (e.g. 3G, 4G, 5G) energy consumption
 	 * (in watthour per bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellularUp
@@ -446,7 +401,7 @@ public class SimulationParameters {
 	 * The mobile base station downlink network (e.g. 3G, 4G, 5G) energy consumption
 	 * (in watthour per bit).
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.energy.EnergyModelNetworkLink#getEnergyPerBit()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#getEnergyModel()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellularDown
@@ -457,7 +412,7 @@ public class SimulationParameters {
 	 * The mobile communication/ cellular (e.g. 3G, 4G, 5G) network latency in
 	 * seconds.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator#generateTopologyGraph()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator#generateTopologyGraph()
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLink#setLatency(double)
 	 * @see fi.oulu.fcg.ces.core.network.NetworkLinkCellular
 	 */
@@ -547,7 +502,6 @@ public class SimulationParameters {
 	/**
 	 * The list of applications.
 	 *
-	 * @see fi.oulu.fcg.ces.core.scenariomanager.ApplicationFileParser
 	 * @see fi.oulu.fcg.ces.core.taskgenerator.DefaultTaskGenerator#generate()
 	 */
 	public static List<Application> applicationList;

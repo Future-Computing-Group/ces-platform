@@ -1,9 +1,6 @@
 package fi.oulu.fcg.ces.defaultclasses;
 
-import java.io.FileInputStream;
-import java.io.InputStream;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -13,17 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 
-import org.apache.commons.lang3.StringUtils;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
 
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
+import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNodesGenerator;
 import fi.oulu.fcg.ces.core.locationmanager.MobilityModel;
 import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
 import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
@@ -38,17 +29,15 @@ import com.google.gson.JsonObject;
 
 
 /**
- * Generates all the nodes from the setting files.
+ * Generates CES infrastructure and devices from the resolved JSON configuration.
  * 
  * @author Henna Kokkonen, Nam Do
  *
  */
-public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
+public class CesComputingNodesGenerator extends ComputingNodesGenerator {
 
 	/**
-	 * Used for randomly locating the edge devices on the simulation map
-	 * 
-	 * @see #createComputingNode
+	 * Used for randomly locating the edge devices on the simulation map.
 	 */
 	protected Random random;
 	
@@ -69,48 +58,38 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 	
 	@Override
 	public void generateDatacentersAndDevices() {
-		if (JsonConfigLoader.isJsonMode()) {
-			getSimulationManager().getSimulationLogger()
-					.println(getClass().getSimpleName() + " - Infrastructure source: JSON Configuration");
-			if (JsonConfigLoader.getNodes() != null) {
-				populateNodesFromJson();
-			}
-			generateConfiguredCloudNodes();
-			// If serverCount is specified and we have fewer servers, fill the rest with defaults.
-			// Count only SERVER-typed nodes (not APs) so the comparison is correct when
-			// both APs and servers are present in the node list.
-			int requiredServers = SimulationParameters.numberOfEdgeDataCenters;
-			int currentServers = 0;
-			JsonArray loadedNodes = JsonConfigLoader.getNodes();
-			if (loadedNodes != null) {
-				for (int ni = 0; ni < loadedNodes.size(); ni++) {
-					com.google.gson.JsonObject nodeObj = loadedNodes.get(ni).getAsJsonObject();
-					if (nodeObj.has("type") && "SERVER".equalsIgnoreCase(nodeObj.get("type").getAsString())) {
-						currentServers++;
-					}
+		getSimulationManager().getSimulationLogger()
+				.println(getClass().getSimpleName() + " - Infrastructure source: JSON Configuration");
+		if (JsonConfigLoader.getNodes() != null) {
+			populateNodesFromJson();
+		}
+		generateConfiguredCloudNodes();
+		// If serverCount is specified and we have fewer servers, fill the rest with defaults.
+		// Count only SERVER-typed nodes (not APs) so the comparison is correct when
+		// both APs and servers are present in the node list.
+		int requiredServers = SimulationParameters.numberOfEdgeDataCenters;
+		int currentServers = 0;
+		JsonArray loadedNodes = JsonConfigLoader.getNodes();
+		if (loadedNodes != null) {
+			for (int ni = 0; ni < loadedNodes.size(); ni++) {
+				com.google.gson.JsonObject nodeObj = loadedNodes.get(ni).getAsJsonObject();
+				if (nodeObj.has("type") && "SERVER".equalsIgnoreCase(nodeObj.get("type").getAsString())) {
+					currentServers++;
 				}
 			}
-			if (requiredServers > currentServers) {
-				generateDefaultServersFromJson(requiredServers - currentServers);
-			}
-			validateJsonPricingGroups();
-
-			// Generate edge devices using JSON logic (or defaults)
-			generateEdgeDevices();
-		} else {
-			// Legacy XML mode
-			generateDataCenters(SimulationParameters.cloudDataCentersFile, SimulationParameters.TYPES.CLOUD); 
-			generateEdgeDataCentersAndAPs(SimulationParameters.edgeDataCentersFile);
-
-			// Generate edge devices using legacy XML logic
-			generateEdgeDevices();
 		}
+		if (requiredServers > currentServers) {
+			generateDefaultServersFromJson(requiredServers - currentServers);
+		}
+		validateJsonPricingGroups();
+
+		// Generate edge devices using JSON logic (or defaults)
+		generateEdgeDevices();
 
 		getSimulationManager().getSimulationLogger()
 				.println(getClass().getSimpleName() + " - Datacenters and devices were generated");
 	}
 
-	@Override
 	public void generateEdgeDevices() {
 		if (JsonConfigLoader.getDeviceClasses() != null) {
 			getSimulationManager().getSimulationLogger()
@@ -136,7 +115,7 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 				String firstClass = deviceClasses.keySet().iterator().next();
 				insertEdgeDevice(createDeviceFromSpec(deviceClasses.getAsJsonObject(firstClass)));
 			}
-		} else if (JsonConfigLoader.getNodes() != null || JsonConfigLoader.isJsonMode()) {
+		} else {
 			getSimulationManager().getSimulationLogger()
 					.println(getClass().getSimpleName() + " - Generating edge devices using default specification (JSON mode)...");
             
@@ -144,14 +123,27 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 			for (int i = 0; i < deviceCount; i++) {
 				insertEdgeDevice(createDefaultEdgeDevice());
 			}
-		} else {
-			// Legacy XML mode
-			super.generateEdgeDevices();
 		}
 	}
 
 	/**
-	 * Creates a default edge device without needing an XML element.
+	 * Registers a device in the resource lists used by orchestration.
+	 * Adapted from Charafeddine Mechalikh’s PureEdgeSim device registration
+	 * under GPL-3.0-or-later.
+	 */
+	protected void insertEdgeDevice(ComputingNode newDevice) {
+		mistOnlyList.add(newDevice);
+		allNodesList.add(newDevice);
+		if (!newDevice.isSensor()) {
+			mistOnlyListSensorsExcluded.add(newDevice);
+			mistAndCloudListSensorsExcluded.add(newDevice);
+			mistAndEdgeListSensorsExcluded.add(newDevice);
+			allNodesListSensorsExcluded.add(newDevice);
+		}
+	}
+
+	/**
+	 * Creates an edge device using the default CES specification.
 	 */
 	protected ComputingNode createDefaultEdgeDevice() {
 		return createDeviceFromSpec(new JsonObject());
@@ -161,7 +153,6 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 	 * Creates an edge device based on a JSON specification.
 	 */
 	protected ComputingNode createDeviceFromSpec(JsonObject spec) {
-		// Default values match the standard edge_devices.xml specs
 		double mips = spec.has("mips") ? spec.get("mips").getAsDouble() : 4000;
 		int cores = spec.has("cores") ? spec.get("cores").getAsInt() : 4;
 		double storage = spec.has("storage") ? spec.get("storage").getAsDouble() : 64000;
@@ -331,7 +322,7 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
                             && serverClasses.has(nodeObj.get("serverClass").getAsString())) {
                         serviceSpec = serverClasses.getAsJsonObject(nodeObj.get("serverClass").getAsString());
                     }
-                    ((DefaultComputingNode) computingNode).configureExecutionResources(serviceSpec);
+                    ((CesExecutionNode) computingNode).configureExecutionResources(serviceSpec);
 
 					computingNode.setType("CLOUD".equalsIgnoreCase(type)
 							? SimulationParameters.TYPES.CLOUD : SimulationParameters.TYPES.EDGE_DATACENTER);
@@ -530,7 +521,7 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 
 			computingNode.setEnergyModel(new EnergyModelComputingNode(maxCons, idleCons));
 			computingNode.setName("server-" + nameSuffix);
-            ((DefaultComputingNode) computingNode).configureExecutionResources(resourceSpec);
+            ((CesExecutionNode) computingNode).configureExecutionResources(resourceSpec);
 			computingNode.setType(SimulationParameters.TYPES.EDGE_DATACENTER);
 			computingNode.setPeriphery(true);
 			computingNode.setMobilityModel(mobilityModel);
@@ -750,257 +741,4 @@ public class CesComputingNodesGenerator extends DefaultComputingNodesGenerator {
 			}
 		}
 	}
-
-	
-	/**
-	 * Generates edge data centers and access points from the edge_datacenters.xml file.
-	 * 
-	 * @param file The configuration file for edge data centers.
-	 * @deprecated XML configuration is deprecated.
-	 */
-	@Deprecated
-	protected void generateEdgeDataCentersAndAPs(String file){
-		if (file == null || file.isEmpty()) return;
-		java.io.File f = new java.io.File(file);
-		if (!f.exists()) {
-			if (JsonConfigLoader.isJsonMode()) {
-				getSimulationManager().getSimulationLogger().println("Info: " + file + " not found, skipping (JSON mode)");
-				return;
-			}
-			getSimulationManager().getSimulationLogger().println("Warning: " + file + " not found!");
-			return;
-		}
-		try (InputStream serversFile = new FileInputStream(file)) {
-			DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
-
-			// Disable access to external entities in XML parsing, by disallowing DocType
-			// declaration
-			dbFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-			DocumentBuilder dBuilder = dbFactory.newDocumentBuilder();
-			Document doc = dBuilder.parse(serversFile);
-			NodeList datacenterList = doc.getElementsByTagName("datacenter");
-			for (int i = 0; i < datacenterList.getLength(); i++) {
-				Element datacenterElement = (Element) datacenterList.item(i);
-				ComputingNode computingNode = parseEdgeDcElement(datacenterElement);
-				// Both APs and Edge data centers are added to the following lists
-				edgeOnlyList.add(computingNode);
-				mistAndEdgeListSensorsExcluded.add(computingNode);
-				allNodesList.add(computingNode);
-				allNodesListSensorsExcluded.add(computingNode);
-				edgeAndCloudList.add(computingNode);
-			}
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
-	}
-	
-	/**
-	 * Creates the computing node corresponding to either an edge data center or an access point.
-	 * <p>
-	 * The edge data centers and access points are differentiated based on the {@code name} 
-	 * attribute in the {@code datacenter} element. The name for an edge data center must contain 
-	 * {@code dc} and the name for the access point must contain {@code ap}.
-	 * <p>
-	 * This implementation supports offline clustering of the servers. 
-	 * Information about clusters and cluster heads can be given inside a {@code datacenter} element 
-	 * by adding the following two elements: 
-	 * <ol>
-	 * <li>{@code cluster}, which gives the number of the cluster to which an edge server belongs 
-	 * (must be integer).</li>
-	 * <li>{@code clusterHead}, which indicates whether the edge data center is a cluster head 
-	 * (true) or not (false).</li>
-	 * </ol>
-	 * The above elements are only accounted for if the {@code name} attribute in the 
-	 * {@code datacenter} element contains {@code dc}.
-	 * 
-	 * @param datacenterElement	The XML {@code datacenter} element that encapsulates the specification for an edge node
-	 * @return The created computing node corresponding to either edge data center or AP
-	 * @throws NoSuchMethodException
-	 * @throws IllegalAccessException
-	 * @throws InstantiationException
-	 * @throws InvocationTargetException
-	 * @see #generateEdgeDataCentersAndAPs(String)
-	 * @deprecated XML configuration is deprecated.
-	 */
-	@Deprecated
-	protected ComputingNode parseEdgeDcElement(Element datacenterElement) 
-			throws NoSuchMethodException, IllegalAccessException, InstantiationException, InvocationTargetException {
-		Boolean mobile = false;
-		double speed = 0;
-		double minPauseDuration = 0;
-		double maxPauseDuration = 0;
-		double minMobilityDuration = 0;
-		double maxMobilityDuration = 0;
-		Element location = (Element) datacenterElement.getElementsByTagName("location").item(0);
-		int xPosition = Integer.parseInt(location.getElementsByTagName("x_pos").item(0).getTextContent());
-		int yPosition = Integer.parseInt(location.getElementsByTagName("y_pos").item(0).getTextContent());
-		Location datacenterLocation = new Location(xPosition, yPosition);
-		
-		for (int i = 0; i < edgeOnlyList.size(); i++)
-			if (datacenterLocation.equals(edgeOnlyList.get(i).getMobilityModel().getCurrentLocation()))
-				throw new IllegalArgumentException(
-						" Each Edge Data Center and Access Point must have a different location, check the \"edge_datacenters.xml\" file!");
-		
-		Constructor<?> mobilityConstructor = mobilityModelClass.getConstructor(SimulationManager.class, Location.class);
-		MobilityModel mobilityModel = ((MobilityModel) mobilityConstructor.newInstance(simulationManager,
-				datacenterLocation)).setMobile(mobile).setSpeed(speed).setMinPauseDuration(minPauseDuration)
-				.setMaxPauseDuration(maxPauseDuration).setMinMobilityDuration(minMobilityDuration)
-				.setMaxMobilityDuration(maxMobilityDuration);
-		
-		String name = datacenterElement.getAttribute("name");
-		
-		if (StringUtils.containsIgnoreCase(name, "dc")) {
-			double idleConsumption = Double
-					.parseDouble(datacenterElement.getElementsByTagName("idleConsumption").item(0).getTextContent());
-			double maxConsumption = Double
-					.parseDouble(datacenterElement.getElementsByTagName("maxConsumption").item(0).getTextContent());
-			int numOfCores = Integer.parseInt(datacenterElement.getElementsByTagName("cores").item(0).getTextContent());
-			double mips = Double.parseDouble(datacenterElement.getElementsByTagName("mips").item(0).getTextContent());
-			double storage = Double.parseDouble(datacenterElement.getElementsByTagName("storage").item(0).getTextContent());
-			double ram = Double.parseDouble(datacenterElement.getElementsByTagName("ram").item(0).getTextContent());
-			
-			boolean clusterHead = Boolean.parseBoolean(datacenterElement.getElementsByTagName("clusterHead").item(0).getTextContent());
-			int cluster = Integer.parseInt(datacenterElement.getElementsByTagName("cluster").item(0).getTextContent());
-			
-			Constructor<?> datacenterConstructor = computingNodeClass.getConstructor(SimulationManager.class, double.class,
-					int.class, double.class, double.class, int.class, boolean.class);
-			ComputingNode computingNode = (ComputingNode) datacenterConstructor.newInstance(getSimulationManager(), mips,
-					numOfCores, storage, ram, cluster, clusterHead);
-			
-			computingNode.setEnergyModel(new EnergyModelComputingNode(maxConsumption, idleConsumption));
-			computingNode.setName(name);
-			computingNode.setPeriphery(Boolean.parseBoolean(datacenterElement.getElementsByTagName("periphery").item(0).getTextContent()));
-			computingNode.setType(SimulationParameters.TYPES.EDGE_DATACENTER);
-			computingNode.setMobilityModel(mobilityModel);
-
-			computingNode.setAsOrchestrator(Boolean
-					.parseBoolean(datacenterElement.getElementsByTagName("isOrchestrator").item(0).getTextContent()));
-
-			if (computingNode.isOrchestrator() || (SimulationParameters.enableOrchestrators
-					&& SimulationParameters.deployOrchestrators == "EDGE"))
-				orchestratorsList.add(computingNode);
-			
-			getSimulationManager().getSimulationLogger()
-			.deepLog("ComputingNodesGenerator - Edge data center: " + name + "    location: ( "
-					+ datacenterLocation.getXPos() + "," + datacenterLocation.getYPos() + " )	cluster: " + cluster + "	head: " + clusterHead);
-			
-			return computingNode;
-			
-		} else {
-			Constructor<?> datacenterConstructor = computingNodeClass.getConstructor(SimulationManager.class);
-			ComputingNode computingNode = (ComputingNode) datacenterConstructor.newInstance(getSimulationManager());
-			computingNode.setName(name);
-			computingNode.setPeriphery(true);
-			computingNode.setType(SimulationParameters.TYPES.EDGE_DATACENTER);
-			computingNode.setMobilityModel(mobilityModel);
-			computingNode.setAsOrchestrator(false);
-			
-			getSimulationManager().getSimulationLogger()
-			.deepLog("ComputingNodesGenerator - AP: " + name + "    location: ( "
-					+ datacenterLocation.getXPos() + "," + datacenterLocation.getYPos() + " )");
-			
-			return computingNode;
-		}
-		
-	}
-	
-	/* Creates cloud data center and edge device nodes*/
-	/**
-	 * @deprecated XML configuration is deprecated.
-	 */
-	@Override
-	@Deprecated
-	protected void generateDataCenters(String file, SimulationParameters.TYPES type) {
-		if (file == null || file.isEmpty()) return;
-		java.io.File f = new java.io.File(file);
-		if (!f.exists()) {
-			if (JsonConfigLoader.isJsonMode()) {
-				// Cloud data centers are optional in JSON mode if file is missing
-				return;
-			}
-			// Just return to avoid crash, base class would throw FileNotFound
-			return;
-		}
-		super.generateDataCenters(file, type);
-	}
-
-	/**
-	 * @deprecated XML configuration is deprecated.
-	 */
-	@Override
-	@Deprecated
-	protected ComputingNode createComputingNode(Element datacenterElement, SimulationParameters.TYPES type)
-			throws NoSuchMethodException, InstantiationException, IllegalAccessException, 
-			IllegalArgumentException, InvocationTargetException {
-		Boolean mobile = false;
-		double speed = 0;
-		double minPauseDuration = 0;
-		double maxPauseDuration = 0;
-		double minMobilityDuration = 0;
-		double maxMobilityDuration = 0;
-		int xPosition = -1;
-		int yPosition = -1;
-		double idleConsumption = Double
-				.parseDouble(datacenterElement.getElementsByTagName("idleConsumption").item(0).getTextContent());
-		double maxConsumption = Double
-				.parseDouble(datacenterElement.getElementsByTagName("maxConsumption").item(0).getTextContent());
-		Location datacenterLocation = new Location(xPosition, yPosition);
-		int numOfCores = Integer.parseInt(datacenterElement.getElementsByTagName("cores").item(0).getTextContent());
-		double mips = Double.parseDouble(datacenterElement.getElementsByTagName("mips").item(0).getTextContent());
-		double storage = Double.parseDouble(datacenterElement.getElementsByTagName("storage").item(0).getTextContent());
-		double ram = Double.parseDouble(datacenterElement.getElementsByTagName("ram").item(0).getTextContent());
-
-		Constructor<?> datacenterConstructor = computingNodeClass.getConstructor(SimulationManager.class, double.class,
-				int.class, double.class, double.class);
-		ComputingNode computingNode = (ComputingNode) datacenterConstructor.newInstance(getSimulationManager(), mips,
-				numOfCores, storage, ram);
-
-		computingNode.setAsOrchestrator(Boolean
-				.parseBoolean(datacenterElement.getElementsByTagName("isOrchestrator").item(0).getTextContent()));
-
-		if (computingNode.isOrchestrator())
-			orchestratorsList.add(computingNode);
-
-		computingNode.setEnergyModel(new EnergyModelComputingNode(maxConsumption, idleConsumption));
-
-		if (type == SimulationParameters.TYPES.EDGE_DEVICE) {
-			mobile = Boolean.parseBoolean(datacenterElement.getElementsByTagName("mobility").item(0).getTextContent());
-			speed = Double.parseDouble(datacenterElement.getElementsByTagName("speed").item(0).getTextContent());
-			minPauseDuration = Double
-					.parseDouble(datacenterElement.getElementsByTagName("minPauseDuration").item(0).getTextContent());
-			maxPauseDuration = Double
-					.parseDouble(datacenterElement.getElementsByTagName("maxPauseDuration").item(0).getTextContent());
-			minMobilityDuration = Double.parseDouble(
-					datacenterElement.getElementsByTagName("minMobilityDuration").item(0).getTextContent());
-			maxMobilityDuration = Double.parseDouble(
-					datacenterElement.getElementsByTagName("maxMobilityDuration").item(0).getTextContent());
-			computingNode.getEnergyModel().setBattery(
-					Boolean.parseBoolean(datacenterElement.getElementsByTagName("battery").item(0).getTextContent()));
-			computingNode.getEnergyModel().setBatteryCapacity(Double
-					.parseDouble(datacenterElement.getElementsByTagName("batteryCapacity").item(0).getTextContent()));
-			computingNode.getEnergyModel().setIntialBatteryPercentage(Double.parseDouble(
-					datacenterElement.getElementsByTagName("initialBatteryLevel").item(0).getTextContent()));
-			computingNode.getEnergyModel().setConnectivityType(
-					datacenterElement.getElementsByTagName("connectivity").item(0).getTextContent());
-			computingNode.enableTaskGeneration(Boolean
-					.parseBoolean(datacenterElement.getElementsByTagName("generateTasks").item(0).getTextContent()));
-			// Generate random location for edge devices
-			datacenterLocation = new Location(random.nextInt(SimulationParameters.simulationMapWidth),
-					random.nextInt(SimulationParameters.simulationMapLength));
-			getSimulationManager().getSimulationLogger()
-					.deepLog("DefaultComputingNodesGenerator- Edge device:" + mistOnlyList.size() + "    location: ( "
-							+ datacenterLocation.getXPos() + "," + datacenterLocation.getYPos() + " )");
-		}
-		computingNode.setType(type);
-		Constructor<?> mobilityConstructor = mobilityModelClass.getConstructor(SimulationManager.class, Location.class);
-		MobilityModel mobilityModel = ((MobilityModel) mobilityConstructor.newInstance(simulationManager,
-				datacenterLocation)).setMobile(mobile).setSpeed(speed).setMinPauseDuration(minPauseDuration)
-				.setMaxPauseDuration(maxPauseDuration).setMinMobilityDuration(minMobilityDuration)
-				.setMaxMobilityDuration(maxMobilityDuration);
-
-		computingNode.setMobilityModel(mobilityModel);
-
-		return computingNode;
-	}
-
 }

@@ -1,17 +1,4 @@
-"""
-Configuration Adapter for CES.
-
-This module provides a single JSON configuration format that replaces the
-multi-format system (CLI args, properties, XML fragments) while maintaining
-backward compatibility with existing formats.
-
-Supports conversion to/from:
-- Legacy API format (snake_case dict)
-- Java CLI arguments
-- Java JSON config format
-- Properties file format
-- XML generation data
-"""
+"""Resolve CES API requests and saved JSON configurations for the Java runtime."""
 
 from __future__ import annotations
 
@@ -36,20 +23,22 @@ from services.pricing_model import (
     java_pricing_model_token,
 )
 
+
 @dataclass
 class TopologyNode:
     """A node in the network topology."""
+
     id: str
     x: float
     y: float
     type: str = "AP"  # AP or SERVER
     serverClass: Optional[str] = None
-    level: int = 0         # For hierarchical clustering (legacy)
-    cluster: int = 0       # Cluster ID
-    isHead: bool = False   # Whether this node is a cluster head
+    level: int = 0  # For hierarchical clustering (legacy)
+    cluster: int = 0  # Cluster ID
+    isHead: bool = False  # Whether this node is a cluster head
     isOrchestrator: bool = False  # Whether this node is the central orchestrator
-    isPeripheral: bool = True     # Whether this node is at the edge (vs cloud)
-    tier: Optional[str] = None    # LOCAL_EDGE, REGIONAL_EDGE, or CLOUD
+    isPeripheral: bool = True  # Whether this node is at the edge (vs cloud)
+    tier: Optional[str] = None  # LOCAL_EDGE, REGIONAL_EDGE, or CLOUD
     siteId: Optional[str] = None
     siteName: Optional[str] = None
     regionId: Optional[str] = None
@@ -100,6 +89,7 @@ class LinkVariability:
 @dataclass
 class TopologyLink:
     """A link between two nodes in the topology."""
+
     source: str
     target: str
     bandwidth: float = 100.0
@@ -109,10 +99,10 @@ class TopologyLink:
     reverseVariability: Optional[LinkVariability] = None
 
 
-
 @dataclass
 class DDPGConfig:
     """DDPG pricing model configuration."""
+
     randomDecisionSteps: int = 0
     replayBufferSize: int = 2000
     batchSize: int = 128
@@ -128,6 +118,7 @@ class DDPGConfig:
 @dataclass
 class LoadProportionalConfig:
     """Load-proportional pricing model configuration."""
+
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
 
@@ -138,24 +129,28 @@ GreedyConfig = LoadProportionalConfig
 @dataclass
 class StackelbergConfig:
     """Stackelberg pricing model configuration."""
+
     gamma: float = 1.0
 
 
 @dataclass
 class LyapunovConfig:
     """Lyapunov pricing model configuration."""
+
     v: float = 10.0
 
 
 @dataclass
 class FixedPricingConfig:
     """Constant normalized price used for controlled baseline sweeps."""
+
     price: float = 0.5
 
 
 @dataclass
 class PricingConfig:
     """Pricing model configuration."""
+
     model: str = DDPG
     ddpg: DDPGConfig = field(default_factory=DDPGConfig)
     stackelberg: StackelbergConfig = field(default_factory=StackelbergConfig)
@@ -169,74 +164,143 @@ def validate_non_cpu_delay(value: Optional[Dict[str, Any]]) -> Optional[Dict[str
         return None
     fixed = {"workload", "scale", "seconds", "calibrationSha256"}
     empirical = fixed | {"mode", "seed"}
-    conditioned = {"mode", "workload", "scale", "seed", "calibrationSha256",
-                   "cpuMultipliers", "startupSeconds", "fallbackRuntimeSeconds",
-                   "stateBins"}
-    markov = {"mode", "workload", "scale", "seed", "calibrationSha256",
-              "transitionPersistence", "jointSamples"}
-    if not isinstance(value, dict) or set(value) not in (fixed, empirical, conditioned, markov):
+    conditioned = {
+        "mode",
+        "workload",
+        "scale",
+        "seed",
+        "calibrationSha256",
+        "cpuMultipliers",
+        "startupSeconds",
+        "fallbackRuntimeSeconds",
+        "stateBins",
+    }
+    markov = {
+        "mode",
+        "workload",
+        "scale",
+        "seed",
+        "calibrationSha256",
+        "transitionPersistence",
+        "jointSamples",
+    }
+    if not isinstance(value, dict) or set(value) not in (
+        fixed,
+        empirical,
+        conditioned,
+        markov,
+    ):
         raise ValueError("invalid nonCpuDelayProfile fields")
     if not isinstance(value["workload"], str) or not value["workload"].strip():
         raise ValueError("delay workload is required")
     if type(value["scale"]) is not int or value["scale"] < 1:
         raise ValueError("delay scale must be a positive integer")
     if set(value) == markov:
-        if (value["mode"] != "STATE_CONDITIONED_JOINT_MARKOV"
-                or type(value["seed"]) is not int
-                or not -(2**63) <= value["seed"] < 2**63):
+        if (
+            value["mode"] != "STATE_CONDITIONED_JOINT_MARKOV"
+            or type(value["seed"]) is not int
+            or not -(2**63) <= value["seed"] < 2**63
+        ):
             raise ValueError("invalid joint Markov delay profile")
         persistence = value["transitionPersistence"]
-        if (type(persistence) not in (int, float) or not math.isfinite(persistence)
-                or not 0 <= persistence < 1):
+        if (
+            type(persistence) not in (int, float)
+            or not math.isfinite(persistence)
+            or not 0 <= persistence < 1
+        ):
             raise ValueError("transitionPersistence must be in [0,1)")
         joint = value["jointSamples"]
-        required = {"activeWorkers", "queued", "pressureBand", "cpuMultiplier",
-                    "startupSeconds", "runtimeSeconds"}
+        required = {
+            "activeWorkers",
+            "queued",
+            "pressureBand",
+            "cpuMultiplier",
+            "startupSeconds",
+            "runtimeSeconds",
+        }
         if not isinstance(joint, list) or not 1 <= len(joint) <= 100_000:
             raise ValueError("jointSamples requires 1..100000 observations")
         for item in joint:
             if not isinstance(item, dict) or set(item) != required:
                 raise ValueError("invalid joint execution sample")
-            if (type(item["activeWorkers"]) is not int or item["activeWorkers"] < 0
-                    or type(item["queued"]) is not bool
-                    or type(item["pressureBand"]) is not int
-                    or not 0 <= item["pressureBand"] <= 2):
+            if (
+                type(item["activeWorkers"]) is not int
+                or item["activeWorkers"] < 0
+                or type(item["queued"]) is not bool
+                or type(item["pressureBand"]) is not int
+                or not 0 <= item["pressureBand"] <= 2
+            ):
                 raise ValueError("invalid joint execution state")
             for field_name in ("cpuMultiplier", "startupSeconds", "runtimeSeconds"):
                 sample = item[field_name]
-                if (type(sample) not in (int, float) or not math.isfinite(sample)
-                        or sample < 0 or (field_name == "cpuMultiplier" and sample == 0)):
+                if (
+                    type(sample) not in (int, float)
+                    or not math.isfinite(sample)
+                    or sample < 0
+                    or (field_name == "cpuMultiplier" and sample == 0)
+                ):
                     raise ValueError(f"invalid joint {field_name}")
         samples = []
     elif set(value) == conditioned:
-        if value["mode"] != "STATE_CONDITIONED_EMPIRICAL" or type(value["seed"]) is not int:
+        if (
+            value["mode"] != "STATE_CONDITIONED_EMPIRICAL"
+            or type(value["seed"]) is not int
+        ):
             raise ValueError("invalid state-conditioned delay profile")
-        for field_name in ("cpuMultipliers", "startupSeconds", "fallbackRuntimeSeconds"):
+        for field_name in (
+            "cpuMultipliers",
+            "startupSeconds",
+            "fallbackRuntimeSeconds",
+        ):
             sample_values = value[field_name]
-            if (not isinstance(sample_values, list) or not 1 <= len(sample_values) <= 100_000
-                    or any(type(item) not in (int, float) or not math.isfinite(item)
-                           or item < 0 or (field_name == "cpuMultipliers" and item == 0)
-                           for item in sample_values)):
+            if (
+                not isinstance(sample_values, list)
+                or not 1 <= len(sample_values) <= 100_000
+                or any(
+                    type(item) not in (int, float)
+                    or not math.isfinite(item)
+                    or item < 0
+                    or (field_name == "cpuMultipliers" and item == 0)
+                    for item in sample_values
+                )
+            ):
                 raise ValueError(f"invalid {field_name}")
-        if not (len(value["cpuMultipliers"]) == len(value["startupSeconds"])
-                == len(value["fallbackRuntimeSeconds"])):
+        if not (
+            len(value["cpuMultipliers"])
+            == len(value["startupSeconds"])
+            == len(value["fallbackRuntimeSeconds"])
+        ):
             raise ValueError("joint execution samples must have equal lengths")
         bins = value["stateBins"]
         if not isinstance(bins, list) or not 1 <= len(bins) <= 128:
             raise ValueError("state-conditioned delay requires 1..128 bins")
         for item in bins:
             if not isinstance(item, dict) or set(item) != {
-                    "activeWorkers", "queued", "pressureBand", "runtimeSeconds"}:
+                "activeWorkers",
+                "queued",
+                "pressureBand",
+                "runtimeSeconds",
+            }:
                 raise ValueError("invalid state-conditioned delay bin")
-            if (type(item["activeWorkers"]) is not int or item["activeWorkers"] < 0
-                    or type(item["queued"]) is not bool
-                    or type(item["pressureBand"]) is not int
-                    or not 0 <= item["pressureBand"] <= 2):
+            if (
+                type(item["activeWorkers"]) is not int
+                or item["activeWorkers"] < 0
+                or type(item["queued"]) is not bool
+                or type(item["pressureBand"]) is not int
+                or not 0 <= item["pressureBand"] <= 2
+            ):
                 raise ValueError("invalid state-conditioned delay condition")
             samples = item["runtimeSeconds"]
-            if (not isinstance(samples, list) or not 1 <= len(samples) <= 100_000
-                    or any(type(sample) not in (int, float) or not math.isfinite(sample)
-                           or sample < 0 for sample in samples)):
+            if (
+                not isinstance(samples, list)
+                or not 1 <= len(samples) <= 100_000
+                or any(
+                    type(sample) not in (int, float)
+                    or not math.isfinite(sample)
+                    or sample < 0
+                    for sample in samples
+                )
+            ):
                 raise ValueError("invalid state-conditioned runtime samples")
         samples = []
     else:
@@ -244,19 +308,34 @@ def validate_non_cpu_delay(value: Optional[Dict[str, Any]]) -> Optional[Dict[str
         if set(value) == fixed:
             samples = [seconds]
         else:
-            if value["mode"] != "EMPIRICAL" or type(value["seed"]) is not int or not isinstance(seconds, list):
+            if (
+                value["mode"] != "EMPIRICAL"
+                or type(value["seed"]) is not int
+                or not isinstance(seconds, list)
+            ):
                 raise ValueError("invalid empirical delay profile")
             samples = seconds
-    if samples and (not 1 <= len(samples) <= 100_000 or any(type(item) not in (int, float)
-            or not math.isfinite(item) or item < 0 for item in samples)):
+    if samples and (
+        not 1 <= len(samples) <= 100_000
+        or any(
+            type(item) not in (int, float) or not math.isfinite(item) or item < 0
+            for item in samples
+        )
+    ):
         raise ValueError("delay samples must be finite and nonnegative")
     sha = value["calibrationSha256"]
-    if not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+    if (
+        not isinstance(sha, str)
+        or len(sha) != 64
+        or any(c not in "0123456789abcdef" for c in sha)
+    ):
         raise ValueError("delay needs calibration SHA-256")
     return deepcopy(value)
 
 
-def validate_service_time_profiles(values: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+def validate_service_time_profiles(
+    values: Optional[List[Dict[str, Any]]],
+) -> Optional[List[Dict[str, Any]]]:
     if values is None:
         return None
     if not isinstance(values, list) or not values:
@@ -268,7 +347,9 @@ def validate_service_time_profiles(values: Optional[List[Dict[str, Any]]]) -> Op
     return profiles
 
 
-def validate_non_cpu_delays(values: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+def validate_non_cpu_delays(
+    values: Optional[List[Dict[str, Any]]],
+) -> Optional[List[Dict[str, Any]]]:
     if values is None:
         return None
     if not isinstance(values, list) or not values:
@@ -280,7 +361,9 @@ def validate_non_cpu_delays(values: Optional[List[Dict[str, Any]]]) -> Optional[
     return profiles
 
 
-def validate_cpu_sharing(value: Optional[Dict[str, Any]], cores: int) -> Optional[Dict[str, Any]]:
+def validate_cpu_sharing(
+    value: Optional[Dict[str, Any]], cores: int
+) -> Optional[Dict[str, Any]]:
     if value is None:
         return None
     if not isinstance(value, dict) or set(value) != {"workers", "cpuCapacity"}:
@@ -288,20 +371,32 @@ def validate_cpu_sharing(value: Optional[Dict[str, Any]], cores: int) -> Optiona
     if type(value["workers"]) is not int or not 1 <= value["workers"] <= 4096:
         raise ValueError("invalid worker count")
     capacity = value["cpuCapacity"]
-    if type(capacity) not in (int, float) or not math.isfinite(capacity) or not 0 < capacity <= cores:
+    if (
+        type(capacity) not in (int, float)
+        or not math.isfinite(capacity)
+        or not 0 < capacity <= cores
+    ):
         raise ValueError("invalid CPU capacity")
     return deepcopy(value)
 
 
-def validate_service_time_profile(value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def validate_service_time_profile(
+    value: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
     """Validate and copy an optional empirical service profile before dispatch."""
     if value is None:
         return None
     legacy = {"mode", "workload", "seed", "multipliers"}
     scaled = legacy | {"scale"}
     if not isinstance(value, dict) or set(value) not in (legacy, scaled):
-        raise ValueError("serviceTimeProfile requires mode, workload, optional scale, seed and multipliers")
-    if value["mode"] != "EMPIRICAL" or not isinstance(value["workload"], str) or not value["workload"].strip():
+        raise ValueError(
+            "serviceTimeProfile requires mode, workload, optional scale, seed and multipliers"
+        )
+    if (
+        value["mode"] != "EMPIRICAL"
+        or not isinstance(value["workload"], str)
+        or not value["workload"].strip()
+    ):
         raise ValueError("serviceTimeProfile requires EMPIRICAL mode and a workload")
     if type(value["seed"]) is not int or not -(2**63) <= value["seed"] < 2**63:
         raise ValueError("serviceTimeProfile seed must be a signed 64-bit integer")
@@ -310,14 +405,19 @@ def validate_service_time_profile(value: Optional[Dict[str, Any]]) -> Optional[D
     samples = value["multipliers"]
     if not isinstance(samples, list) or not 1 <= len(samples) <= 100_000:
         raise ValueError("serviceTimeProfile requires 1..100000 multipliers")
-    if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in samples):
-        raise ValueError("serviceTimeProfile multipliers must be finite positive numbers")
+    if any(
+        type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in samples
+    ):
+        raise ValueError(
+            "serviceTimeProfile multipliers must be finite positive numbers"
+        )
     return deepcopy(value)
 
 
 @dataclass
 class ServerSpec:
     """Server specification for heterogeneous configurations."""
+
     cores: int = 20
     mips: float = 23809.0
     ram: int = 115663
@@ -334,7 +434,9 @@ class ServerSpec:
 
     def __post_init__(self) -> None:
         self.serviceTimeProfile = validate_service_time_profile(self.serviceTimeProfile)
-        self.serviceTimeProfiles = validate_service_time_profiles(self.serviceTimeProfiles)
+        self.serviceTimeProfiles = validate_service_time_profiles(
+            self.serviceTimeProfiles
+        )
         if self.serviceTimeProfile is not None and self.serviceTimeProfiles is not None:
             raise ValueError("use either serviceTimeProfile or serviceTimeProfiles")
         self.cpuSharing = validate_cpu_sharing(self.cpuSharing, self.cores)
@@ -342,15 +444,21 @@ class ServerSpec:
         self.nonCpuDelayProfiles = validate_non_cpu_delays(self.nonCpuDelayProfiles)
         if self.nonCpuDelayProfile is not None and self.nonCpuDelayProfiles is not None:
             raise ValueError("use either nonCpuDelayProfile or nonCpuDelayProfiles")
-        if self.swapCapacityMiB is not None and (type(self.swapCapacityMiB) not in (int, float)
-                or not math.isfinite(self.swapCapacityMiB) or not 0 <= self.swapCapacityMiB <= 1e12
-                or (self.nonCpuDelayProfile is None and self.nonCpuDelayProfiles is None)):
-            raise ValueError("swapCapacityMiB requires a finite budget and calibrated non-CPU delay")
+        if self.swapCapacityMiB is not None and (
+            type(self.swapCapacityMiB) not in (int, float)
+            or not math.isfinite(self.swapCapacityMiB)
+            or not 0 <= self.swapCapacityMiB <= 1e12
+            or (self.nonCpuDelayProfile is None and self.nonCpuDelayProfiles is None)
+        ):
+            raise ValueError(
+                "swapCapacityMiB requires a finite budget and calibrated non-CPU delay"
+            )
 
 
 @dataclass
 class CloudSpec:
     """Compute, power, and price configuration for the cloud tier."""
+
     count: int = 0
     cores: int = 64
     mips: int = 50000
@@ -368,7 +476,9 @@ class CloudSpec:
 
     def __post_init__(self) -> None:
         self.serviceTimeProfile = validate_service_time_profile(self.serviceTimeProfile)
-        self.serviceTimeProfiles = validate_service_time_profiles(self.serviceTimeProfiles)
+        self.serviceTimeProfiles = validate_service_time_profiles(
+            self.serviceTimeProfiles
+        )
         if self.serviceTimeProfile is not None and self.serviceTimeProfiles is not None:
             raise ValueError("use either serviceTimeProfile or serviceTimeProfiles")
         self.cpuSharing = validate_cpu_sharing(self.cpuSharing, self.cores)
@@ -376,15 +486,21 @@ class CloudSpec:
         self.nonCpuDelayProfiles = validate_non_cpu_delays(self.nonCpuDelayProfiles)
         if self.nonCpuDelayProfile is not None and self.nonCpuDelayProfiles is not None:
             raise ValueError("use either nonCpuDelayProfile or nonCpuDelayProfiles")
-        if self.swapCapacityMiB is not None and (type(self.swapCapacityMiB) not in (int, float)
-                or not math.isfinite(self.swapCapacityMiB) or not 0 <= self.swapCapacityMiB <= 1e12
-                or (self.nonCpuDelayProfile is None and self.nonCpuDelayProfiles is None)):
-            raise ValueError("swapCapacityMiB requires a finite budget and calibrated non-CPU delay")
+        if self.swapCapacityMiB is not None and (
+            type(self.swapCapacityMiB) not in (int, float)
+            or not math.isfinite(self.swapCapacityMiB)
+            or not 0 <= self.swapCapacityMiB <= 1e12
+            or (self.nonCpuDelayProfile is None and self.nonCpuDelayProfiles is None)
+        ):
+            raise ValueError(
+                "swapCapacityMiB requires a finite budget and calibrated non-CPU delay"
+            )
 
 
 @dataclass
 class DeviceSpec:
     """Device specification for edge devices."""
+
     connectivity: str = "wifi"
     mobility: bool = True
     speed: float = 1.1
@@ -409,6 +525,7 @@ class DeviceSpec:
 @dataclass
 class NetworkConfig:
     """Network configuration."""
+
     bandwidth: float = 100.0  # Mbps
     latency: float = 0.03  # seconds
     variability: Optional[LinkVariability] = None
@@ -422,7 +539,10 @@ def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[
         return None
     if variability.mode != "EMPIRICAL_TRACE":
         return "link variability mode must be EMPIRICAL_TRACE"
-    if not math.isfinite(variability.updateIntervalSeconds) or not 0 < variability.updateIntervalSeconds <= 86_400:
+    if (
+        not math.isfinite(variability.updateIntervalSeconds)
+        or not 0 < variability.updateIntervalSeconds <= 86_400
+    ):
         return "link variability update interval must be finite and in (0, 86400]"
     if variability.replayMode not in {"HOLD_LAST", "LOOP"}:
         return "link variability replay mode must be HOLD_LAST or LOOP"
@@ -430,9 +550,15 @@ def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[
         return "link variability offset strategy must be FIXED or SEEDED"
     latencies = variability.latencySamplesSeconds
     bandwidths = variability.bandwidthSamplesMbps
-    if len(latencies) < 2 or len(latencies) > 100_000 or len(latencies) != len(bandwidths):
+    if (
+        len(latencies) < 2
+        or len(latencies) > 100_000
+        or len(latencies) != len(bandwidths)
+    ):
         return "link variability requires at least two paired latency/bandwidth samples"
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", variability.correlationGroup):
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", variability.correlationGroup
+    ):
         return "link variability correlationGroup is invalid"
     if any(not math.isfinite(value) or value < 0 for value in latencies):
         return "link variability latency samples must be finite and non-negative"
@@ -440,8 +566,10 @@ def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[
         return "link variability bandwidth samples must be finite and positive"
     if not 0 <= variability.fixedOffset < len(latencies):
         return "link variability fixedOffset must index an available sample"
-    if (variability.realizedOffset is not None
-            and not 0 <= variability.realizedOffset < len(latencies)):
+    if (
+        variability.realizedOffset is not None
+        and not 0 <= variability.realizedOffset < len(latencies)
+    ):
         return "link variability realizedOffset must index an available sample"
     source = variability.source
     if source.kind not in {"MEASURED", "PUBLIC_DATASET", "ASSUMPTION"}:
@@ -452,11 +580,19 @@ def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[
         return None
     if source.direction not in {"FORWARD", "REVERSE", "UNSPECIFIED"}:
         return "link variability source direction is invalid"
-    if len(source.sha256) != 64 or any(character not in "0123456789abcdef" for character in source.sha256):
-        return "link variability source sha256 must be 64 lowercase hexadecimal characters"
+    if len(source.sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in source.sha256
+    ):
+        return (
+            "link variability source sha256 must be 64 lowercase hexadecimal characters"
+        )
     required = (
-        source.uri, source.observationStart, source.observationEnd, source.method,
-        source.sourceLocation, source.targetLocation,
+        source.uri,
+        source.observationStart,
+        source.observationEnd,
+        source.method,
+        source.sourceLocation,
+        source.targetLocation,
     )
     if any(not value.strip() for value in required):
         return "link variability source metadata is incomplete"
@@ -473,19 +609,41 @@ def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[
 
 
 _TASK_TRACE_KEYS = {
-    "taskId", "applicationId", "application", "workload", "scale",
-    "originDeviceIndex", "arrivalSeconds", "workUnits", "requestBytes",
-    "resultBytes", "containerBytes", "deadlineSeconds", "expectedChecksum",
+    "taskId",
+    "applicationId",
+    "application",
+    "workload",
+    "scale",
+    "originDeviceIndex",
+    "arrivalSeconds",
+    "workUnits",
+    "requestBytes",
+    "resultBytes",
+    "containerBytes",
+    "deadlineSeconds",
+    "expectedChecksum",
 }
 
 
-def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Optional[str]:
+def _task_trace_error(
+    trace: Optional[TaskTraceConfig], config: SimConfig
+) -> Optional[str]:
     """Return a strict semantic validation error for immutable task replay."""
     if trace is None:
         return None
-    if trace.schema not in {"ces-task-trace/v1", "ces-task-trace/v2", "ces-task-trace/v3"} or not trace.traceId:
+    if (
+        trace.schema
+        not in {"ces-task-trace/v1", "ces-task-trace/v2", "ces-task-trace/v3"}
+        or not trace.traceId
+    ):
         return "task trace schema or traceId is invalid"
-    if trace.split not in {"analytical", "pilot", "calibration", "holdout", "evaluation"}:
+    if trace.split not in {
+        "analytical",
+        "pilot",
+        "calibration",
+        "holdout",
+        "evaluation",
+    }:
         return "task trace split is invalid"
     try:
         generated = datetime.fromisoformat(trace.generatedAt.replace("Z", "+00:00"))
@@ -493,19 +651,26 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
         return "task trace generatedAt must be ISO-8601"
     if generated.tzinfo is None:
         return "task trace generatedAt must include a UTC offset"
-    if (not math.isfinite(trace.durationSeconds) or trace.durationSeconds <= 0
-            or abs(trace.durationSeconds - config.simulation.duration * 60.0) > 1e-9):
+    if (
+        not math.isfinite(trace.durationSeconds)
+        or trace.durationSeconds <= 0
+        or abs(trace.durationSeconds - config.simulation.duration * 60.0) > 1e-9
+    ):
         return "task trace duration must equal simulation.duration in seconds"
     if trace.deviceCount != config.infrastructure.deviceCount or trace.deviceCount < 1:
         return "task trace deviceCount must equal infrastructure.deviceCount"
     if trace.taskCount != len(trace.tasks) or not trace.tasks:
         return "task trace taskCount must match a non-empty task list"
-    if len(trace.tasksSha256) != 64 or any(char not in "0123456789abcdef" for char in trace.tasksSha256):
+    if len(trace.tasksSha256) != 64 or any(
+        char not in "0123456789abcdef" for char in trace.tasksSha256
+    ):
         return "task trace tasksSha256 must be lowercase SHA-256"
     seen: set[int] = set()
     previous = -1.0
     for index, task in enumerate(trace.tasks):
-        if set(task) != _TASK_TRACE_KEYS | ({"workingRamMiB"} if trace.schema == "ces-task-trace/v3" else set()):
+        if set(task) != _TASK_TRACE_KEYS | (
+            {"workingRamMiB"} if trace.schema == "ces-task-trace/v3" else set()
+        ):
             return f"task trace task {index} does not match the v1 contract"
         if trace.schema == "ces-task-trace/v3":
             ram = task["workingRamMiB"]
@@ -517,28 +682,44 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
             arrival = float(task["arrivalSeconds"])
             origin = int(task["originDeviceIndex"])
             numeric_valid = (
-                int(task["scale"]) >= 1 and float(task["workUnits"]) > 0
-                and int(task["requestBytes"]) >= 1 and int(task["resultBytes"]) >= 0
-                and int(task["containerBytes"]) >= 0 and float(task["deadlineSeconds"]) > 0
+                int(task["scale"]) >= 1
+                and float(task["workUnits"]) > 0
+                and int(task["requestBytes"]) >= 1
+                and int(task["resultBytes"]) >= 0
+                and int(task["containerBytes"]) >= 0
+                and float(task["deadlineSeconds"]) > 0
             )
         except (TypeError, ValueError):
             return f"task trace task {index} contains an invalid numeric field"
-        if (task_id < 1 or task_id in seen or not numeric_valid or arrival < previous
-                or arrival < 0 or arrival >= trace.durationSeconds
-                or not 0 <= origin < trace.deviceCount):
+        if (
+            task_id < 1
+            or task_id in seen
+            or not numeric_valid
+            or arrival < previous
+            or arrival < 0
+            or arrival >= trace.durationSeconds
+            or not 0 <= origin < trace.deviceCount
+        ):
             return f"task trace task {index} violates ID, ordering, range, or device constraints"
         if not 0 <= app_id < len(config.applications):
             return f"task trace task {index} references an unavailable application"
         if task["application"] != config.applications[app_id].type:
             return f"task trace task {index} application does not match applicationId"
         checksum = str(task["expectedChecksum"])
-        if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
+        if len(checksum) != 64 or any(
+            char not in "0123456789abcdef" for char in checksum
+        ):
             return f"task trace task {index} expectedChecksum is invalid"
         seen.add(task_id)
         previous = arrival
     try:
-        canonical = json.dumps(trace.tasks, sort_keys=True, separators=(",", ":"),
-                               ensure_ascii=False, allow_nan=False).encode("utf-8")
+        canonical = json.dumps(
+            trace.tasks,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
     except (TypeError, ValueError):
         return "task trace tasks cannot be canonically serialized"
     if hashlib.sha256(canonical).hexdigest() != trace.tasksSha256:
@@ -549,28 +730,47 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
         if not isinstance(source, dict) or not isinstance(derivation, dict):
             return "external task trace needs source and derivation provenance"
         required_source = {
-            "datasetId", "version", "uri", "license", "rawSha256",
-            "observationStartSeconds", "observationEndSeconds",
+            "datasetId",
+            "version",
+            "uri",
+            "license",
+            "rawSha256",
+            "observationStartSeconds",
+            "observationEndSeconds",
         }
         if set(source) != required_source:
             return "external task trace source does not match the v2 contract"
-        if any(not isinstance(source.get(key), str) or not source[key].strip()
-               for key in ("datasetId", "version", "uri", "license")):
+        if any(
+            not isinstance(source.get(key), str) or not source[key].strip()
+            for key in ("datasetId", "version", "uri", "license")
+        ):
             return "external task trace source identity is incomplete"
         raw_digest = str(source.get("rawSha256", ""))
-        if len(raw_digest) != 64 or any(char not in "0123456789abcdef" for char in raw_digest):
+        if len(raw_digest) != 64 or any(
+            char not in "0123456789abcdef" for char in raw_digest
+        ):
             return "external task trace rawSha256 must be lowercase SHA-256"
         try:
             observation_start = float(source["observationStartSeconds"])
             observation_end = float(source["observationEndSeconds"])
         except (TypeError, ValueError):
             return "external task trace observation bounds must be numeric"
-        if (not math.isfinite(observation_start) or not math.isfinite(observation_end)
-                or observation_start < 0 or observation_end <= observation_start):
+        if (
+            not math.isfinite(observation_start)
+            or not math.isfinite(observation_end)
+            or observation_start < 0
+            or observation_end <= observation_start
+        ):
             return "external task trace observation bounds are invalid"
         required_derivation = {
-            "adapter", "adapterVersion", "physicalReplayCompatible", "sourceRowsRead",
-            "selectedRows", "selectedRecordsSha256", "selection", "fieldMapping",
+            "adapter",
+            "adapterVersion",
+            "physicalReplayCompatible",
+            "sourceRowsRead",
+            "selectedRows",
+            "selectedRecordsSha256",
+            "selection",
+            "fieldMapping",
             "assumptions",
         }
         if set(derivation) != required_derivation:
@@ -581,27 +781,44 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
             selected_rows = int(derivation["selectedRows"])
         except (TypeError, ValueError):
             return "external task trace row counts must be integers"
-        if (not isinstance(derivation.get("physicalReplayCompatible"), bool)
-                or isinstance(derivation["sourceRowsRead"], bool)
-                or isinstance(derivation["selectedRows"], bool)
-                or source_rows < 1 or selected_rows < 1 or source_rows < selected_rows
-                or selected_rows != trace.taskCount or len(selected_digest) != 64
-                or any(char not in "0123456789abcdef" for char in selected_digest)):
+        if (
+            not isinstance(derivation.get("physicalReplayCompatible"), bool)
+            or isinstance(derivation["sourceRowsRead"], bool)
+            or isinstance(derivation["selectedRows"], bool)
+            or source_rows < 1
+            or selected_rows < 1
+            or source_rows < selected_rows
+            or selected_rows != trace.taskCount
+            or len(selected_digest) != 64
+            or any(char not in "0123456789abcdef" for char in selected_digest)
+        ):
             return "external task trace derivation or replay boundary is invalid"
         selection = derivation["selection"]
         required_selection = {
-            "app", "function", "windowStartSeconds", "windowEndSeconds",
-            "timestampBasis", "mappingMode",
+            "app",
+            "function",
+            "windowStartSeconds",
+            "windowEndSeconds",
+            "timestampBasis",
+            "mappingMode",
         }
-        if (not isinstance(selection, dict) or set(selection) != required_selection
-                or any(not isinstance(selection.get(key), str) or not selection[key].strip()
-                       for key in ("app", "function", "timestampBasis"))
-                or selection.get("mappingMode") not in {"ARRIVAL_ONLY", "ARRIVAL_AND_DURATION"}
-                or not isinstance(derivation["fieldMapping"], dict)
-                or not isinstance(derivation["assumptions"], list)
-                or not derivation["assumptions"]
-                or any(not isinstance(value, str) or not value.strip()
-                       for value in derivation["assumptions"])):
+        if (
+            not isinstance(selection, dict)
+            or set(selection) != required_selection
+            or any(
+                not isinstance(selection.get(key), str) or not selection[key].strip()
+                for key in ("app", "function", "timestampBasis")
+            )
+            or selection.get("mappingMode")
+            not in {"ARRIVAL_ONLY", "ARRIVAL_AND_DURATION"}
+            or not isinstance(derivation["fieldMapping"], dict)
+            or not isinstance(derivation["assumptions"], list)
+            or not derivation["assumptions"]
+            or any(
+                not isinstance(value, str) or not value.strip()
+                for value in derivation["assumptions"]
+            )
+        ):
             return "external task trace derivation metadata is incomplete"
         try:
             window_start = float(selection["windowStartSeconds"])
@@ -609,16 +826,22 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
         except (TypeError, ValueError):
             return "external task trace selection window must be numeric"
         expected_physical = selection["mappingMode"] == "ARRIVAL_ONLY"
-        if (not math.isfinite(window_start) or not math.isfinite(window_end)
-                or window_start != observation_start or window_end != observation_end
-                or derivation["physicalReplayCompatible"] is not expected_physical):
+        if (
+            not math.isfinite(window_start)
+            or not math.isfinite(window_end)
+            or window_start != observation_start
+            or window_end != observation_end
+            or derivation["physicalReplayCompatible"] is not expected_physical
+        ):
             return "external task trace mapping conflicts with its source or replay boundary"
-        if (not isinstance(trace.generation, dict)
-                or set(trace.generation) != {"mode", "adapter"}
-                or trace.generation.get("mode") != "EXTERNAL_REPLAY"
-                or not isinstance(trace.generation.get("adapter"), str)
-                or not trace.generation["adapter"].strip()
-                or trace.generation["adapter"] != derivation["adapter"]):
+        if (
+            not isinstance(trace.generation, dict)
+            or set(trace.generation) != {"mode", "adapter"}
+            or trace.generation.get("mode") != "EXTERNAL_REPLAY"
+            or not isinstance(trace.generation.get("adapter"), str)
+            or not trace.generation["adapter"].strip()
+            or trace.generation["adapter"] != derivation["adapter"]
+        ):
             return "external task trace generation metadata is invalid"
     return None
 
@@ -626,6 +849,7 @@ def _task_trace_error(trace: Optional[TaskTraceConfig], config: SimConfig) -> Op
 @dataclass
 class SimulationConfig:
     """Simulation timing configuration."""
+
     duration: int = 60  # minutes
     seed: int = 42
     evaluationSeed: Optional[int] = None
@@ -642,13 +866,17 @@ class SimulationConfig:
             raise ValueError("realisticNetworkModel must be a boolean")
         if not math.isfinite(self.maxTaskDrainSeconds) or self.maxTaskDrainSeconds < 0:
             raise ValueError("maxTaskDrainSeconds must be finite and non-negative")
-        if not math.isfinite(self.networkUpdateIntervalSeconds) or self.networkUpdateIntervalSeconds <= 0:
+        if (
+            not math.isfinite(self.networkUpdateIntervalSeconds)
+            or self.networkUpdateIntervalSeconds <= 0
+        ):
             raise ValueError("networkUpdateIntervalSeconds must be finite and positive")
 
 
 @dataclass
 class EconomicsConfig:
     """Currency, facility-energy, traffic, infrastructure, and SLA assumptions."""
+
     currencyCode: str = "USD"
     electricityPricePerKWh: float = 0.1341
     powerUsageEffectiveness: float = 1.56
@@ -665,12 +893,14 @@ class EconomicsConfig:
 @dataclass
 class DecisionConfig:
     """Deterministic task-placement objective applied after SLO feasibility."""
+
     policy: str = "WEIGHTED"
 
 
 @dataclass
 class SloConfig:
     """Per-task admission constraints and experiment-level reporting targets."""
+
     enforceDeadline: bool = True
     completionSafetyMargin: float = 1.0
     maxPaymentPerTask: Optional[float] = None
@@ -682,6 +912,7 @@ class SloConfig:
 @dataclass
 class CarbonConfig:
     """Location-based operational-carbon assumptions for a reproducible run."""
+
     enabled: bool = True
     deviceIntensityGco2PerKWh: float = 250.0
     edgeIntensityGco2PerKWh: float = 200.0
@@ -692,6 +923,7 @@ class CarbonConfig:
 @dataclass
 class MapConfig:
     """Map/environment configuration."""
+
     length: int = 1100
     width: int = 1100
     edgeDevicesRange: int = 48
@@ -701,6 +933,7 @@ class MapConfig:
 @dataclass
 class DeviceZone:
     """Weighted circular spawn zone in the local Cartesian map."""
+
     id: str = "zone-1"
     name: str = "Primary device zone"
     x: float = 550.0
@@ -712,6 +945,7 @@ class DeviceZone:
 @dataclass
 class DevicePlacement:
     """Initial edge-device placement consumed directly by the Java engine."""
+
     mode: str = "uniform"
     zones: List[DeviceZone] = field(default_factory=list)
 
@@ -719,6 +953,7 @@ class DevicePlacement:
 @dataclass
 class EdgeSite:
     """A named local or regional Edge site resolved into concrete server nodes."""
+
     id: str = "local-edge-1"
     name: str = "Local Edge 1"
     tier: str = "LOCAL_EDGE"
@@ -733,6 +968,7 @@ class EdgeSite:
 @dataclass
 class CloudRegion:
     """Remote Cloud region represented by a measured WAN access path."""
+
     id: str = "cloud-region-1"
     name: str = "Cloud region 1"
     serverCount: int = 1
@@ -748,14 +984,18 @@ class CloudRegion:
 @dataclass
 class ProviderPricingConfig:
     """Transparent posted-price rule owned by one administrative provider."""
+
     model: str = "FIXED"
     fixed: FixedPricingConfig = field(default_factory=FixedPricingConfig)
-    greedy: "ProviderLoadPricingConfig" = field(default_factory=lambda: ProviderLoadPricingConfig())
+    greedy: "ProviderLoadPricingConfig" = field(
+        default_factory=lambda: ProviderLoadPricingConfig()
+    )
 
 
 @dataclass
 class ProviderLoadPricingConfig:
     """Capacity-normalized load thresholds and explicit posted-price range."""
+
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
     minimumPrice: float = 0.30
@@ -765,6 +1005,7 @@ class ProviderLoadPricingConfig:
 @dataclass
 class ProviderConfig:
     """Administrative provider with isolated control and pricing semantics."""
+
     id: str = "provider-a"
     name: str = "Provider A"
     serverCount: int = 10
@@ -775,6 +1016,7 @@ class ProviderConfig:
 @dataclass
 class BrokerConfig:
     """Global constraint-first market selection contract."""
+
     enabled: bool = True
     tieBreaking: str = "SEEDED_UNIFORM"
     requireSymmetricInfrastructure: bool = True
@@ -784,6 +1026,7 @@ class BrokerConfig:
 @dataclass
 class WorkloadCalibrationConfig:
     """Capacity-normalized offered-load contract and its resolved evidence."""
+
     mode: str = "TARGET_EDGE_UTILIZATION"
     targetEdgeUtilization: float = 0.65
     edgeCapacityMiPerSecond: float = 0.0
@@ -798,6 +1041,7 @@ class WorkloadCalibrationConfig:
 @dataclass
 class PlacementConfig:
     """Versioned placement contract shared by GUI, API, CLI, and Java."""
+
     coordinateSystem: str = "cartesian_meters"
     devices: DevicePlacement = field(default_factory=DevicePlacement)
     edgeSites: List[EdgeSite] = field(default_factory=list)
@@ -807,38 +1051,70 @@ class PlacementConfig:
 @dataclass
 class InfrastructureConfig:
     """Infrastructure configuration."""
+
     topology: str = "C"
     serverCount: int = 20
     heterogeneous: bool = False
     deviceCount: int = 1000
     serverClasses: Dict[str, ServerSpec] = field(default_factory=dict)
-    deviceClasses: Dict[str, DeviceSpec] = field(default_factory=lambda: {
-        "smartphone_high": DeviceSpec(
-            percentage=30, batteryCapacity=19.25, idleConsumption=0.9, maxConsumption=6.2,
-            cores=6, mips=6000, ram=6000, storage=128000, speed=1.1
-        ),
-        "smartphone_low": DeviceSpec(
-            percentage=40, batteryCapacity=15.4, idleConsumption=0.6, maxConsumption=5.5,
-            cores=4, mips=4000, ram=4000, storage=64000, speed=1.1
-        ),
-        "tablet": DeviceSpec(
-            percentage=20, batteryCapacity=25.9, idleConsumption=1.1, maxConsumption=6.5,
-            cores=4, mips=3000, ram=2000, storage=32000, speed=0.6
-        ),
-        "laptop": DeviceSpec(
-            percentage=10, batteryCapacity=56.5, idleConsumption=1.7, maxConsumption=23.6,
-            cores=6, mips=7000, ram=8000, storage=256000, speed=0.0, mobility=False
-        )
-    })
+    deviceClasses: Dict[str, DeviceSpec] = field(
+        default_factory=lambda: {
+            "smartphone_high": DeviceSpec(
+                percentage=30,
+                batteryCapacity=19.25,
+                idleConsumption=0.9,
+                maxConsumption=6.2,
+                cores=6,
+                mips=6000,
+                ram=6000,
+                storage=128000,
+                speed=1.1,
+            ),
+            "smartphone_low": DeviceSpec(
+                percentage=40,
+                batteryCapacity=15.4,
+                idleConsumption=0.6,
+                maxConsumption=5.5,
+                cores=4,
+                mips=4000,
+                ram=4000,
+                storage=64000,
+                speed=1.1,
+            ),
+            "tablet": DeviceSpec(
+                percentage=20,
+                batteryCapacity=25.9,
+                idleConsumption=1.1,
+                maxConsumption=6.5,
+                cores=4,
+                mips=3000,
+                ram=2000,
+                storage=32000,
+                speed=0.6,
+            ),
+            "laptop": DeviceSpec(
+                percentage=10,
+                batteryCapacity=56.5,
+                idleConsumption=1.7,
+                maxConsumption=23.6,
+                cores=6,
+                mips=7000,
+                ram=8000,
+                storage=256000,
+                speed=0.0,
+                mobility=False,
+            ),
+        }
+    )
     nodes: List[TopologyNode] = field(default_factory=list)
     links: List[TopologyLink] = field(default_factory=list)
     cloud: CloudSpec = field(default_factory=CloudSpec)
 
 
-
 @dataclass
 class ExecutionConfig:
     """Execution mode configuration."""
+
     mode: str = "both"  # train, eval, both
     train: bool = False
     iterations: int = 10
@@ -848,15 +1124,15 @@ class ExecutionConfig:
 @dataclass
 class PathsConfig:
     """File paths configuration."""
-    settingsFolder: str = "ces_settings/"
+
     outputFolder: str = "ces_output/"
     modelFolder: str = "ces_models/"
-    baseProperties: Optional[str] = None
 
 
 @dataclass
 class LoadPatternConfig:
     """Load pattern configuration."""
+
     pattern: str = "steady"
     intervals: List[float] = field(default_factory=list)
     multipliers: List[float] = field(default_factory=list)
@@ -865,6 +1141,7 @@ class LoadPatternConfig:
 @dataclass
 class ApplicationConfig:
     """Application configuration."""
+
     name: str = "App1"
     type: str = "App1"
     rate: float = 1.0  # tasks per second
@@ -872,7 +1149,7 @@ class ApplicationConfig:
     latency: float = 0.5
     containerSizeMin: float = 0.0  # in kB
     containerSizeMax: float = 0.0  # in kB
-    requestSizeMin: float = 100.0   # in kB
+    requestSizeMin: float = 100.0  # in kB
     requestSizeMax: float = 1000.0  # in kB
     resultRatioMin: float = 0.2
     resultRatioMax: float = 0.8
@@ -901,6 +1178,7 @@ class TaskTraceConfig:
 @dataclass
 class SimConfig:
     """Complete JSON configuration for CES."""
+
     version: str = "1.0"
     simulation: SimulationConfig = field(default_factory=SimulationConfig)
     economics: EconomicsConfig = field(default_factory=EconomicsConfig)
@@ -909,13 +1187,15 @@ class SimConfig:
     carbon: CarbonConfig = field(default_factory=CarbonConfig)
     map: MapConfig = field(default_factory=MapConfig)
     placement: PlacementConfig = field(default_factory=PlacementConfig)
-    network: Dict[str, NetworkConfig] = field(default_factory=lambda: {
-        "wan": NetworkConfig(bandwidth=20, latency=0.06),
-        "man": NetworkConfig(bandwidth=1000, latency=0.005),
-        "wifi": NetworkConfig(bandwidth=1300, latency=0.0025),
-        "cellular": NetworkConfig(bandwidth=100, latency=0.03),
-        "ethernet": NetworkConfig(bandwidth=1000, latency=0.005),
-    })
+    network: Dict[str, NetworkConfig] = field(
+        default_factory=lambda: {
+            "wan": NetworkConfig(bandwidth=20, latency=0.06),
+            "man": NetworkConfig(bandwidth=1000, latency=0.005),
+            "wifi": NetworkConfig(bandwidth=1300, latency=0.0025),
+            "cellular": NetworkConfig(bandwidth=100, latency=0.03),
+            "ethernet": NetworkConfig(bandwidth=1000, latency=0.005),
+        }
+    )
     infrastructure: InfrastructureConfig = field(default_factory=InfrastructureConfig)
     pricing: PricingConfig = field(default_factory=PricingConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
@@ -923,12 +1203,14 @@ class SimConfig:
     loadPattern: LoadPatternConfig = field(default_factory=LoadPatternConfig)
     applications: List[ApplicationConfig] = field(default_factory=list)
     taskTrace: Optional[TaskTraceConfig] = None
-    orchestration: Dict[str, Any] = field(default_factory=lambda: {
-        "architectures": ["EDGE_ONLY"],
-        "algorithms": ["CENTRALIZED"],
-        "enabled": True,
-        "deployment": "EDGE",
-    })
+    orchestration: Dict[str, Any] = field(
+        default_factory=lambda: {
+            "architectures": ["EDGE_ONLY"],
+            "algorithms": ["CENTRALIZED"],
+            "enabled": True,
+            "deployment": "EDGE",
+        }
+    )
     providers: List[ProviderConfig] = field(default_factory=list)
     broker: BrokerConfig = field(default_factory=BrokerConfig)
     workloadCalibration: WorkloadCalibrationConfig = field(
@@ -936,16 +1218,9 @@ class SimConfig:
     )
 
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-_HETER_SERVER_CONFIG_CANDIDATES: Tuple[Path, ...] = (
-    Path(__file__).resolve().parents[1] / "config" / "heter_server_configs.json",
-    _REPO_ROOT / "ces_settings" / "revision" / "heter_server_configs.json",
-    _REPO_ROOT / "ces_settings" / "heter_server_configs.json",
-    _REPO_ROOT / "Environment_setup" / "revision" / "heter_server_configs.json",
-    _REPO_ROOT / "EISim_settings" / "revision" / "heter_server_configs.json",
-    _REPO_ROOT / "EISim" / "EISim_settings" / "revision" / "heter_server_configs.json",
+_HETER_SERVER_CONFIG_PATH = (
+    Path(__file__).resolve().parents[1] / "config" / "heter_server_configs.json"
 )
-
 _heter_server_configs_cache: Optional[dict] = None
 
 
@@ -1013,7 +1288,9 @@ def _fallback_heterogeneous_specs(n_servers: int) -> dict:
 def _fallback_server_configs() -> dict:
     server_counts = (20, 50, 100, 200)
     cfg = {
-        "homogeneous_specs": {str(n): _fallback_homogeneous_spec() for n in server_counts},
+        "homogeneous_specs": {
+            str(n): _fallback_homogeneous_spec() for n in server_counts
+        },
     }
     for n in server_counts:
         cfg[f"server_specs_{n}"] = _fallback_heterogeneous_specs(n)
@@ -1024,11 +1301,9 @@ def _load_heter_server_configs() -> dict:
     """Load and cache CES server specs, with a deterministic fallback for clean checkouts."""
     global _heter_server_configs_cache
     if _heter_server_configs_cache is None:
-        for path in _HETER_SERVER_CONFIG_CANDIDATES:
-            if path.exists():
-                with open(path, "r", encoding="utf-8") as f:
-                    _heter_server_configs_cache = json.load(f)
-                break
+        if _HETER_SERVER_CONFIG_PATH.is_file():
+            with _HETER_SERVER_CONFIG_PATH.open(encoding="utf-8") as source:
+                _heter_server_configs_cache = json.load(source)
         else:
             _heter_server_configs_cache = _fallback_server_configs()
     return _heter_server_configs_cache
@@ -1073,16 +1348,7 @@ def _load_homo_server_spec(n_servers: int) -> dict:
 
 
 class ConfigAdapter:
-    """
-    Adapter for converting between configuration formats.
-
-    Supports:
-    - Legacy API dict format (snake_case)
-    - JSON config format (camelCase)
-    - Java CLI arguments
-    - Properties file format
-    - XML generation data
-    """
+    """Convert between the API request shape and resolved CES JSON."""
 
     @staticmethod
     def from_dict(data: dict) -> SimConfig:
@@ -1119,8 +1385,14 @@ class ConfigAdapter:
         return PlacementConfig(
             coordinateSystem=data.get("coordinateSystem", "cartesian_meters"),
             devices=devices,
-            edgeSites=[ConfigAdapter._parse_edge_site(site) for site in data.get("edgeSites", [])],
-            cloudRegions=[ConfigAdapter._parse_cloud_region(region) for region in data.get("cloudRegions", [])],
+            edgeSites=[
+                ConfigAdapter._parse_edge_site(site)
+                for site in data.get("edgeSites", [])
+            ],
+            cloudRegions=[
+                ConfigAdapter._parse_cloud_region(region)
+                for region in data.get("cloudRegions", [])
+            ],
         )
 
     @staticmethod
@@ -1135,8 +1407,12 @@ class ConfigAdapter:
     def _parse_network_config(data: dict[str, Any]) -> NetworkConfig:
         value = dict(data)
         variability = ConfigAdapter._parse_variability(value.pop("variability", None))
-        up_variability = ConfigAdapter._parse_variability(value.pop("upVariability", None))
-        down_variability = ConfigAdapter._parse_variability(value.pop("downVariability", None))
+        up_variability = ConfigAdapter._parse_variability(
+            value.pop("upVariability", None)
+        )
+        down_variability = ConfigAdapter._parse_variability(
+            value.pop("downVariability", None)
+        )
         return NetworkConfig(
             variability=variability,
             upVariability=up_variability,
@@ -1147,21 +1423,29 @@ class ConfigAdapter:
     @staticmethod
     def _parse_edge_site(data: dict[str, Any]) -> EdgeSite:
         value = dict(data)
-        variability = ConfigAdapter._parse_variability(value.pop("accessVariability", None))
+        variability = ConfigAdapter._parse_variability(
+            value.pop("accessVariability", None)
+        )
         return EdgeSite(accessVariability=variability, **value)
 
     @staticmethod
     def _parse_cloud_region(data: dict[str, Any]) -> CloudRegion:
         value = dict(data)
-        variability = ConfigAdapter._parse_variability(value.pop("accessVariability", None))
+        variability = ConfigAdapter._parse_variability(
+            value.pop("accessVariability", None)
+        )
         return CloudRegion(accessVariability=variability, **value)
 
     @staticmethod
     def _parse_topology_link(data: dict[str, Any]) -> TopologyLink:
         value = dict(data)
         variability = ConfigAdapter._parse_variability(value.pop("variability", None))
-        reverse_variability = ConfigAdapter._parse_variability(value.pop("reverseVariability", None))
-        return TopologyLink(variability=variability, reverseVariability=reverse_variability, **value)
+        reverse_variability = ConfigAdapter._parse_variability(
+            value.pop("reverseVariability", None)
+        )
+        return TopologyLink(
+            variability=variability, reverseVariability=reverse_variability, **value
+        )
 
     @staticmethod
     def _placement_dict(placement: PlacementConfig) -> dict[str, Any]:
@@ -1191,9 +1475,26 @@ class ConfigAdapter:
                 greedy=ProviderLoadPricingConfig(**pricing_data.get("greedy", {})),
             ),
         )
+
+    @staticmethod
+    def _reject_worker_lifecycle(value: Any) -> None:
+        """Do not silently discard an unsupported execution contract."""
+        if isinstance(value, dict):
+            if "workerLifecycle" in value:
+                raise ValueError(
+                    "workerLifecycle is an experimental analytical direct-JSON engine mode; "
+                    "the GUI adapter does not support it"
+                )
+            for child in value.values():
+                ConfigAdapter._reject_worker_lifecycle(child)
+        elif isinstance(value, list):
+            for child in value:
+                ConfigAdapter._reject_worker_lifecycle(child)
+
     @staticmethod
     def _parse_json_format(data: dict) -> SimConfig:
         """Parse JSON format."""
+        ConfigAdapter._reject_worker_lifecycle(data)
         config = SimConfig()
         config.version = data.get("version", "1.0")
         if data.get("taskTrace"):
@@ -1211,7 +1512,9 @@ class ConfigAdapter:
                 batchSize=sim.get("batchSize", 100),
                 waitForAllTasks=sim.get("waitForAllTasks", True),
                 maxTaskDrainSeconds=sim.get("maxTaskDrainSeconds", 5.0),
-                networkUpdateIntervalSeconds=sim.get("networkUpdateIntervalSeconds", 1.0),
+                networkUpdateIntervalSeconds=sim.get(
+                    "networkUpdateIntervalSeconds", 1.0
+                ),
                 realisticNetworkModel=sim.get("realisticNetworkModel", True),
             )
 
@@ -1245,7 +1548,9 @@ class ConfigAdapter:
         if "carbon" in data:
             config.carbon = CarbonConfig(**data["carbon"])
         if "providers" in data:
-            config.providers = [ConfigAdapter._parse_provider(value) for value in data["providers"]]
+            config.providers = [
+                ConfigAdapter._parse_provider(value) for value in data["providers"]
+            ]
             config.broker = BrokerConfig(**data.get("broker", {}))
         if "workloadCalibration" in data:
             config.workloadCalibration = WorkloadCalibrationConfig(
@@ -1264,26 +1569,32 @@ class ConfigAdapter:
             )
             if "serverClasses" in infra:
                 for cls_name, cls_data in infra["serverClasses"].items():
-                    config.infrastructure.serverClasses[cls_name] = ServerSpec(**cls_data)
-            
+                    config.infrastructure.serverClasses[cls_name] = ServerSpec(
+                        **cls_data
+                    )
+
             if "deviceClasses" in infra:
                 for cls_name, cls_data in infra["deviceClasses"].items():
-                    config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
-            
+                    config.infrastructure.deviceClasses[cls_name] = DeviceSpec(
+                        **cls_data
+                    )
+
             if "nodes" in infra:
                 for node_data in infra["nodes"]:
                     config.infrastructure.nodes.append(TopologyNode(**node_data))
-            
+
             if "links" in infra:
                 for link_data in infra["links"]:
-                    config.infrastructure.links.append(ConfigAdapter._parse_topology_link(link_data))
-
+                    config.infrastructure.links.append(
+                        ConfigAdapter._parse_topology_link(link_data)
+                    )
 
         # Pricing config
         if "pricing" in data:
             p = data["pricing"]
             pricing = PricingConfig(
-                model=canonicalize_pricing_model(p.get("model", DDPG), default=DDPG) or DDPG
+                model=canonicalize_pricing_model(p.get("model", DDPG), default=DDPG)
+                or DDPG
             )
 
             if "ddpg" in p:
@@ -1310,7 +1621,9 @@ class ConfigAdapter:
 
             if "stackelberg" in p:
                 s = p["stackelberg"]
-                pricing.stackelberg = StackelbergConfig(gamma=max(0.0, s.get("gamma", 1.0)))
+                pricing.stackelberg = StackelbergConfig(
+                    gamma=max(0.0, s.get("gamma", 1.0))
+                )
 
             if "lyapunov" in p:
                 lp = p["lyapunov"]
@@ -1336,10 +1649,8 @@ class ConfigAdapter:
         if "paths" in data:
             pt = data["paths"]
             config.paths = PathsConfig(
-                settingsFolder=pt.get("settingsFolder", "ces_settings/"),
                 outputFolder=pt.get("outputFolder", "ces_output/"),
                 modelFolder=pt.get("modelFolder", "ces_models/"),
-                baseProperties=pt.get("baseProperties"),
             )
 
         # Load pattern config
@@ -1354,20 +1665,22 @@ class ConfigAdapter:
         # Applications
         if "applications" in data:
             for app in data["applications"]:
-                config.applications.append(ApplicationConfig(
-                    name=app.get("name", "App1"),
-                    type=app.get("type", "App1"),
-                    rate=app.get("rate", app.get("poissonRate", 1.0)),
-                    usagePercentage=app.get("usagePercentage", 100.0),
-                    latency=app.get("latency", 0.5),
-                    containerSizeMin=app.get("containerSizeMin", 0.0),
-                    containerSizeMax=app.get("containerSizeMax", 0.0),
-                    requestSizeMin=app.get("requestSizeMin", 100.0),
-                    requestSizeMax=app.get("requestSizeMax", 1000.0),
-                    resultRatioMin=app.get("resultRatioMin", 0.2),
-                    resultRatioMax=app.get("resultRatioMax", 0.8),
-                    taskLength=app.get("taskLength", 2000),
-                ))
+                config.applications.append(
+                    ApplicationConfig(
+                        name=app.get("name", "App1"),
+                        type=app.get("type", "App1"),
+                        rate=app.get("rate", app.get("poissonRate", 1.0)),
+                        usagePercentage=app.get("usagePercentage", 100.0),
+                        latency=app.get("latency", 0.5),
+                        containerSizeMin=app.get("containerSizeMin", 0.0),
+                        containerSizeMax=app.get("containerSizeMax", 0.0),
+                        requestSizeMin=app.get("requestSizeMin", 100.0),
+                        requestSizeMax=app.get("requestSizeMax", 1000.0),
+                        resultRatioMin=app.get("resultRatioMin", 0.2),
+                        resultRatioMax=app.get("resultRatioMax", 0.8),
+                        taskLength=app.get("taskLength", 2000),
+                    )
+                )
 
         # Orchestration
         if "orchestration" in data:
@@ -1377,15 +1690,21 @@ class ConfigAdapter:
 
         # Ensure at least one application so Java's applicationList is never empty
         if not config.applications:
-            config.applications.append(ApplicationConfig(
-                name="App1", type="App1", rate=1.0, taskLength=2000,
-            ))
+            config.applications.append(
+                ApplicationConfig(
+                    name="App1",
+                    type="App1",
+                    rate=1.0,
+                    taskLength=2000,
+                )
+            )
 
         return config
 
     @staticmethod
     def _parse_legacy_format(data: dict) -> SimConfig:
         """Parse legacy snake_case format from API."""
+        ConfigAdapter._reject_worker_lifecycle(data)
         config = SimConfig()
         task_trace = data.get("task_trace", data.get("taskTrace"))
         if task_trace:
@@ -1396,21 +1715,38 @@ class ConfigAdapter:
             duration=data.get("duration", 60),
             seed=data.get("seed", 42),
             evaluationSeed=data.get("evaluation_seed", data.get("evaluationSeed")),
-            parallelSimulation=data.get("parallel_simulation", data.get("parallelSimulation", False)),
+            parallelSimulation=data.get(
+                "parallel_simulation", data.get("parallelSimulation", False)
+            ),
             updateInterval=data.get("update_interval", data.get("updateInterval", 1.0)),
-            batchSize=data.get("sim_batch_size", data.get("simulation_batch_size", data.get("batchSize", 100))),
-            waitForAllTasks=data.get("wait_for_all_tasks", data.get("waitForAllTasks", True)),
-            maxTaskDrainSeconds=data.get("max_task_drain_seconds", data.get("maxTaskDrainSeconds", 5.0)),
-            networkUpdateIntervalSeconds=data.get("network_update_interval", data.get("networkUpdateIntervalSeconds", 1.0)),
-            realisticNetworkModel=data.get("realistic_network_model", data.get("realisticNetworkModel", True)),
+            batchSize=data.get(
+                "sim_batch_size",
+                data.get("simulation_batch_size", data.get("batchSize", 100)),
+            ),
+            waitForAllTasks=data.get(
+                "wait_for_all_tasks", data.get("waitForAllTasks", True)
+            ),
+            maxTaskDrainSeconds=data.get(
+                "max_task_drain_seconds", data.get("maxTaskDrainSeconds", 5.0)
+            ),
+            networkUpdateIntervalSeconds=data.get(
+                "network_update_interval", data.get("networkUpdateIntervalSeconds", 1.0)
+            ),
+            realisticNetworkModel=data.get(
+                "realistic_network_model", data.get("realisticNetworkModel", True)
+            ),
         )
         config.economics = EconomicsConfig(**data.get("economics_config", {}))
         config.decision = DecisionConfig(**data.get("decision_config", {}))
         config.slo = SloConfig(**data.get("slo_config", {}))
         config.carbon = CarbonConfig(**data.get("carbon_config", {}))
         if data.get("providers"):
-            config.providers = [ConfigAdapter._parse_provider(value) for value in data["providers"]]
-            config.broker = BrokerConfig(**data.get("broker_config", data.get("broker", {})))
+            config.providers = [
+                ConfigAdapter._parse_provider(value) for value in data["providers"]
+            ]
+            config.broker = BrokerConfig(
+                **data.get("broker_config", data.get("broker", {}))
+            )
         if data.get("workload_calibration"):
             config.workloadCalibration = WorkloadCalibrationConfig(
                 **data["workload_calibration"]
@@ -1446,7 +1782,9 @@ class ConfigAdapter:
         algorithm = {"C": "CENTRALIZED", "H": "HYBRID", "D": "DECENTRALIZED"}.get(
             topology_code, topology_code
         )
-        architecture = str(data.get("orchestration", data.get("architecture", "EDGE_ONLY"))).upper()
+        architecture = str(
+            data.get("orchestration", data.get("architecture", "EDGE_ONLY"))
+        ).upper()
         if architecture == "CLOUD_EDGE":
             architecture = "EDGE_AND_CLOUD"
         config.orchestration = {
@@ -1462,18 +1800,19 @@ class ConfigAdapter:
         if "nodes" in data:
             for node_data in data["nodes"]:
                 config.infrastructure.nodes.append(TopologyNode(**node_data))
-        
+
         if "links" in data:
             for link_data in data["links"]:
-                config.infrastructure.links.append(ConfigAdapter._parse_topology_link(link_data))
+                config.infrastructure.links.append(
+                    ConfigAdapter._parse_topology_link(link_data)
+                )
 
         if "device_classes" in data:
             for cls_name, cls_data in data["device_classes"].items():
                 config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
         elif "deviceClasses" in data:
-             for cls_name, cls_data in data["deviceClasses"].items():
+            for cls_name, cls_data in data["deviceClasses"].items():
                 config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
-
 
         # Server classes from hetero_configs or homo_config
         if data.get("heterogeneous") and data.get("hetero_configs"):
@@ -1532,26 +1871,39 @@ class ConfigAdapter:
                 storage=hc.get("storage", 1893492),
                 idleConsumption=hc.get("idleConsumption", 125),
                 maxConsumption=hc.get("maxConsumption", 220),
-                count=data.get("server_count", 20)
+                count=data.get("server_count", 20),
             )
 
         # Pricing
-        pricing_model = canonicalize_pricing_model(
-            data.get("pricing_model", data.get("pricingModel", DDPG)),
-            default=DDPG,
-        ) or DDPG
+        pricing_model = (
+            canonicalize_pricing_model(
+                data.get("pricing_model", data.get("pricingModel", DDPG)),
+                default=DDPG,
+            )
+            or DDPG
+        )
         config.pricing = PricingConfig(model=pricing_model)
 
         # DDPG config from ddpg_config
         if data.get("ddpg_config"):
             dc = data["ddpg_config"]
             config.pricing.ddpg = DDPGConfig(
-                randomDecisionSteps=dc.get("randomDecisionSteps", dc.get("random_decision_steps", 0)),
-                replayBufferSize=dc.get("replayBufferSize", dc.get("replay_buffer_size", 2000)),
+                randomDecisionSteps=dc.get(
+                    "randomDecisionSteps", dc.get("random_decision_steps", 0)
+                ),
+                replayBufferSize=dc.get(
+                    "replayBufferSize", dc.get("replay_buffer_size", 2000)
+                ),
                 batchSize=dc.get("batchSize", dc.get("batch_size", 128)),
-                discountFactor=dc.get("discountFactor", dc.get("discount_factor", 0.99)),
-                learningRateActor=dc.get("learningRateActor", dc.get("learning_rate_actor", 0.001)),
-                learningRateCritic=dc.get("learningRateCritic", dc.get("learning_rate_critic", 0.001)),
+                discountFactor=dc.get(
+                    "discountFactor", dc.get("discount_factor", 0.99)
+                ),
+                learningRateActor=dc.get(
+                    "learningRateActor", dc.get("learning_rate_actor", 0.001)
+                ),
+                learningRateCritic=dc.get(
+                    "learningRateCritic", dc.get("learning_rate_critic", 0.001)
+                ),
                 tau=dc.get("tau", 0.005),
                 modelUpdates=dc.get("modelUpdates", dc.get("model_updates", 1)),
                 noiseSD=dc.get("noiseSD", dc.get("noise_sd", 0.5)),
@@ -1593,7 +1945,9 @@ class ConfigAdapter:
         )
 
         # Load pattern
-        load_pattern = str(data.get("load_pattern", "steady") or "steady").strip().lower()
+        load_pattern = (
+            str(data.get("load_pattern", "steady") or "steady").strip().lower()
+        )
         lp = LoadPatternConfig(pattern=load_pattern)
 
         # Prefer explicit Java-style pattern string if present.
@@ -1604,13 +1958,20 @@ class ConfigAdapter:
             # Materialize named load patterns into concrete intervals/multipliers so
             # Java always receives an actionable configuration.
             try:
-                from services.stress_test_manager import LoadPattern as StressLoadPattern, get_load_pattern_config
+                from services.stress_test_manager import (
+                    LoadPattern as StressLoadPattern,
+                    get_load_pattern_config,
+                )
 
                 duration_minutes = max(1, int(config.simulation.duration))
                 pattern_enum = StressLoadPattern(load_pattern)
                 pattern_cfg = get_load_pattern_config(pattern_enum, duration_minutes)
 
-                multipliers = pattern_cfg.get("task_rate_multiplier") or pattern_cfg.get("multipliers") or []
+                multipliers = (
+                    pattern_cfg.get("task_rate_multiplier")
+                    or pattern_cfg.get("multipliers")
+                    or []
+                )
                 intervals = pattern_cfg.get("intervals") or []
                 if multipliers and intervals and len(multipliers) == len(intervals):
                     lp.multipliers = [float(m) for m in multipliers]
@@ -1624,26 +1985,28 @@ class ConfigAdapter:
         # Applications from frontend payload
         if "applications" in data and data["applications"]:
             for app in data["applications"]:
-                config.applications.append(ApplicationConfig(
-                    name=app.get("name", "App1"),
-                    type=app.get("type", app.get("name", "App1")),
-                    rate=app.get("rate", 1.0),
-                    usagePercentage=app.get("usagePercentage", 100.0),
-                    latency=app.get("latency", 0.5),
-                    containerSizeMin=app.get("containerSizeMin", 0.0),
-                    containerSizeMax=app.get("containerSizeMax", 0.0),
-                    requestSizeMin=app.get("requestSizeMin", 100.0),
-                    requestSizeMax=app.get("requestSizeMax", 1000.0),
-                    resultRatioMin=app.get("resultRatioMin", 0.2),
-                    resultRatioMax=app.get("resultRatioMax", 0.8),
-                    taskLength=app.get("taskLength", 2000),
-                ))
+                config.applications.append(
+                    ApplicationConfig(
+                        name=app.get("name", "App1"),
+                        type=app.get("type", app.get("name", "App1")),
+                        rate=app.get("rate", 1.0),
+                        usagePercentage=app.get("usagePercentage", 100.0),
+                        latency=app.get("latency", 0.5),
+                        containerSizeMin=app.get("containerSizeMin", 0.0),
+                        containerSizeMax=app.get("containerSizeMax", 0.0),
+                        requestSizeMin=app.get("requestSizeMin", 100.0),
+                        requestSizeMax=app.get("requestSizeMax", 1000.0),
+                        resultRatioMin=app.get("resultRatioMin", 0.2),
+                        resultRatioMax=app.get("resultRatioMax", 0.8),
+                        taskLength=app.get("taskLength", 2000),
+                    )
+                )
 
         # Ensure at least one default app if none provided
         if not config.applications:
-             config.applications.append(ApplicationConfig(
-                 name="App1", type="App1", rate=1.0, taskLength=2000
-             ))
+            config.applications.append(
+                ApplicationConfig(name="App1", type="App1", rate=1.0, taskLength=2000)
+            )
 
         return config
 
@@ -1660,88 +2023,6 @@ class ConfigAdapter:
             if len(parts) == 2:
                 lp.multipliers.append(float(parts[0]))
                 lp.intervals.append(float(parts[1]))
-
-    @staticmethod
-    def to_cli_args(config: SimConfig) -> List[str]:
-        """
-        Generate Java CLI arguments from JSON config.
-        Used for backward compatibility with existing shell scripts.
-
-        Args:
-            config: SimConfig instance
-
-        Returns:
-            List of CLI argument strings
-        """
-        args = []
-
-        # Required paths
-        if config.paths.settingsFolder:
-            args.extend(["-i", config.paths.settingsFolder])
-        if config.paths.outputFolder:
-            args.extend(["-o", config.paths.outputFolder])
-        if config.paths.modelFolder:
-            args.extend(["-m", config.paths.modelFolder])
-
-        # Seed
-        args.extend(["-s", str(config.simulation.seed)])
-
-        # Topology
-        if config.infrastructure.topology:
-            args.extend(["-topo", config.infrastructure.topology])
-
-        # Heterogeneous flag
-        if config.infrastructure.heterogeneous:
-            args.append("-H")
-
-        # Base properties file
-        if config.paths.baseProperties:
-            args.extend(["-P", config.paths.baseProperties])
-
-        # Training mode
-        if config.execution.train:
-            args.append("-T")
-
-        # Pricing model
-        model = canonicalize_pricing_model(config.pricing.model, default=DDPG) or DDPG
-        if model == STACKELBERG:
-            args.append("-S")
-            args.extend(["--stackelberg-gamma", str(config.pricing.stackelberg.gamma)])
-        elif model == STANDARD_STACKELBERG:
-            args.append("-SS")
-        elif model == LOAD_PROPORTIONAL:
-            args.append("-G")
-            args.extend(["--greedy-low", str(config.pricing.greedy.lowThreshold)])
-            args.extend(["--greedy-high", str(config.pricing.greedy.highThreshold)])
-        elif model == LYAPUNOV:
-            args.append("-L")
-            args.extend(["-V", str(config.pricing.lyapunov.v)])
-        elif model == FIXED:
-            args.extend(["-F", str(config.pricing.fixed.price)])
-
-        # DDPG parameters (for both DDPG mode and training parameters)
-        if model == DDPG or config.execution.train:
-            ddpg = config.pricing.ddpg
-            args.extend(["-R", str(ddpg.randomDecisionSteps)])
-            args.extend(["-r", str(ddpg.replayBufferSize)])
-            args.extend(["-b", str(ddpg.batchSize)])
-            args.extend(["-d", str(ddpg.discountFactor)])
-            args.extend(["-a", str(ddpg.learningRateActor)])
-            args.extend(["-c", str(ddpg.learningRateCritic)])
-            args.extend(["-t", str(ddpg.tau)])
-            args.extend(["-u", str(ddpg.modelUpdates)])
-            args.extend(["-N", str(ddpg.noiseSD)])
-            args.extend(["-D", str(ddpg.noiseDecay)])
-
-        # Load pattern
-        if config.loadPattern.multipliers and config.loadPattern.intervals:
-            pattern_str = ",".join([
-                f"{m}:{i}"
-                for m, i in zip(config.loadPattern.multipliers, config.loadPattern.intervals)
-            ])
-            args.extend(["--load-pattern", pattern_str])
-
-        return args
 
     @staticmethod
     def to_json_for_java(config: SimConfig) -> str:
@@ -1782,7 +2063,9 @@ class ConfigAdapter:
             },
             "placement": ConfigAdapter._placement_dict(config.placement),
             "network": {
-                name: {key: value for key, value in asdict(nc).items() if value is not None}
+                name: {
+                    key: value for key, value in asdict(nc).items() if value is not None
+                }
                 for name, nc in config.network.items()
             },
             "economics": asdict(config.economics),
@@ -1796,7 +2079,11 @@ class ConfigAdapter:
                 "heterogeneous": config.infrastructure.heterogeneous,
                 "deviceCount": config.infrastructure.deviceCount,
                 "serverClasses": {
-                    name: {key: value for key, value in asdict(spec).items() if value is not None}
+                    name: {
+                        key: value
+                        for key, value in asdict(spec).items()
+                        if value is not None
+                    }
                     for name, spec in config.infrastructure.serverClasses.items()
                 },
                 "deviceClasses": {
@@ -1808,14 +2095,22 @@ class ConfigAdapter:
                     for n in config.infrastructure.nodes
                 ],
                 "links": [
-                    {key: value for key, value in asdict(link).items() if value is not None}
+                    {
+                        key: value
+                        for key, value in asdict(link).items()
+                        if value is not None
+                    }
                     for link in config.infrastructure.links
                 ],
-                "cloud": {key: value for key, value in asdict(config.infrastructure.cloud).items() if value is not None},
+                "cloud": {
+                    key: value
+                    for key, value in asdict(config.infrastructure.cloud).items()
+                    if value is not None
+                },
             },
-
             "pricing": {
-                "model": java_pricing_model_token(config.pricing.model, default=DDPG) or DDPG,
+                "model": java_pricing_model_token(config.pricing.model, default=DDPG)
+                or DDPG,
                 "ddpg": asdict(config.pricing.ddpg),
                 "stackelberg": asdict(config.pricing.stackelberg),
                 "greedy": asdict(config.pricing.greedy),
@@ -1828,7 +2123,6 @@ class ConfigAdapter:
                 "iterations": config.execution.iterations,
             },
             "paths": {
-                "settingsFolder": config.paths.settingsFolder,
                 "outputFolder": config.paths.outputFolder,
                 "modelFolder": config.paths.modelFolder,
             },
@@ -1839,10 +2133,6 @@ class ConfigAdapter:
             result["version"] = "2.0"
             result["providers"] = [asdict(provider) for provider in config.providers]
             result["broker"] = asdict(config.broker)
-
-        # Add base properties if present
-        if config.paths.baseProperties:
-            result["paths"]["baseProperties"] = config.paths.baseProperties
 
         # Add load pattern if configured
         if config.loadPattern.multipliers and config.loadPattern.intervals:
@@ -1858,14 +2148,24 @@ class ConfigAdapter:
         if config.applications:
             result["applications"] = [asdict(app) for app in config.applications]
         else:
-            result["applications"] = [asdict(ApplicationConfig(
-                name="App1", type="App1", rate=1.0,
-                usagePercentage=100.0, latency=0.5,
-                containerSizeMin=0.0, containerSizeMax=0.0,
-                requestSizeMin=100.0, requestSizeMax=1000.0,
-                resultRatioMin=0.2, resultRatioMax=0.8,
-                taskLength=2000,
-            ))]
+            result["applications"] = [
+                asdict(
+                    ApplicationConfig(
+                        name="App1",
+                        type="App1",
+                        rate=1.0,
+                        usagePercentage=100.0,
+                        latency=0.5,
+                        containerSizeMin=0.0,
+                        containerSizeMax=0.0,
+                        requestSizeMin=100.0,
+                        requestSizeMax=1000.0,
+                        resultRatioMin=0.2,
+                        resultRatioMax=0.8,
+                        taskLength=2000,
+                    )
+                )
+            ]
 
         if config.taskTrace is not None:
             task_trace = asdict(config.taskTrace)
@@ -1875,55 +2175,6 @@ class ConfigAdapter:
             result["taskTrace"] = task_trace
 
         return json.dumps(result, indent=2)
-
-    @staticmethod
-    def to_properties_dict(config: SimConfig) -> Dict[str, str]:
-        """
-        Generate properties file content from config.
-
-        Args:
-            config: SimConfig instance
-
-        Returns:
-            Dictionary of property key-value pairs
-        """
-        props = {}
-
-        # Simulation
-        props["simulation_time"] = str(config.simulation.duration)
-        props["update_interval"] = str(config.simulation.updateInterval)
-        props["batch_size"] = str(config.simulation.batchSize)
-        props["wait_for_all_tasks"] = str(config.simulation.waitForAllTasks).lower()
-
-        # Map
-        props["simulation_map_length"] = str(config.map.length)
-        props["simulation_map_width"] = str(config.map.width)
-        props["edge_devices_range"] = str(config.map.edgeDevicesRange)
-        props["edge_datacenters_coverage"] = str(config.map.edgeDatacentersCoverage)
-
-        # Devices
-        props["min_number_of_edge_devices"] = str(config.infrastructure.deviceCount)
-        props["max_number_of_edge_devices"] = str(config.infrastructure.deviceCount)
-        props["edge_device_counter_size"] = str(config.infrastructure.deviceCount)
-
-        # Network
-        if "wan" in config.network:
-            props["wan_bandwidth"] = str(config.network["wan"].bandwidth)
-            props["wan_latency"] = str(config.network["wan"].latency)
-        if "man" in config.network:
-            props["man_bandwidth"] = str(config.network["man"].bandwidth)
-            props["man_latency"] = str(config.network["man"].latency)
-        if "wifi" in config.network:
-            props["wifi_bandwidth"] = str(config.network["wifi"].bandwidth)
-            props["wifi_latency"] = str(config.network["wifi"].latency)
-        if "cellular" in config.network:
-            props["cellular_bandwidth"] = str(config.network["cellular"].bandwidth)
-            props["cellular_latency"] = str(config.network["cellular"].latency)
-        if "ethernet" in config.network:
-            props["ethernet_bandwidth"] = str(config.network["ethernet"].bandwidth)
-            props["ethernet_latency"] = str(config.network["ethernet"].latency)
-
-        return props
 
     @staticmethod
     def to_legacy_dict(config: SimConfig) -> Dict[str, Any]:
@@ -1956,7 +2207,10 @@ class ConfigAdapter:
             "max_task_drain_seconds": config.simulation.maxTaskDrainSeconds,
             "network_update_interval": config.simulation.networkUpdateIntervalSeconds,
             "realistic_network_model": config.simulation.realisticNetworkModel,
-            "pricing_model": canonicalize_pricing_model(config.pricing.model, default=DDPG) or DDPG,
+            "pricing_model": canonicalize_pricing_model(
+                config.pricing.model, default=DDPG
+            )
+            or DDPG,
             "execution_mode": config.execution.mode,
             "action": config.execution.mode,
             "train": config.execution.train,
@@ -2030,10 +2284,14 @@ class ConfigAdapter:
 
         # Load pattern for Java
         if config.loadPattern.multipliers and config.loadPattern.intervals:
-            result["_java_load_pattern"] = ",".join([
-                f"{m}:{i}"
-                for m, i in zip(config.loadPattern.multipliers, config.loadPattern.intervals)
-            ])
+            result["_java_load_pattern"] = ",".join(
+                [
+                    f"{m}:{i}"
+                    for m, i in zip(
+                        config.loadPattern.multipliers, config.loadPattern.intervals
+                    )
+                ]
+            )
 
         return result
 
@@ -2053,43 +2311,72 @@ class ConfigAdapter:
             parsed = ConfigAdapter.from_dict(config)
 
             # Basic validation rules
-            duration = config.get("duration", config.get("simulation", {}).get("duration", 60))
+            duration = config.get(
+                "duration", config.get("simulation", {}).get("duration", 60)
+            )
             if duration <= 0:
                 return False, "Duration must be positive"
 
-            server_count = config.get("server_count", config.get("infrastructure", {}).get("serverCount", 20))
+            server_count = config.get(
+                "server_count", config.get("infrastructure", {}).get("serverCount", 20)
+            )
             if server_count <= 0:
                 return False, "Server count must be positive"
 
-            device_count = config.get("device_count", config.get("infrastructure", {}).get("deviceCount", 1000))
+            device_count = config.get(
+                "device_count",
+                config.get("infrastructure", {}).get("deviceCount", 1000),
+            )
             if device_count <= 0:
                 return False, "Device count must be positive"
 
             # Validate pricing model
             pricing_model = canonicalize_pricing_model(
-                config.get("pricing_model", config.get("pricing", {}).get("model", DDPG)),
+                config.get(
+                    "pricing_model", config.get("pricing", {}).get("model", DDPG)
+                ),
                 default=DDPG,
             )
-            valid_models = [DDPG, STACKELBERG, LOAD_PROPORTIONAL, LYAPUNOV, FIXED, STANDARD_STACKELBERG]
+            valid_models = [
+                DDPG,
+                STACKELBERG,
+                LOAD_PROPORTIONAL,
+                LYAPUNOV,
+                FIXED,
+                STANDARD_STACKELBERG,
+            ]
             if pricing_model not in valid_models:
-                return False, f"Invalid pricing model: {pricing_model}. Must be one of: {valid_models}"
+                return (
+                    False,
+                    f"Invalid pricing model: {pricing_model}. Must be one of: {valid_models}",
+                )
 
-            fixed_section = config.get("fixed_config", config.get("pricing", {}).get("fixed", {}))
+            fixed_section = config.get(
+                "fixed_config", config.get("pricing", {}).get("fixed", {})
+            )
             fixed_price = config.get("fixed_price", fixed_section.get("price", 0.5))
             if pricing_model == FIXED and not 0.0 <= float(fixed_price) <= 1.0:
                 return False, "Fixed price must be in [0, 1]"
 
             # Validate topology
-            topology = config.get("topology", config.get("infrastructure", {}).get("topology", "C"))
+            topology = config.get(
+                "topology", config.get("infrastructure", {}).get("topology", "C")
+            )
             valid_topologies = ["C", "H", "D", "CENTRALIZED", "HYBRID", "DECENTRALIZED"]
             if topology.upper() not in valid_topologies:
-                return False, f"Invalid topology: {topology}. Must be one of: {valid_topologies}"
+                return (
+                    False,
+                    f"Invalid topology: {topology}. Must be one of: {valid_topologies}",
+                )
 
             cloud = parsed.infrastructure.cloud
 
             if parsed.simulation.seed < 0:
                 return False, "Training seed must be non-negative"
-            if parsed.simulation.evaluationSeed is not None and parsed.simulation.evaluationSeed < 0:
+            if (
+                parsed.simulation.evaluationSeed is not None
+                and parsed.simulation.evaluationSeed < 0
+            ):
                 return False, "Evaluation seed must be non-negative"
             if cloud.count < 0:
                 return False, "Cloud count must be non-negative"
@@ -2098,8 +2385,14 @@ class ConfigAdapter:
             if cloud.idleConsumption < 0 or cloud.maxConsumption < 0:
                 return False, "Cloud power fields must be non-negative"
             if cloud.maxConsumption < cloud.idleConsumption:
-                return False, "Cloud maxConsumption must be greater than or equal to idleConsumption"
-            if not math.isfinite(cloud.priceAction) or not 0.0 <= cloud.priceAction <= 1.0:
+                return (
+                    False,
+                    "Cloud maxConsumption must be greater than or equal to idleConsumption",
+                )
+            if (
+                not math.isfinite(cloud.priceAction)
+                or not 0.0 <= cloud.priceAction <= 1.0
+            ):
                 return False, "Cloud priceAction must be finite and in [0, 1]"
 
             economics = parsed.economics
@@ -2114,52 +2407,79 @@ class ConfigAdapter:
             )
             if any(not math.isfinite(value) or value < 0 for value in cost_parameters):
                 return False, "economic cost parameters must be finite and non-negative"
-            if (not math.isfinite(economics.powerUsageEffectiveness)
-                    or economics.powerUsageEffectiveness < 1):
+            if (
+                not math.isfinite(economics.powerUsageEffectiveness)
+                or economics.powerUsageEffectiveness < 1
+            ):
                 return False, "powerUsageEffectiveness must be finite and at least 1"
-            if not math.isfinite(economics.maxTariffPerGi) or economics.maxTariffPerGi <= 0:
+            if (
+                not math.isfinite(economics.maxTariffPerGi)
+                or economics.maxTariffPerGi <= 0
+            ):
                 return False, "maxTariffPerGi must be finite and positive"
-            if (not math.isfinite(economics.referencePriceAction)
-                    or not 0 <= economics.referencePriceAction <= 1):
+            if (
+                not math.isfinite(economics.referencePriceAction)
+                or not 0 <= economics.referencePriceAction <= 1
+            ):
                 return False, "referencePriceAction must be finite and in [0, 1]"
-            if (not math.isfinite(economics.slaPenaltyFraction)
-                    or not 0 <= economics.slaPenaltyFraction <= 1):
+            if (
+                not math.isfinite(economics.slaPenaltyFraction)
+                or not 0 <= economics.slaPenaltyFraction <= 1
+            ):
                 return False, "slaPenaltyFraction must be finite and in [0, 1]"
-            if (not math.isfinite(economics.pricingIntervalSeconds)
-                    or not 0 < economics.pricingIntervalSeconds <= 3600):
+            if (
+                not math.isfinite(economics.pricingIntervalSeconds)
+                or not 0 < economics.pricingIntervalSeconds <= 3600
+            ):
                 return False, "pricingIntervalSeconds must be finite and in (0, 3600]"
 
             valid_policies = {
-                "WEIGHTED", "LATENCY_FIRST", "CARBON_FIRST", "ENERGY_FIRST", "PAYMENT_FIRST"
+                "WEIGHTED",
+                "LATENCY_FIRST",
+                "CARBON_FIRST",
+                "ENERGY_FIRST",
+                "PAYMENT_FIRST",
             }
             if parsed.decision.policy not in valid_policies:
-                return False, f"decision.policy must be one of: {sorted(valid_policies)}"
+                return (
+                    False,
+                    f"decision.policy must be one of: {sorted(valid_policies)}",
+                )
             if parsed.decision.policy == "CARBON_FIRST" and not parsed.carbon.enabled:
                 return False, "CARBON_FIRST requires carbon accounting to be enabled"
-            if (not parsed.carbon.enabled
-                    and (parsed.slo.maxCarbonPerTaskGco2 is not None
-                         or parsed.slo.maxOperationalCarbonRateGco2PerHour is not None)):
+            if not parsed.carbon.enabled and (
+                parsed.slo.maxCarbonPerTaskGco2 is not None
+                or parsed.slo.maxOperationalCarbonRateGco2PerHour is not None
+            ):
                 return False, "carbon SLOs require carbon accounting to be enabled"
-            if (not math.isfinite(parsed.slo.completionSafetyMargin)
-                    or not 1 <= parsed.slo.completionSafetyMargin <= 10):
+            if (
+                not math.isfinite(parsed.slo.completionSafetyMargin)
+                or not 1 <= parsed.slo.completionSafetyMargin <= 10
+            ):
                 return False, "slo.completionSafetyMargin must be finite and in [1, 10]"
-            if (not math.isfinite(parsed.slo.minSuccessRate)
-                    or not 0 <= parsed.slo.minSuccessRate <= 1):
+            if (
+                not math.isfinite(parsed.slo.minSuccessRate)
+                or not 0 <= parsed.slo.minSuccessRate <= 1
+            ):
                 return False, "slo.minSuccessRate must be finite and in [0, 1]"
             optional_slo_limits = (
                 parsed.slo.maxPaymentPerTask,
                 parsed.slo.maxCarbonPerTaskGco2,
                 parsed.slo.maxOperationalCarbonRateGco2PerHour,
             )
-            if any(value is not None and (not math.isfinite(value) or value < 0)
-                   for value in optional_slo_limits):
+            if any(
+                value is not None and (not math.isfinite(value) or value < 0)
+                for value in optional_slo_limits
+            ):
                 return False, "optional SLO limits must be finite and non-negative"
             carbon_intensities = (
                 parsed.carbon.deviceIntensityGco2PerKWh,
                 parsed.carbon.edgeIntensityGco2PerKWh,
                 parsed.carbon.defaultCloudIntensityGco2PerKWh,
             )
-            if any(not math.isfinite(value) or value < 0 for value in carbon_intensities):
+            if any(
+                not math.isfinite(value) or value < 0 for value in carbon_intensities
+            ):
                 return False, "carbon intensities must be finite and non-negative"
             if not parsed.carbon.sourceLabel.strip():
                 return False, "carbon.sourceLabel must not be blank"
@@ -2167,15 +2487,30 @@ class ConfigAdapter:
             task_trace_error = _task_trace_error(parsed.taskTrace, parsed)
             if task_trace_error:
                 return False, task_trace_error
-            if parsed.execution.forcedDestinationTier not in {"AUTO", "DEVICE", "EDGE", "CLOUD"}:
+            if parsed.execution.forcedDestinationTier not in {
+                "AUTO",
+                "DEVICE",
+                "EDGE",
+                "CLOUD",
+            }:
                 return False, "execution.forcedDestinationTier is invalid"
-            if parsed.execution.forcedDestinationTier != "AUTO" and parsed.taskTrace is None:
+            if (
+                parsed.execution.forcedDestinationTier != "AUTO"
+                and parsed.taskTrace is None
+            ):
                 return False, "forcedDestinationTier requires an immutable task trace"
 
             for link_name, link in parsed.network.items():
-                if (not math.isfinite(link.latency) or link.latency < 0
-                        or not math.isfinite(link.bandwidth) or link.bandwidth <= 0):
-                    return False, f"Network link {link_name!r} has invalid latency or bandwidth"
+                if (
+                    not math.isfinite(link.latency)
+                    or link.latency < 0
+                    or not math.isfinite(link.bandwidth)
+                    or link.bandwidth <= 0
+                ):
+                    return (
+                        False,
+                        f"Network link {link_name!r} has invalid latency or bandwidth",
+                    )
                 variability_error = _link_variability_error(link.variability)
                 if variability_error:
                     return False, f"Network link {link_name!r}: {variability_error}"
@@ -2184,15 +2519,24 @@ class ConfigAdapter:
                     return False, f"Network link {link_name!r} up direction: {up_error}"
                 down_error = _link_variability_error(link.downVariability)
                 if down_error:
-                    return False, f"Network link {link_name!r} down direction: {down_error}"
+                    return (
+                        False,
+                        f"Network link {link_name!r} down direction: {down_error}",
+                    )
 
             placement = parsed.placement
             if placement.coordinateSystem != "cartesian_meters":
                 return False, "placement.coordinateSystem must be cartesian_meters"
             if placement.devices.mode not in {"uniform", "weighted_zones"}:
                 return False, "placement.devices.mode must be uniform or weighted_zones"
-            if placement.devices.mode == "weighted_zones" and not placement.devices.zones:
-                return False, "weighted_zones device placement requires at least one zone"
+            if (
+                placement.devices.mode == "weighted_zones"
+                and not placement.devices.zones
+            ):
+                return (
+                    False,
+                    "weighted_zones device placement requires at least one zone",
+                )
             zone_ids: set[str] = set()
             for zone in placement.devices.zones:
                 if not zone.id or zone.id in zone_ids:
@@ -2203,8 +2547,12 @@ class ConfigAdapter:
                     return False, "Device zone values must be finite"
                 if zone.radius <= 0 or zone.weight <= 0:
                     return False, "Device zone radius and weight must be positive"
-                if (zone.x - zone.radius < 0 or zone.x + zone.radius > parsed.map.width
-                        or zone.y - zone.radius < 0 or zone.y + zone.radius > parsed.map.length):
+                if (
+                    zone.x - zone.radius < 0
+                    or zone.x + zone.radius > parsed.map.width
+                    or zone.y - zone.radius < 0
+                    or zone.y + zone.radius > parsed.map.length
+                ):
                     return False, f"Device zone {zone.id!r} must fit inside the map"
 
             site_ids: set[str] = set()
@@ -2214,53 +2562,93 @@ class ConfigAdapter:
                 site_ids.add(site.id)
                 if site.tier not in {"LOCAL_EDGE", "REGIONAL_EDGE"}:
                     return False, f"Invalid Edge site tier: {site.tier}"
-                if not (0 <= site.x <= parsed.map.width and 0 <= site.y <= parsed.map.length):
+                if not (
+                    0 <= site.x <= parsed.map.width and 0 <= site.y <= parsed.map.length
+                ):
                     return False, f"Edge site {site.id!r} lies outside the map"
-                if (site.serverCount <= 0 or not math.isfinite(site.accessLatency)
-                        or site.accessLatency <= 0 or not math.isfinite(site.accessBandwidth)
-                        or site.accessBandwidth <= 0):
-                    return False, f"Edge site {site.id!r} has invalid count or access link"
+                if (
+                    site.serverCount <= 0
+                    or not math.isfinite(site.accessLatency)
+                    or site.accessLatency <= 0
+                    or not math.isfinite(site.accessBandwidth)
+                    or site.accessBandwidth <= 0
+                ):
+                    return (
+                        False,
+                        f"Edge site {site.id!r} has invalid count or access link",
+                    )
                 variability_error = _link_variability_error(site.accessVariability)
                 if variability_error:
                     return False, f"Edge site {site.id!r}: {variability_error}"
-            if (placement.edgeSites
-                    and sum(site.serverCount for site in placement.edgeSites)
-                    != parsed.infrastructure.serverCount):
-                return False, "Edge site server counts must match infrastructure.serverCount"
+            if (
+                placement.edgeSites
+                and sum(site.serverCount for site in placement.edgeSites)
+                != parsed.infrastructure.serverCount
+            ):
+                return (
+                    False,
+                    "Edge site server counts must match infrastructure.serverCount",
+                )
 
             region_ids: set[str] = set()
             for region in placement.cloudRegions:
-                if (not region.id or region.id in region_ids or region.id in site_ids):
+                if not region.id or region.id in region_ids or region.id in site_ids:
                     return False, "Placement ids must be globally unique"
                 region_ids.add(region.id)
-                if (region.serverCount <= 0 or not math.isfinite(region.accessLatency)
-                        or region.accessLatency <= 0 or not math.isfinite(region.accessBandwidth)
-                        or region.accessBandwidth <= 0):
-                    return False, f"Cloud region {region.id!r} has invalid count or access link"
+                if (
+                    region.serverCount <= 0
+                    or not math.isfinite(region.accessLatency)
+                    or region.accessLatency <= 0
+                    or not math.isfinite(region.accessBandwidth)
+                    or region.accessBandwidth <= 0
+                ):
+                    return (
+                        False,
+                        f"Cloud region {region.id!r} has invalid count or access link",
+                    )
                 variability_error = _link_variability_error(region.accessVariability)
                 if variability_error:
                     return False, f"Cloud region {region.id!r}: {variability_error}"
                 if region.gatewaySiteId and region.gatewaySiteId not in site_ids:
-                    return False, f"Cloud region {region.id!r} references an unknown gateway site"
-                if (region.carbonIntensityGco2PerKWh is not None
-                        and (not math.isfinite(region.carbonIntensityGco2PerKWh)
-                             or region.carbonIntensityGco2PerKWh < 0)):
-                    return False, f"Cloud region {region.id!r} has invalid carbon intensity"
-                if (region.priceAction is not None
-                        and (not math.isfinite(region.priceAction)
-                             or not 0 <= region.priceAction <= 1)):
+                    return (
+                        False,
+                        f"Cloud region {region.id!r} references an unknown gateway site",
+                    )
+                if region.carbonIntensityGco2PerKWh is not None and (
+                    not math.isfinite(region.carbonIntensityGco2PerKWh)
+                    or region.carbonIntensityGco2PerKWh < 0
+                ):
+                    return (
+                        False,
+                        f"Cloud region {region.id!r} has invalid carbon intensity",
+                    )
+                if region.priceAction is not None and (
+                    not math.isfinite(region.priceAction)
+                    or not 0 <= region.priceAction <= 1
+                ):
                     return False, f"Cloud region {region.id!r} has invalid priceAction"
-            if (placement.cloudRegions
-                    and sum(region.serverCount for region in placement.cloudRegions) != cloud.count):
-                return False, "Cloud region server counts must match infrastructure.cloud.count"
+            if (
+                placement.cloudRegions
+                and sum(region.serverCount for region in placement.cloudRegions)
+                != cloud.count
+            ):
+                return (
+                    False,
+                    "Cloud region server counts must match infrastructure.cloud.count",
+                )
 
             for index, link in enumerate(parsed.infrastructure.links):
                 variability_error = _link_variability_error(link.variability)
                 if variability_error:
                     return False, f"Infrastructure link {index}: {variability_error}"
-                reverse_variability_error = _link_variability_error(link.reverseVariability)
+                reverse_variability_error = _link_variability_error(
+                    link.reverseVariability
+                )
                 if reverse_variability_error:
-                    return False, f"Infrastructure reverse link {index}: {reverse_variability_error}"
+                    return (
+                        False,
+                        f"Infrastructure reverse link {index}: {reverse_variability_error}",
+                    )
 
             return True, ""
 
@@ -2278,7 +2666,7 @@ class ConfigAdapter:
         Returns:
             SimConfig instance
         """
-        with open(path, 'r') as f:
+        with open(path, "r") as f:
             data = json.load(f)
         return ConfigAdapter.from_dict(data)
 
@@ -2292,15 +2680,18 @@ class ConfigAdapter:
             path: Path to save the JSON configuration file
         """
         json_str = ConfigAdapter.to_json_for_java(config)
-        with open(path, 'w') as f:
+        with open(path, "w") as f:
             f.write(json_str)
 
     @staticmethod
-    def from_topology_data(config: SimConfig, coords: List[Tuple[float, float]],
-                           servers: List[Tuple[float, float]],
-                           connections: List[Tuple[Tuple[float, float], Tuple[float, float]]],
-                           server_classes: Optional[List[str]] = None,
-                           cluster_count: Optional[int] = None):
+    def from_topology_data(
+        config: SimConfig,
+        coords: List[Tuple[float, float]],
+        servers: List[Tuple[float, float]],
+        connections: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+        server_classes: Optional[List[str]] = None,
+        cluster_count: Optional[int] = None,
+    ):
         """
         Populate infrastructure nodes and links from topology generator output.
 
@@ -2330,7 +2721,9 @@ class ConfigAdapter:
         # assign sequential server indices reliably.
         server_set = set(servers)
         server_order: List[Tuple[float, float]] = [c for c in coords if c in server_set]
-        server_rank: Dict[Tuple[float, float], int] = {c: idx for idx, c in enumerate(server_order)}
+        server_rank: Dict[Tuple[float, float], int] = {
+            c: idx for idx, c in enumerate(server_order)
+        }
 
         coord_to_id: Dict[Tuple[float, float], str] = {}
         server_class_idx = 0
@@ -2346,61 +2739,69 @@ class ConfigAdapter:
                 # Assign server class
                 server_class = None
                 if server_classes:
-                    server_class = server_classes[server_class_idx % len(server_classes)]
-                server_class_idx += (1 if is_server else 0)
+                    server_class = server_classes[
+                        server_class_idx % len(server_classes)
+                    ]
+                server_class_idx += 1 if is_server else 0
 
                 # --- topology-aware cluster / head logic ---
                 if topology in ("C", "CENTRALIZED"):
                     cluster_id = 0
-                    is_head = (s_idx == 0)       # only the very first server
-                    is_orchestrator = is_head     # first server also orchestrates
+                    is_head = s_idx == 0  # only the very first server
+                    is_orchestrator = is_head  # first server also orchestrates
                 elif topology in ("D", "DECENTRALIZED"):
                     cluster_id = s_idx
-                    is_head = True               # every server is its own head
+                    is_head = True  # every server is its own head
                     is_orchestrator = False
                 else:  # H / HYBRID
                     servers_per_cluster = max(1, math.ceil(n_servers / cluster_count))
                     cluster_id = min(s_idx // servers_per_cluster, cluster_count - 1)
-                    is_head = (s_idx == cluster_id * servers_per_cluster)
+                    is_head = s_idx == cluster_id * servers_per_cluster
                     is_orchestrator = False
 
                 coord_to_id[coord] = node_id
-                config.infrastructure.nodes.append(TopologyNode(
-                    id=node_id,
-                    x=coord[0],
-                    y=coord[1],
-                    type=node_type,
-                    serverClass=server_class,
-                    cluster=cluster_id,
-                    isHead=is_head,
-                    isOrchestrator=is_orchestrator,
-                    isPeripheral=True,
-                ))
+                config.infrastructure.nodes.append(
+                    TopologyNode(
+                        id=node_id,
+                        x=coord[0],
+                        y=coord[1],
+                        type=node_type,
+                        serverClass=server_class,
+                        cluster=cluster_id,
+                        isHead=is_head,
+                        isOrchestrator=is_orchestrator,
+                        isPeripheral=True,
+                    )
+                )
             else:
                 node_id = f"ap-{i}"
                 coord_to_id[coord] = node_id
-                config.infrastructure.nodes.append(TopologyNode(
-                    id=node_id,
-                    x=coord[0],
-                    y=coord[1],
-                    type="AP",
-                    cluster=-1,
-                    isHead=False,
-                    isOrchestrator=False,
-                    isPeripheral=True,
-                ))
+                config.infrastructure.nodes.append(
+                    TopologyNode(
+                        id=node_id,
+                        x=coord[0],
+                        y=coord[1],
+                        type="AP",
+                        cluster=-1,
+                        isHead=False,
+                        isOrchestrator=False,
+                        isPeripheral=True,
+                    )
+                )
 
         # Create links
         man = config.network.get("man", NetworkConfig(bandwidth=1000, latency=0.005))
         for node0, node1 in connections:
             if node0 in coord_to_id and node1 in coord_to_id:
-                config.infrastructure.links.append(TopologyLink(
-                    source=coord_to_id[node0],
-                    target=coord_to_id[node1],
-                    bandwidth=man.bandwidth,
-                    latency=man.latency,
-                    type="MAN",
-                    variability=deepcopy(man.variability),
-                ))
+                config.infrastructure.links.append(
+                    TopologyLink(
+                        source=coord_to_id[node0],
+                        target=coord_to_id[node1],
+                        bandwidth=man.bandwidth,
+                        latency=man.latency,
+                        type="MAN",
+                        variability=deepcopy(man.variability),
+                    )
+                )
 
         return config

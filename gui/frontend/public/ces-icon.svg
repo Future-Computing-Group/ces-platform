@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>CES</title>
+  <rect width="120" height="120" rx="28" fill="#14213D"/>
+  <polyline points="30,86 54,64 86,36" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30" cy="86" r="7" fill="#FFFFFF"/>
+  <circle cx="54" cy="64" r="9.5" fill="#FFFFFF"/>
+  <circle cx="86" cy="36" r="13" fill="#14213D" stroke="#F08A3E" stroke-width="7"/>
+</svg>

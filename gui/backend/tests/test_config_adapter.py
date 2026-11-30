@@ -6,14 +6,27 @@ import sys
 # Add services to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from services.config_adapter import ConfigAdapter, SimConfig, ServerSpec, ApplicationConfig, TopologyNode
+from services.config_adapter import (
+    ConfigAdapter,
+    SimConfig,
+    ServerSpec,
+    ApplicationConfig,
+    TopologyNode,
+)
 from services.validation import validate_server_configs
 
 
 @pytest.mark.parametrize("enabled", [True, False])
 def test_network_model_survives_resolved_configuration(enabled):
-    config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {"realisticNetworkModel": enabled}})
-    assert json.loads(ConfigAdapter.to_json_for_java(config))["simulation"]["realisticNetworkModel"] is enabled
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {"realisticNetworkModel": enabled}}
+    )
+    assert (
+        json.loads(ConfigAdapter.to_json_for_java(config))["simulation"][
+            "realisticNetworkModel"
+        ]
+        is enabled
+    )
     legacy = ConfigAdapter.from_dict({"realistic_network_model": enabled})
     assert legacy.simulation.realisticNetworkModel is enabled
 
@@ -21,7 +34,9 @@ def test_network_model_survives_resolved_configuration(enabled):
 @pytest.mark.parametrize("invalid", ["false", 0, 1, None])
 def test_network_model_requires_boolean(invalid):
     with pytest.raises(ValueError, match="realisticNetworkModel"):
-        ConfigAdapter.from_dict({"version": "1.0", "simulation": {"realisticNetworkModel": invalid}})
+        ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {"realisticNetworkModel": invalid}}
+        )
 
 
 def test_network_model_defaults_to_serialization():
@@ -30,29 +45,47 @@ def test_network_model_defaults_to_serialization():
 
 
 def test_network_step_survives_resolved_configuration():
-    config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {"networkUpdateIntervalSeconds": 0.001}})
-    assert json.loads(ConfigAdapter.to_json_for_java(config))["simulation"]["networkUpdateIntervalSeconds"] == 0.001
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {"networkUpdateIntervalSeconds": 0.001}}
+    )
+    assert (
+        json.loads(ConfigAdapter.to_json_for_java(config))["simulation"][
+            "networkUpdateIntervalSeconds"
+        ]
+        == 0.001
+    )
 
 
 @pytest.mark.parametrize("invalid", [0, -1, float("nan"), float("inf")])
 def test_invalid_network_step_fails_before_execution(invalid):
     with pytest.raises(ValueError, match="networkUpdateIntervalSeconds"):
-        ConfigAdapter.from_dict({"version": "1.0", "simulation": {"networkUpdateIntervalSeconds": invalid}})
+        ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {"networkUpdateIntervalSeconds": invalid}}
+        )
 
 
 def test_task_drain_bound_survives_resolved_configuration():
-    config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {"maxTaskDrainSeconds": 60.0}})
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {"maxTaskDrainSeconds": 60.0}}
+    )
     assert config.simulation.maxTaskDrainSeconds == 60.0
-    assert json.loads(ConfigAdapter.to_json_for_java(config))["simulation"]["maxTaskDrainSeconds"] == 60.0
+    assert (
+        json.loads(ConfigAdapter.to_json_for_java(config))["simulation"][
+            "maxTaskDrainSeconds"
+        ]
+        == 60.0
+    )
 
 
 @pytest.mark.parametrize("invalid", [-1, float("nan"), float("inf")])
 def test_invalid_task_drain_bound_fails_before_execution(invalid):
     with pytest.raises(ValueError, match="maxTaskDrainSeconds"):
-        ConfigAdapter.from_dict({"version": "1.0", "simulation": {"maxTaskDrainSeconds": invalid}})
+        ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {"maxTaskDrainSeconds": invalid}}
+        )
+
 
 def test_legacy_format_parsing():
-
     """Test parsing of legacy snake_case dictionary format."""
     legacy_data = {
         "topology": "C",
@@ -67,14 +100,11 @@ def test_legacy_format_parsing():
         "hetero_configs": {
             "A": {"cores": 10, "mips": 1000, "ram": 1024, "storage": 10000, "count": 5}
         },
-        "ddpg_config": {
-            "learning_rate_actor": 0.005,
-            "batch_size": 64
-        }
+        "ddpg_config": {"learning_rate_actor": 0.005, "batch_size": 64},
     }
-    
+
     config = ConfigAdapter.from_dict(legacy_data)
-    
+
     assert config.infrastructure.topology == "C"
     assert config.infrastructure.serverCount == 25
     assert config.infrastructure.heterogeneous is True
@@ -89,36 +119,24 @@ def test_legacy_format_parsing():
     assert config.pricing.ddpg.learningRateActor == 0.005
     assert config.pricing.ddpg.batchSize == 64
 
+
 def test_JSON_format_parsing():
     """Test parsing of new camelCase JSON JSON format."""
     JSON_data = {
         "version": "1.0",
-        "simulation": {
-            "duration": 90,
-            "seed": 456,
-            "parallelSimulation": True
-        },
+        "simulation": {"duration": 90, "seed": 456, "parallelSimulation": True},
         "infrastructure": {
             "topology": "D",
             "serverCount": 10,
             "heterogeneous": False,
-            "nodes": [
-                {"id": "node1", "x": 100.0, "y": 200.0, "type": "SERVER"}
-            ]
+            "nodes": [{"id": "node1", "x": 100.0, "y": 200.0, "type": "SERVER"}],
         },
-        "pricing": {
-            "model": "Greedy",
-            "greedy": {
-                "highThreshold": 0.85
-            }
-        },
-        "applications": [
-            {"name": "Stream1", "poissonRate": 2.5, "taskLength": 3000}
-        ]
+        "pricing": {"model": "Greedy", "greedy": {"highThreshold": 0.85}},
+        "applications": [{"name": "Stream1", "poissonRate": 2.5, "taskLength": 3000}],
     }
-    
+
     config = ConfigAdapter.from_dict(JSON_data)
-    
+
     assert config.version == "1.0"
     assert config.simulation.duration == 90
     assert config.simulation.seed == 456
@@ -135,19 +153,38 @@ def test_JSON_format_parsing():
 
 def test_task_trace_is_preserved_in_java_configuration():
     trace = {
-        "schema": "ces-task-trace/v1", "traceId": "trace", "split": "pilot",
-        "generatedAt": "2026-08-13T00:00:00Z", "seed": 1,
-        "durationSeconds": 60.0, "deviceCount": 1,
-        "tasksSha256": "a" * 64, "taskCount": 1,
-        "generation": {"arrivalMode": "FIXED", "aggregateRatePerSecond": 1,
-                       "workload": "scalar", "scale": 1},
-        "tasks": [{
-            "taskId": 1, "applicationId": 0, "application": "App1",
-            "workload": "scalar", "scale": 1, "originDeviceIndex": 0,
-            "arrivalSeconds": 0.5, "workUnits": 1000, "requestBytes": 100,
-            "resultBytes": 10, "containerBytes": 0, "deadlineSeconds": 1,
-            "expectedChecksum": "b" * 64,
-        }],
+        "schema": "ces-task-trace/v1",
+        "traceId": "trace",
+        "split": "pilot",
+        "generatedAt": "2026-08-13T00:00:00Z",
+        "seed": 1,
+        "durationSeconds": 60.0,
+        "deviceCount": 1,
+        "tasksSha256": "a" * 64,
+        "taskCount": 1,
+        "generation": {
+            "arrivalMode": "FIXED",
+            "aggregateRatePerSecond": 1,
+            "workload": "scalar",
+            "scale": 1,
+        },
+        "tasks": [
+            {
+                "taskId": 1,
+                "applicationId": 0,
+                "application": "App1",
+                "workload": "scalar",
+                "scale": 1,
+                "originDeviceIndex": 0,
+                "arrivalSeconds": 0.5,
+                "workUnits": 1000,
+                "requestBytes": 100,
+                "resultBytes": 10,
+                "containerBytes": 0,
+                "deadlineSeconds": 1,
+                "expectedChecksum": "b" * 64,
+            }
+        ],
     }
     config = ConfigAdapter.from_dict({"version": "1.0", "taskTrace": trace})
     java = json.loads(ConfigAdapter.to_json_for_java(config))
@@ -157,35 +194,63 @@ def test_task_trace_is_preserved_in_java_configuration():
 
 def test_external_task_trace_provenance_is_preserved_in_java_configuration():
     trace = {
-        "schema": "ces-task-trace/v2", "traceId": "external", "split": "holdout",
-        "generatedAt": "2026-08-14T00:00:00Z", "seed": 1,
-        "durationSeconds": 60.0, "deviceCount": 1,
-        "tasksSha256": "a" * 64, "taskCount": 1,
-        "generation": {"mode": "EXTERNAL_REPLAY", "adapter": "azure-functions-invocations-2021"},
+        "schema": "ces-task-trace/v2",
+        "traceId": "external",
+        "split": "holdout",
+        "generatedAt": "2026-08-14T00:00:00Z",
+        "seed": 1,
+        "durationSeconds": 60.0,
+        "deviceCount": 1,
+        "tasksSha256": "a" * 64,
+        "taskCount": 1,
+        "generation": {
+            "mode": "EXTERNAL_REPLAY",
+            "adapter": "azure-functions-invocations-2021",
+        },
         "source": {
-            "datasetId": "azure", "version": "v1", "uri": "https://example.test",
-            "license": "CC-BY-4.0", "rawSha256": "b" * 64,
-            "observationStartSeconds": 0, "observationEndSeconds": 60,
+            "datasetId": "azure",
+            "version": "v1",
+            "uri": "https://example.test",
+            "license": "CC-BY-4.0",
+            "rawSha256": "b" * 64,
+            "observationStartSeconds": 0,
+            "observationEndSeconds": 60,
         },
         "derivation": {
-            "adapter": "azure-functions-invocations-2021", "adapterVersion": "v1",
-            "physicalReplayCompatible": False, "sourceRowsRead": 1,
-            "selectedRows": 1, "selectedRecordsSha256": "c" * 64,
+            "adapter": "azure-functions-invocations-2021",
+            "adapterVersion": "v1",
+            "physicalReplayCompatible": False,
+            "sourceRowsRead": 1,
+            "selectedRows": 1,
+            "selectedRecordsSha256": "c" * 64,
             "selection": {
-                "app": "app-a", "function": "func-a",
-                "windowStartSeconds": 0, "windowEndSeconds": 60,
+                "app": "app-a",
+                "function": "func-a",
+                "windowStartSeconds": 0,
+                "windowEndSeconds": 60,
                 "timestampBasis": "start = end - duration",
                 "mappingMode": "ARRIVAL_AND_DURATION",
             },
-            "fieldMapping": {}, "assumptions": ["simulator only"],
+            "fieldMapping": {},
+            "assumptions": ["simulator only"],
         },
-        "tasks": [{
-            "taskId": 1, "applicationId": 0, "application": "App1",
-            "workload": "scalar", "scale": 1, "originDeviceIndex": 0,
-            "arrivalSeconds": 0.5, "workUnits": 1000, "requestBytes": 100,
-            "resultBytes": 10, "containerBytes": 0, "deadlineSeconds": 1,
-            "expectedChecksum": "d" * 64,
-        }],
+        "tasks": [
+            {
+                "taskId": 1,
+                "applicationId": 0,
+                "application": "App1",
+                "workload": "scalar",
+                "scale": 1,
+                "originDeviceIndex": 0,
+                "arrivalSeconds": 0.5,
+                "workUnits": 1000,
+                "requestBytes": 100,
+                "resultBytes": 10,
+                "containerBytes": 0,
+                "deadlineSeconds": 1,
+                "expectedChecksum": "d" * 64,
+            }
+        ],
     }
     config = ConfigAdapter.from_dict({"version": "1.0", "taskTrace": trace})
     java = json.loads(ConfigAdapter.to_json_for_java(config))
@@ -193,14 +258,22 @@ def test_external_task_trace_provenance_is_preserved_in_java_configuration():
     assert java["taskTrace"] == trace
 
     import hashlib
-    trace["tasksSha256"] = hashlib.sha256(json.dumps(
-        trace["tasks"], sort_keys=True, separators=(",", ":"),
-        ensure_ascii=False, allow_nan=False,
-    ).encode()).hexdigest()
+
+    trace["tasksSha256"] = hashlib.sha256(
+        json.dumps(
+            trace["tasks"],
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
     document = {
-        "version": "1.0", "simulation": {"duration": 1},
+        "version": "1.0",
+        "simulation": {"duration": 1},
         "infrastructure": {"deviceCount": 1, "serverCount": 1},
-        "applications": [{"type": "App1"}], "taskTrace": trace,
+        "applications": [{"type": "App1"}],
+        "taskTrace": trace,
     }
     valid, message = ConfigAdapter.validate(document)
     assert valid, message
@@ -213,25 +286,53 @@ def test_external_task_trace_provenance_is_preserved_in_java_configuration():
 
 def test_task_trace_validation_checks_digest_and_resolved_dimensions():
     import hashlib
-    tasks = [{
-        "taskId": 1, "applicationId": 0, "application": "App1",
-        "workload": "scalar", "scale": 1, "originDeviceIndex": 0,
-        "arrivalSeconds": 0.5, "workUnits": 1000, "requestBytes": 100,
-        "resultBytes": 10, "containerBytes": 0, "deadlineSeconds": 1,
-        "expectedChecksum": "b" * 64,
-    }]
-    digest = hashlib.sha256(json.dumps(
-        tasks, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False).encode()).hexdigest()
+
+    tasks = [
+        {
+            "taskId": 1,
+            "applicationId": 0,
+            "application": "App1",
+            "workload": "scalar",
+            "scale": 1,
+            "originDeviceIndex": 0,
+            "arrivalSeconds": 0.5,
+            "workUnits": 1000,
+            "requestBytes": 100,
+            "resultBytes": 10,
+            "containerBytes": 0,
+            "deadlineSeconds": 1,
+            "expectedChecksum": "b" * 64,
+        }
+    ]
+    digest = hashlib.sha256(
+        json.dumps(
+            tasks,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
     trace = {
-        "schema": "ces-task-trace/v1", "traceId": "validated", "split": "pilot",
-        "generatedAt": "2026-08-13T00:00:00Z", "seed": 1,
-        "durationSeconds": 60, "deviceCount": 1, "tasksSha256": digest,
-        "taskCount": 1, "generation": {}, "tasks": tasks,
+        "schema": "ces-task-trace/v1",
+        "traceId": "validated",
+        "split": "pilot",
+        "generatedAt": "2026-08-13T00:00:00Z",
+        "seed": 1,
+        "durationSeconds": 60,
+        "deviceCount": 1,
+        "tasksSha256": digest,
+        "taskCount": 1,
+        "generation": {},
+        "tasks": tasks,
     }
-    config = {"version": "1.0", "simulation": {"duration": 1},
-              "infrastructure": {"deviceCount": 1, "serverCount": 1},
-              "applications": [{"type": "App1"}], "taskTrace": trace}
+    config = {
+        "version": "1.0",
+        "simulation": {"duration": 1},
+        "infrastructure": {"deviceCount": 1, "serverCount": 1},
+        "applications": [{"type": "App1"}],
+        "taskTrace": trace,
+    }
 
     valid, message = ConfigAdapter.validate(config)
     assert valid, message
@@ -252,6 +353,7 @@ def test_evaluation_seed_is_explicit_and_defaults_to_common_offset():
     explicit_json = json.loads(ConfigAdapter.to_json_for_java(explicit_config))
     assert explicit_json["simulation"]["evaluationSeed"] == 900
 
+
 def test_device_classes_parsing():
     """Test parsing of edge device classes in JSON format."""
     data = {
@@ -264,17 +366,17 @@ def test_device_classes_parsing():
                     "cores": 6,
                     "ram": 8000,
                     "percentage": 50,
-                    "mobility": True
+                    "mobility": True,
                 },
                 "tablet": {
                     "mips": 3000,
                     "cores": 4,
                     "ram": 4000,
                     "percentage": 50,
-                    "mobility": True
-                }
+                    "mobility": True,
+                },
             }
-        }
+        },
     }
     config = ConfigAdapter.from_dict(data)
     assert "smartphone" in config.infrastructure.deviceClasses
@@ -285,10 +387,12 @@ def test_device_classes_parsing():
 
 @pytest.mark.parametrize("heterogeneous", [False, True])
 def test_50_server_reference_profile_has_exact_six_million_mips(heterogeneous):
-    config = ConfigAdapter.from_dict({
-        "server_count": 50,
-        "heterogeneous": heterogeneous,
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "server_count": 50,
+            "heterogeneous": heterogeneous,
+        }
+    )
 
     total_mips = sum(
         spec.count * spec.cores * spec.mips
@@ -313,71 +417,75 @@ def test_fractional_mips_survives_custom_server_validation_and_serialization():
     )
     assert valid, error
 
-    config = ConfigAdapter.from_dict({
-        "server_count": 50,
-        "heterogeneous": False,
-        "homo_config": homogeneous,
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "server_count": 50,
+            "heterogeneous": False,
+            "homo_config": homogeneous,
+        }
+    )
     java_json = json.loads(ConfigAdapter.to_json_for_java(config))
-    assert java_json["infrastructure"]["serverClasses"]["baseline"]["mips"] == pytest.approx(
-        13333.333333333334
+    assert java_json["infrastructure"]["serverClasses"]["baseline"][
+        "mips"
+    ] == pytest.approx(13333.333333333334)
+
+
+def test_resolved_json_drops_legacy_settings_paths():
+    config = ConfigAdapter.from_dict(
+        {
+            "version": "1.0",
+            "simulation": {},
+            "infrastructure": {},
+            "paths": {
+                "settingsFolder": "/legacy/settings/",
+                "baseProperties": "/legacy/simulation_parameters.properties",
+                "outputFolder": "/run/output/",
+                "modelFolder": "/run/models/",
+            },
+        }
     )
 
-def test_cli_args_generation():
-    """Test generation of Java CLI arguments."""
-    config = SimConfig()
-    config.simulation.seed = 999
-    config.infrastructure.topology = "H"
-    config.execution.train = True
-    config.pricing.model = "Lyapunov"
-    config.pricing.lyapunov.v = 50.0
-    
-    args = ConfigAdapter.to_cli_args(config)
-    
-    assert "-s" in args
-    assert "999" in args
-    assert "-topo" in args
-    assert "H" in args
-    assert "-T" in args
-    assert "-L" in args
-    assert "-V" in args
-    assert "50.0" in args
+    assert json.loads(ConfigAdapter.to_json_for_java(config))["paths"] == {
+        "outputFolder": "/run/output/",
+        "modelFolder": "/run/models/",
+    }
+
 
 def test_java_json_generation():
     """Test generation of JSON for Java engine."""
     config = SimConfig()
     config.infrastructure.serverCount = 15
-    config.infrastructure.nodes = [
-        TopologyNode(id="s1", x=10, y=20, type="SERVER")
-    ]
-    
+    config.infrastructure.nodes = [TopologyNode(id="s1", x=10, y=20, type="SERVER")]
+
     json_str = ConfigAdapter.to_json_for_java(config)
 
     data = json.loads(json_str)
-    
+
     assert data["infrastructure"]["serverCount"] == 15
     assert len(data["infrastructure"]["nodes"]) == 1
     assert data["infrastructure"]["nodes"][0]["id"] == "s1"
 
 
 def test_decision_slo_and_carbon_round_trip_to_java_and_legacy_contracts():
-    config = ConfigAdapter.from_dict({
-        "topology": "C",
-        "server_count": 4,
-        "decision_config": {"policy": "ENERGY_FIRST"},
-        "slo_config": {
-            "completionSafetyMargin": 1.2,
-            "minSuccessRate": 0.98,
-            "maxPaymentPerTask": 0.01,
-        },
-        "carbon_config": {
-            "enabled": True,
-            "deviceIntensityGco2PerKWh": 100,
-            "edgeIntensityGco2PerKWh": 75,
-            "defaultCloudIntensityGco2PerKWh": 150,
-            "sourceLabel": "fixed test fixture",
-        },
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "topology": "C",
+            "server_count": 4,
+            "decision_config": {"policy": "ENERGY_FIRST"},
+            "slo_config": {
+                "completionSafetyMargin": 1.2,
+                "minSuccessRate": 0.98,
+                "maxPaymentPerTask": 0.01,
+            },
+            "carbon_config": {
+                "enabled": True,
+                "deviceIntensityGco2PerKWh": 100,
+                "edgeIntensityGco2PerKWh": 75,
+                "defaultCloudIntensityGco2PerKWh": 150,
+                "sourceLabel": "fixed test fixture",
+            },
+        }
+    )
 
     java = json.loads(ConfigAdapter.to_json_for_java(config))
     legacy = ConfigAdapter.to_legacy_dict(config)
@@ -388,44 +496,51 @@ def test_decision_slo_and_carbon_round_trip_to_java_and_legacy_contracts():
     assert legacy["slo_config"] == java["slo"]
     assert legacy["carbon_config"] == java["carbon"]
 
+
 def test_fixed_pricing_round_trip_and_cli():
-    config = ConfigAdapter.from_dict({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "pricing_model": "fixed-price",
-        "fixed_price": 0.37,
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "pricing_model": "fixed-price",
+            "fixed_price": 0.37,
+        }
+    )
 
     assert config.pricing.model == "Fixed"
     assert config.pricing.fixed.price == 0.37
-    cli_args = ConfigAdapter.to_cli_args(config)
-    assert cli_args[cli_args.index("-F") + 1] == "0.37"
     java_config = json.loads(ConfigAdapter.to_json_for_java(config))
     assert java_config["pricing"]["model"] == "Fixed"
     assert java_config["pricing"]["fixed"]["price"] == 0.37
 
+
 def test_fixed_pricing_validation_rejects_out_of_range_price():
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "pricing_model": "Fixed",
-        "fixed_price": 1.1,
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "pricing_model": "Fixed",
+            "fixed_price": 1.1,
+        }
+    )
     assert valid is False
     assert "[0, 1]" in message
 
+
 def test_continuum_architecture_materializes_cloud_and_algorithm():
-    config = ConfigAdapter.from_dict({
-        "topology": "H",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "orchestration": "CLOUD_EDGE",
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "topology": "H",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "orchestration": "CLOUD_EDGE",
+        }
+    )
 
     assert config.orchestration["architectures"] == ["EDGE_AND_CLOUD"]
     assert config.orchestration["algorithms"] == ["HYBRID"]
@@ -438,71 +553,79 @@ def test_continuum_architecture_materializes_cloud_and_algorithm():
 
 
 def test_cloud_validation_rejects_invalid_power_range():
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "orchestration": "EDGE_AND_CLOUD",
-        "cloud_config": {
-            "count": 1,
-            "idleConsumption": 900.0,
-            "maxConsumption": 400.0,
-        },
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "orchestration": "EDGE_AND_CLOUD",
+            "cloud_config": {
+                "count": 1,
+                "idleConsumption": 900.0,
+                "maxConsumption": 400.0,
+            },
+        }
+    )
 
     assert valid is False
     assert "maxConsumption" in message
 
 
 def test_cloud_validation_rejects_out_of_range_price():
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "orchestration": "EDGE_AND_CLOUD",
-        "cloud_config": {"count": 1, "priceAction": 1.1},
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "orchestration": "EDGE_AND_CLOUD",
+            "cloud_config": {"count": 1, "priceAction": 1.1},
+        }
+    )
 
     assert valid is False
     assert "priceAction" in message
 
 
 def test_cloud_validation_rejects_obsolete_price_per_mi_name():
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "orchestration": "EDGE_AND_CLOUD",
-        "cloud_config": {"count": 1, "pricePerMi": 0.5},
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "orchestration": "EDGE_AND_CLOUD",
+            "cloud_config": {"count": 1, "pricePerMi": 0.5},
+        }
+    )
 
     assert valid is False
     assert "pricePerMi" in message
 
 
 def test_economics_round_trip_to_java_config():
-    config = ConfigAdapter.from_dict({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "economics_config": {
-            "currencyCode": "EUR",
-            "electricityPricePerKWh": 0.31,
-            "powerUsageEffectiveness": 1.15,
-            "maxTariffPerGi": 0.000008,
-            "referencePriceAction": 0.4,
-            "ingressCostPerGb": 0.002,
-            "egressCostPerGb": 0.02,
-            "slaPenaltyFraction": 0.25,
-            "edgeInfrastructureCostPerServerHour": 0.04,
-            "cloudInfrastructureCostPerServerHour": 1.5,
-            "pricingIntervalSeconds": 10.0,
-        },
-    })
+    config = ConfigAdapter.from_dict(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "economics_config": {
+                "currencyCode": "EUR",
+                "electricityPricePerKWh": 0.31,
+                "powerUsageEffectiveness": 1.15,
+                "maxTariffPerGi": 0.000008,
+                "referencePriceAction": 0.4,
+                "ingressCostPerGb": 0.002,
+                "egressCostPerGb": 0.02,
+                "slaPenaltyFraction": 0.25,
+                "edgeInfrastructureCostPerServerHour": 0.04,
+                "cloudInfrastructureCostPerServerHour": 1.5,
+                "pricingIntervalSeconds": 10.0,
+            },
+        }
+    )
 
     java_config = json.loads(ConfigAdapter.to_json_for_java(config))
     assert java_config["economics"]["currencyCode"] == "EUR"
@@ -520,29 +643,34 @@ def test_economics_round_trip_to_java_config():
     ],
 )
 def test_economics_validation_rejects_invalid_parameters(overrides, expected_message):
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "economics_config": overrides,
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "economics_config": overrides,
+        }
+    )
 
     assert valid is False
     assert expected_message in message
 
 
 def test_economics_validation_rejects_unknown_parameter_name():
-    valid, message = ConfigAdapter.validate({
-        "topology": "C",
-        "server_count": 20,
-        "device_count": 100,
-        "duration": 10,
-        "economics_config": {"electricityPricePerKW": 0.2},
-    })
+    valid, message = ConfigAdapter.validate(
+        {
+            "topology": "C",
+            "server_count": 20,
+            "device_count": 100,
+            "duration": 10,
+            "economics_config": {"electricityPricePerKW": 0.2},
+        }
+    )
 
     assert valid is False
     assert "electricityPricePerKW" in message
+
 
 def test_validation_logic():
     """Test configuration validation rules."""
@@ -552,23 +680,23 @@ def test_validation_logic():
         "server_count": 10,
         "device_count": 500,
         "duration": 60,
-        "pricing_model": "DDPG"
+        "pricing_model": "DDPG",
     }
     is_valid, msg = ConfigAdapter.validate(valid_data)
     assert is_valid is True
-    
+
     # Invalid duration
     invalid_duration = {**valid_data, "duration": 0}
     is_valid, msg = ConfigAdapter.validate(invalid_duration)
     assert is_valid is False
     assert "Duration" in msg
-    
+
     # Invalid server count
     invalid_servers = {**valid_data, "server_count": -1}
     is_valid, msg = ConfigAdapter.validate(invalid_servers)
     assert is_valid is False
     assert "Server count" in msg
-    
+
     # Invalid pricing model
     invalid_pricing = {**valid_data, "pricing_model": "MAGIC_COINS"}
     is_valid, msg = ConfigAdapter.validate(invalid_pricing)
@@ -593,15 +721,16 @@ def test_ddpg_validation_defaults_match_java_baseline():
     assert cfg.noiseSD == 0.5
     assert cfg.noiseDecay == 0.000001
 
+
 def test_to_legacy_dict():
     """Test conversion back to legacy dict format."""
     config = SimConfig()
     config.infrastructure.topology = "C"
     config.simulation.duration = 45
     config.pricing.greedy.lowThreshold = 0.25
-    
+
     legacy = ConfigAdapter.to_legacy_dict(config)
-    
+
     assert legacy["topology"] == "C"
     assert legacy["duration"] == 45
     assert legacy["greedy_config"]["lowThreshold"] == 0.25
@@ -713,7 +842,7 @@ class TestPricingModelPreservation:
     """
     Tests that pricing model is correctly preserved through the full
     JSON generation pipeline (from_dict -> to_json_for_java).
-    
+
     These tests directly address the root cause of the simulation freeze:
     the pricing model being silently overwritten to DDPG.
     """
@@ -730,9 +859,9 @@ class TestPricingModelPreservation:
         assert config.pricing.model == "Load-Proportional"
 
         java_json = json.loads(ConfigAdapter.to_json_for_java(config))
-        assert java_json["pricing"]["model"] == "Greedy", (
-            f"CRITICAL: Java compatibility token was changed to {java_json['pricing']['model']}!"
-        )
+        assert (
+            java_json["pricing"]["model"] == "Greedy"
+        ), f"CRITICAL: Java compatibility token was changed to {java_json['pricing']['model']}!"
         assert java_json["pricing"]["greedy"]["highThreshold"] == 0.8
         assert java_json["pricing"]["greedy"]["lowThreshold"] == 0.2
 
@@ -814,6 +943,7 @@ class TestLoadProportionalConfigCompleteness:
     def test_greedy_defaults_have_both_thresholds(self):
         """Default LoadProportionalConfig must have both low and high thresholds."""
         from services.config_adapter import GreedyConfig
+
         gc = GreedyConfig()
         assert hasattr(gc, "lowThreshold")
         assert hasattr(gc, "highThreshold")
@@ -850,12 +980,23 @@ def test_resource_profile_and_v3_trace_survive_adapter():
     source['infrastructure']['serverClasses']['edge']['cpuSharing'] = {'workers':2,'cpuCapacity':1}
     config = ConfigAdapter.from_dict(source)
     result = json.loads(ConfigAdapter.to_json_for_java(config))
-    assert result['taskTrace'] == trace
-    assert result['infrastructure']['serverClasses']['edge']['cpuSharing'] == {'workers':2,'cpuCapacity':1}
+    assert result["taskTrace"] == trace
+    assert result["infrastructure"]["serverClasses"]["edge"]["cpuSharing"] == {
+        "workers": 2,
+        "cpuCapacity": 1,
+    }
 
 
-@pytest.mark.parametrize('profile', [{'workers':True,'cpuCapacity':1}, {'workers':0,'cpuCapacity':1},
-    {'workers':2,'cpuCapacity':0}, {'workers':2,'cpuCapacity':float('nan')}, {'workers':2,'cpuCapacity':3}])
+@pytest.mark.parametrize(
+    "profile",
+    [
+        {"workers": True, "cpuCapacity": 1},
+        {"workers": 0, "cpuCapacity": 1},
+        {"workers": 2, "cpuCapacity": 0},
+        {"workers": 2, "cpuCapacity": float("nan")},
+        {"workers": 2, "cpuCapacity": 3},
+    ],
+)
 def test_invalid_cpu_profile_rejected(profile):
     with pytest.raises(ValueError):
-        ServerSpec(cores=2,cpuSharing=profile)
+        ServerSpec(cores=2, cpuSharing=profile)

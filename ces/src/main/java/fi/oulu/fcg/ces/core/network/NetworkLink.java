@@ -20,6 +20,9 @@
  **/
 package fi.oulu.fcg.ces.core.network;
 
+import fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile;
+import fi.oulu.fcg.ces.extensions.network.TcpSlowStartModel;
+
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
@@ -56,6 +59,11 @@ public class NetworkLink extends SimEntity {
 	private final ArrayDeque<TransferProgress> fifoChunks = new ArrayDeque<>();
 	private final Map<TransferProgress, Double> fifoAdmissionTimes = new IdentityHashMap<>();
 	private boolean fifoChunkScheduled = false;
+	// Retain the first identity after its completion; no successor receives a boost
+	// until the entire busy period ends. This is an optional service approximation.
+	private TransferProgress weightedLeader;
+	private double busyPeriodFirstFlowWeight = 1.0;
+	private long busyPeriods;
 
 	private record ChunkService(TransferProgress transfer, double bits) {}
 
@@ -167,6 +175,13 @@ public class NetworkLink extends SimEntity {
 		}
 		usedBandwidth = 0;
 		double allocatedBandwidth = getBandwidth(transferProgressList.size());
+		boolean variable = "VARIABLE_WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline);
+		boolean weighted = variable || "WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline);
+		double firstWeight = variable ? busyPeriodFirstFlowWeight : CesSimulationParameters.networkFirstFlowWeight;
+		if (weighted && (!Double.isFinite(firstWeight) || firstWeight < 1.0 || firstWeight > 16.0))
+			throw new IllegalStateException("Weighted link requires firstFlowWeight in [1, 16]");
+		double totalWeight = transferProgressList.size()
+				+ (weighted && transferProgressList.contains(weightedLeader) ? firstWeight - 1.0 : 0.0);
 		// Completion removes a transfer from the live list, so iterate over a stable
 		// snapshot. Otherwise adjacent transfers that finish in the same interval are
 		// skipped by the index-based loop.
@@ -174,9 +189,12 @@ public class NetworkLink extends SimEntity {
 			// Allocate bandwidth
 			usedBandwidth += transfer.getRemainingFileSize();
 
-			transfer.setCurrentBandwidth(allocatedBandwidth);
+			transfer.setCurrentBandwidth(weighted
+					? currentBandwidth() * (transfer == weightedLeader ? firstWeight : 1.0) / totalWeight
+					: allocatedBandwidth);
 			updateTransfer(transfer, elapsedSeconds);
 		}
+		if (transferProgressList.isEmpty()) weightedLeader = null;
 	}
 
 	protected double getBandwidth(double remainingTasksCount) {
@@ -287,6 +305,13 @@ public class NetworkLink extends SimEntity {
 			updateTransfersProgress(simulation.clock() - lastProgressUpdateTime);
 			lastProgressUpdateTime = simulation.clock();
 		}
+		if (transferProgressList.isEmpty()) {
+			if ("VARIABLE_WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline)) {
+				busyPeriodFirstFlowWeight = CesSimulationParameters.networkFirstFlowWeightProfile.draw(getId(), busyPeriods);
+				busyPeriods = Math.incrementExact(busyPeriods);
+				weightedLeader = transfer;
+			} else if ("WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline)) weightedLeader = transfer;
+		}
 		transferProgressList.add(transfer);
 
 		if (!scheduled) {
@@ -302,6 +327,10 @@ public class NetworkLink extends SimEntity {
 			scheduled = true;
 		}
 	}
+
+	/** Read-only audit of the causal service state; no output or random resampling. */
+	public long getServiceBusyPeriods() { return busyPeriods; }
+	public double getBusyPeriodFirstFlowWeight() { return busyPeriodFirstFlowWeight; }
 
 	private void startFifoChunk() {
 		if (fifoChunkScheduled || fifoChunks.isEmpty()) {

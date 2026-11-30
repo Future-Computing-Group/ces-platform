@@ -3,7 +3,7 @@ package fi.oulu.fcg.ces.core.energy;
 import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
@@ -44,7 +44,7 @@ public class ElapsedNodeEnergyTest {
         void at(double value) { this.time = value; }
     }
 
-    private static final class Node extends DefaultComputingNode {
+    private static final class Node extends CesExecutionNode {
         Node(CesSimulationManager manager) { super(manager, 1000, 2, 4096, 4096); }
         void begin(int id) {
             DefaultTask task = new DefaultTask(id);

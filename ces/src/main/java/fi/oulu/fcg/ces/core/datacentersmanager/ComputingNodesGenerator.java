@@ -23,18 +23,14 @@ package fi.oulu.fcg.ces.core.datacentersmanager;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.w3c.dom.Element;
 
 import fi.oulu.fcg.ces.core.locationmanager.MobilityModel;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
-import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.TYPES;
 import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
 import fi.oulu.fcg.ces.core.taskgenerator.Task;
 
 /**
- * This class is responsible for generating the computing resources from the
- * input files ( @see
- * fi.oulu.fcg.ces.core.simulationcore.SimulationAbstract#setCustomSettingsFolder(String))
+ * This class is responsible for generating the computing resources for a simulation scenario.
  * 
  * @author Charafeddine Mechalikh
  * @since PureEdgeSim 1.0
@@ -46,7 +42,6 @@ public abstract class ComputingNodesGenerator {
 	 * node. In this case, the tasks are sent over the network to one of the
 	 * orchestrators to make decisions.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
 	 * @see fi.oulu.fcg.ces.core.simulationmanager.DefaultSimulationManager#sendTaskToOrchestrator(Task)
 	 */
 	protected List<ComputingNode> orchestratorsList;
@@ -187,7 +182,7 @@ public abstract class ComputingNodesGenerator {
 	/**
 	 * Gets the list containing all generated computing nodes.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDatacentersAndDevices()
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator#generateDatacentersAndDevices()
 	 * 
 	 * @return the list containing all generated computing nodes.
 	 */
@@ -199,7 +194,6 @@ public abstract class ComputingNodesGenerator {
 	 * Gets the list containing all generated edge devices including sensors
 	 * (i.e., devices with no computing resources).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDevicesInstances(Element)
 	 * 
 	 * @return the list containing all edge devices including sensors.
 	 */
@@ -210,7 +204,6 @@ public abstract class ComputingNodesGenerator {
 	/**
 	 * Gets the list containing all generated edge data centers / servers.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
 	 * 
 	 * @return the list containing all edge data centers and servers.
 	 */
@@ -221,7 +214,6 @@ public abstract class ComputingNodesGenerator {
 	/**
 	 * Gets the list containing only cloud data centers.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
 	 * 
 	 * @return the list containing all generated cloud data centers.
 	 */
@@ -233,8 +225,6 @@ public abstract class ComputingNodesGenerator {
 	 * Gets the list containing cloud data centers and edge devices (except
 	 * sensors).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDevicesInstances(Element)
 	 * 
 	 * @return the list containing cloud data centers and edge devices.
 	 */
@@ -245,7 +235,6 @@ public abstract class ComputingNodesGenerator {
 	/**
 	 * Gets the list containing cloud and edge data centers.
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
 	 * 
 	 * @return the list containing cloud and edge data centers.
 	 */
@@ -257,8 +246,6 @@ public abstract class ComputingNodesGenerator {
 	 * Gets the list containing edge data centers and edge devices (except
 	 * sensors).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDevicesInstances(Element)
 	 * 
 	 * @return the list containing edge data centers and edge devices.
 	 */
@@ -270,7 +257,6 @@ public abstract class ComputingNodesGenerator {
 	 * Gets the list containing all generated edge devices except sensors (i.e.,
 	 * devices with no computing resources).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDevicesInstances(Element)
 	 * 
 	 * @return the list containing all edge devices except sensors.
 	 */
@@ -281,8 +267,6 @@ public abstract class ComputingNodesGenerator {
 	/**
 	 * Gets the list containing all computing nodes (except sensors).
 	 * 
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDataCenters(String, TYPES)
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator#generateDevicesInstances(Element)
 	 * 
 	 * @return the list containing all data centers and devices except sensors.
 	 */

@@ -45,10 +45,6 @@ import fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator;
  */
 public abstract class SimulationAbstract {
 
-	public enum Files {
-		SIMULATION_PARAMETERS, APPLICATIONS_FILE, EDGE_DATACENTERS_FILE, EDGE_DEVICES_FILE, CLOUD_FILE
-	}
-
 	/**
 	 * The Mobility Model class that is used in the simulation.
 	 * 
@@ -195,51 +191,4 @@ public abstract class SimulationAbstract {
 	public void setCustomOutputFolder(String path) {
 		SimulationParameters.outputFolder = path;
 	}
-
-	/**
-	 * Allows to change the location from which the configuration files are loaded.
-	 * 
-	 * @param settingsFolder the new settings folder to use.
-	 */
-	public void setCustomSettingsFolder(String settingsFolder) {
-		setCustomFilePath(settingsFolder + "simulation_parameters.properties", Files.SIMULATION_PARAMETERS);
-
-		// If we're in JSON mode, don't set XML file paths to avoid FileNotFoundException
-		// when those files are missing in Docker/headless environments.
-		if (!fi.oulu.fcg.ces.helpers.JsonConfigLoader.isJsonMode()) {
-			setCustomFilePath(settingsFolder + "applications.xml", Files.APPLICATIONS_FILE);
-			setCustomFilePath(settingsFolder + "edge_datacenters.xml", Files.EDGE_DATACENTERS_FILE);
-			setCustomFilePath(settingsFolder + "edge_devices.xml", Files.EDGE_DEVICES_FILE);
-			setCustomFilePath(settingsFolder + "cloud.xml", Files.CLOUD_FILE);
-		}
-	}
-
-	/**
-	 * Allows to set a custom path of each configuration file individually.
-	 * 
-	 * @param path the path from which the file will be loaded
-	 * @param file the nature of the file to load
-	 */
-	public void setCustomFilePath(String path, Files file) {
-		switch (file) {
-		case SIMULATION_PARAMETERS:
-			SimulationParameters.simulationParametersFile = path;
-			break;
-		case APPLICATIONS_FILE:
-			SimulationParameters.applicationFile = path;
-			break;
-		case EDGE_DATACENTERS_FILE:
-			SimulationParameters.edgeDataCentersFile = path;
-			break;
-		case EDGE_DEVICES_FILE:
-			SimulationParameters.edgeDevicesFile = path;
-			break;
-		case CLOUD_FILE:
-			SimulationParameters.cloudDataCentersFile = path;
-			break;
-		default:
-			throw new IllegalArgumentException(getClass().getSimpleName() + " - Unknown file type");
-		}
-	}
-
 }

@@ -83,7 +83,6 @@
   },
   "execution": {"mode": "eval", "train": false, "iterations": 1},
   "paths": {
-    "settingsFolder": "",
     "outputFolder": "/tmp/ces-continuum-smoke-output",
     "modelFolder": "/tmp/ces-continuum-smoke-models"
   },

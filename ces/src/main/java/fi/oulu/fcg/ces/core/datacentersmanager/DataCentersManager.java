@@ -44,18 +44,17 @@ public class DataCentersManager {
 	protected SimulationManager simulationManager;
 
 	/**
-	 * The computing nodes generator used to generate all resources from the xml
-	 * files.
+	 * The computing nodes generator used to generate all resources from the JSON configuration.
 	 *
 	 * @see #generateComputingNodes()
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNodesGenerator
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator
 	 */
 	protected ComputingNodesGenerator computingNodesGenerator;
 
 	/**
 	 * The topology creator that is used to generate the network topology.
 	 *
-	 * @see fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator
+	 * @see fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator
 	 */
 	protected TopologyCreator topologyCreator;
 	private long computingNodeGenerationNanoseconds;
@@ -69,9 +68,7 @@ public class DataCentersManager {
 	 *                           			simulation
 	 * @param computingNodeClass 			The computing node class that will be used to
 	 *                           			generate computing resources
-	 * @param computingNodesGeneratorClass	The computing node generator class that will be
-	 * 										used to generate all resources from the XML
-	 * 										files
+	 * @param computingNodesGeneratorClass the generator for configured computing resources
 	 * @param topologyCreatorClass			The topology creator class that will be used to
 	 * 										generate the network topology
 	 */

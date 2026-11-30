@@ -28,7 +28,9 @@ _queue: Queue | None = None
 def _get_redis() -> Redis:
     global _redis_client
     if _redis_client is None:
-        url = os.getenv("CES_REDIS_URL") or os.getenv("EISIM_REDIS_URL", "redis://localhost:6379/0")
+        url = os.getenv("CES_REDIS_URL") or os.getenv(
+            "EISIM_REDIS_URL", "redis://localhost:6379/0"
+        )
         _redis_client = Redis.from_url(url)
     return _redis_client
 
@@ -39,13 +41,21 @@ def get_queue() -> Queue:
 
     if _queue is None:
         redis = _get_redis()
-        queue_name = os.getenv("CES_QUEUE_NAME") or os.getenv("EISIM_QUEUE_NAME") or "ces_simulations"
+        queue_name = (
+            os.getenv("CES_QUEUE_NAME")
+            or os.getenv("EISIM_QUEUE_NAME")
+            or "ces_simulations"
+        )
         _queue = Queue(name=queue_name, connection=redis)
     return _queue
 
 
 def _queue_name() -> str:
-    return os.getenv("CES_QUEUE_NAME") or os.getenv("EISIM_QUEUE_NAME") or "ces_simulations"
+    return (
+        os.getenv("CES_QUEUE_NAME")
+        or os.getenv("EISIM_QUEUE_NAME")
+        or "ces_simulations"
+    )
 
 
 def enqueue_simulation_job(experiment_id: str, payload: Dict[str, Any]) -> str:
@@ -158,9 +168,18 @@ def get_job_status(experiment_id: str) -> Optional[str]:
         return None
     try:
         status = job.get_status(refresh=True)
-        return str(status) if status is not None else None
+        return str(getattr(status, "value", status)) if status is not None else None
     except Exception:
         return None
+
+
+def get_job_failure_details(experiment_id: str) -> str:
+    """Return retained RQ exception evidence; redaction occurs before persistence."""
+    try:
+        job = Job.fetch(experiment_id, connection=_get_redis())
+        return str(job.exc_info or "")[-16000:]
+    except Exception:
+        return ""
 
 
 def count_active_workers() -> int:
@@ -198,7 +217,9 @@ def _active_worker_ids() -> List[str]:
             continue
         if not fields.get("last_heartbeat") or redis.ttl(key) <= 0:
             continue
-        queues = {name.strip() for name in fields.get("queues", "").split(",") if name.strip()}
+        queues = {
+            name.strip() for name in fields.get("queues", "").split(",") if name.strip()
+        }
         if _queue_name() not in queues:
             continue
         raw = _decode_redis(key)

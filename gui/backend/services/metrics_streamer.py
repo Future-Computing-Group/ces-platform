@@ -22,7 +22,6 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from redis.asyncio import Redis
 
-
 # Configuration
 LOG_STREAM_MAX_LEN = 100000  # Increased to 100k for 60m simulation safety
 LOG_STREAM_TTL_SECONDS = 3600 * 24  # 24 hours TTL for streams
@@ -34,7 +33,9 @@ _loop: Any | None = None
 
 
 def _get_redis_url() -> str:
-    return os.getenv("CES_REDIS_URL") or os.getenv("EISIM_REDIS_URL", "redis://localhost:6379/0")
+    return os.getenv("CES_REDIS_URL") or os.getenv(
+        "EISIM_REDIS_URL", "redis://localhost:6379/0"
+    )
 
 
 async def close_redis() -> None:
@@ -59,9 +60,11 @@ def get_async_redis() -> Redis:
     if _redis_async is None or _loop != current_loop:
         if _redis_async is not None:
             # Explicitly close the old one if it belongs to a different loop
-            # Note: This is rare in production but common in pytest 
+            # Note: This is rare in production but common in pytest
             pass
-        _redis_async = Redis.from_url(_get_redis_url(), encoding="utf-8", decode_responses=True)
+        _redis_async = Redis.from_url(
+            _get_redis_url(), encoding="utf-8", decode_responses=True
+        )
         _loop = current_loop
     return _redis_async
 
@@ -75,6 +78,7 @@ def _create_fresh_redis() -> Redis:
 # Single-item publish functions (backward compatible API)
 # =============================================================================
 
+
 async def publish_log(exp_id: str, payload: Dict[str, Any]) -> None:
     """Publish a log frame for an experiment using Redis Streams."""
     r = get_async_redis()
@@ -83,7 +87,7 @@ async def publish_log(exp_id: str, payload: Dict[str, Any]) -> None:
         stream_key,
         {"data": json.dumps(payload)},
         maxlen=LOG_STREAM_MAX_LEN,
-        approximate=True
+        approximate=True,
     )
 
 
@@ -95,25 +99,34 @@ async def publish_metrics(exp_id: str, payload: Dict[str, Any]) -> None:
         stream_key,
         {"data": json.dumps(payload)},
         maxlen=LOG_STREAM_MAX_LEN,
-        approximate=True
+        approximate=True,
     )
 
 
 async def publish_state(exp_id: str, payload: Dict[str, Any]) -> None:
-    """Publish a state frame for an experiment using Redis Streams."""
+    """Publish a state frame, saving terminal failure evidence before Redis I/O."""
+    if str(payload.get("status", "")).lower() == "failed":
+        from services.diagnostics import capture_failure_safely
+
+        report = await capture_failure_safely(
+            exp_id, str(payload.get("reason") or ""), include_live=True
+        )
+        if report:
+            payload = {**payload, "failure": report["failure"]}
     r = get_async_redis()
     stream_key = f"state:{exp_id}"
     await r.xadd(
         stream_key,
         {"data": json.dumps(payload)},
         maxlen=1000,  # State changes are less frequent
-        approximate=True
+        approximate=True,
     )
 
 
 # =============================================================================
 # Batch publish functions (optimized for high throughput)
 # =============================================================================
+
 
 async def publish_logs_batch(exp_id: str, payloads: List[Dict[str, Any]]) -> None:
     """
@@ -134,7 +147,7 @@ async def publish_logs_batch(exp_id: str, payloads: List[Dict[str, Any]]) -> Non
                 stream_key,
                 {"data": json.dumps(payload)},
                 maxlen=LOG_STREAM_MAX_LEN,
-                approximate=True
+                approximate=True,
             )
         await pipe.execute()
 
@@ -155,7 +168,7 @@ async def publish_metrics_batch(exp_id: str, payloads: List[Dict[str, Any]]) -> 
                 stream_key,
                 {"data": json.dumps(payload)},
                 maxlen=LOG_STREAM_MAX_LEN,
-                approximate=True
+                approximate=True,
             )
         await pipe.execute()
 
@@ -164,11 +177,9 @@ async def publish_metrics_batch(exp_id: str, payloads: List[Dict[str, Any]]) -> 
 # History retrieval functions (new capability with Streams)
 # =============================================================================
 
+
 async def get_log_history(
-    exp_id: str,
-    count: int = 1000,
-    start_id: str = "-",
-    end_id: str = "+"
+    exp_id: str, count: int = 1000, start_id: str = "-", end_id: str = "+"
 ) -> List[Dict[str, Any]]:
     """
     Retrieve log history from Redis Streams.
@@ -195,17 +206,20 @@ async def get_log_history(
                 payload.setdefault("type", "log")
                 result.append(payload)
             except json.JSONDecodeError:
-                result.append({"type": "log", "raw": fields.get("data", ""), "_stream_id": entry_id})
+                result.append(
+                    {
+                        "type": "log",
+                        "raw": fields.get("data", ""),
+                        "_stream_id": entry_id,
+                    }
+                )
         return result
     except Exception:
         return []
 
 
 async def get_metrics_history(
-    exp_id: str,
-    count: int = 5000,
-    start_id: str = "-",
-    end_id: str = "+"
+    exp_id: str, count: int = 5000, start_id: str = "-", end_id: str = "+"
 ) -> List[Dict[str, Any]]:
     """
     Retrieve metrics history from Redis Streams.
@@ -277,7 +291,10 @@ async def get_latest_state(exp_id: str) -> Optional[Dict[str, Any]]:
 # Real-time subscription (using XREAD with blocking)
 # =============================================================================
 
-async def subscribe_experiment(exp_id: str, include_history: bool = True) -> AsyncIterator[Dict[str, Any]]:
+
+async def subscribe_experiment(
+    exp_id: str, include_history: bool = True
+) -> AsyncIterator[Dict[str, Any]]:
     """
     Subscribe to all streams for a single experiment and yield decoded frames.
 
@@ -305,9 +322,7 @@ async def subscribe_experiment(exp_id: str, include_history: bool = True) -> Asy
                 # Block for up to 5 seconds waiting for new messages
                 # Use last seen IDs to only get new messages
                 result = await r.xread(
-                    streams=last_ids,
-                    count=100,
-                    block=5000  # 5 second timeout
+                    streams=last_ids, count=100, block=5000  # 5 second timeout
                 )
 
                 if not result:
@@ -350,7 +365,7 @@ async def subscribe_experiment_from(
     exp_id: str,
     last_log_id: str = "0",
     last_metrics_id: str = "0",
-    last_state_id: str = "0"
+    last_state_id: str = "0",
 ) -> AsyncIterator[Dict[str, Any]]:
     """
     Subscribe starting from specific stream IDs (for resuming connections).
@@ -368,11 +383,7 @@ async def subscribe_experiment_from(
     try:
         while True:
             try:
-                result = await r.xread(
-                    streams=last_ids,
-                    count=100,
-                    block=5000
-                )
+                result = await r.xread(streams=last_ids, count=100, block=5000)
 
                 if not result:
                     continue
@@ -410,23 +421,22 @@ async def subscribe_experiment_from(
 # Stream management functions
 # =============================================================================
 
+
 async def delete_experiment_streams(exp_id: str) -> bool:
     """
     Delete all streams for an experiment (cleanup after completion/TTL).
     """
     r = get_async_redis()
     try:
-        await r.delete(
-            f"logs:{exp_id}",
-            f"metrics:{exp_id}",
-            f"state:{exp_id}"
-        )
+        await r.delete(f"logs:{exp_id}", f"metrics:{exp_id}", f"state:{exp_id}")
         return True
     except Exception:
         return False
 
 
-async def set_stream_ttl(exp_id: str, ttl_seconds: int = LOG_STREAM_TTL_SECONDS) -> bool:
+async def set_stream_ttl(
+    exp_id: str, ttl_seconds: int = LOG_STREAM_TTL_SECONDS
+) -> bool:
     """
     Set TTL on experiment streams for automatic cleanup.
     """
@@ -463,6 +473,7 @@ async def get_stream_info(exp_id: str) -> Dict[str, Any]:
 # =============================================================================
 # Backward compatibility: get_logs function for API endpoints
 # =============================================================================
+
 
 async def get_logs_for_experiment(exp_id: str, limit: int = 10000) -> List[str]:
     """

@@ -1,0 +1,168 @@
+/*
+ * CES design tokens.
+ *
+ * Brand: navy #14213D and orange #D9661F (the route logo). The dark theme is
+ * the default; the light theme is kept for paper screenshots and printing.
+ * Every component reads colors from these variables, never from hex values.
+ * The full specification lives in gui/frontend/DESIGN.md.
+ */
+
+:root {
+  /* Brand constants (identical in both themes) */
+  --brand-navy: #14213D;
+  --brand-orange: #D9661F;
+  --brand-orange-bright: #F08A3E;
+
+  /* Light theme */
+  --bg: #F3F5F9;          /* app background */
+  --bg2: #F3F5F9;         /* main column background */
+  --bg3: #EEF1F6;         /* inset wells: maps, chart backgrounds */
+  --surface: #FFFFFF;     /* header, nav, rail, cards */
+  --surface2: #F5F7FB;    /* fields, table heads, selected cards */
+  --surface3: #E9EDF5;    /* hover and active navigation */
+  --line: #DCE1E8;        /* card and control borders */
+  --line2: #C9D0DA;       /* input borders, stronger dividers */
+  --ink: #14213D;         /* primary text */
+  --ink2: #2E3A52;        /* body text */
+  --ink3: #4A5565;        /* labels, helper text */
+  --ink4: #5F6B7A;        /* captions, metadata */
+
+  --accent: #B24C15;              /* orange text and icons on light (5.2:1 on white) */
+  --accent-strong: #D9661F;       /* focus rings, highlights */
+  --accent-deep: #C4561A;         /* primary action background (4.6:1 with white text) */
+  --accent-on: #FFFFFF;           /* text on primary action */
+  --accent-soft: rgba(217, 102, 31, 0.10);
+  --accent-line: rgba(217, 102, 31, 0.40);
+
+  --selected-bg: #14213D;         /* selected segmented control / choice */
+  --selected-ink: #FFFFFF;
+
+  --blue: #2563EB;
+  --blue-bg: rgba(37, 99, 235, 0.08);
+  --blue-line: rgba(37, 99, 235, 0.28);
+
+  --success: #1E7A4C;
+  --success-ink: #1B5A39;
+  --success-bg: #E6F2EB;
+  --warning: #9A5B00;
+  --warning-ink: #7A4A00;
+  --warning-bg: #FDF3E1;
+  --red: #B42318;
+  --red-bg: #FEF2F1;
+
+  /* Topology map */
+  --map-device: #6B7A90;
+  --map-edge: #14213D;
+  --map-edge-ring: #FFFFFF;
+  --map-link: #9AA6B8;
+  --map-grid: #E6EAF0;
+  --map-cloud: #D9661F;
+
+  /* Chart series (categorical, in this order) */
+  --chart-1: #2563EB;
+  --chart-2: #D9661F;
+  --chart-3: #1E7A4C;
+  --chart-4: #7C3AED;
+  --chart-5: #0E7490;
+  --chart-6: #B42318;
+
+  --shadow-pop: 0 8px 24px rgba(20, 33, 61, 0.14);
+
+  /* Typography */
+  --f: "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI", sans-serif;
+  --fm: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  --fd: "Sora", "IBM Plex Sans Variable", "IBM Plex Sans", sans-serif;
+
+  /* Shape */
+  --radius: 0.625rem;     /* 10px: controls */
+  --radius-card: 14px;    /* cards */
+
+  /* Layout */
+  --header-h: 60px;
+  --nav-w: 232px;
+  --rail-w: 300px;
+
+  /* Tailwind / shadcn mappings */
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--surface);
+  --secondary: var(--surface2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface2);
+  --muted-foreground: var(--ink3);
+  --muted-accent: var(--surface2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red);
+  --border: var(--line);
+  --input: var(--surface);
+  --ring: var(--accent-strong);
+
+  color-scheme: light;
+}
+
+/* Dark theme (default) */
+.dark {
+  --bg: #0E1726;
+  --bg2: #0E1726;
+  --bg3: #111B2C;
+  --surface: #162236;
+  --surface2: #1C2A42;
+  --surface3: #22304A;
+  --line: #2A3850;
+  --line2: #3A4A66;
+  --ink: #E8ECF4;
+  --ink2: #C9D2DF;
+  --ink3: #B4BECC;
+  --ink4: #93A0B3;
+
+  --accent: #F08A3E;
+  --accent-strong: #F5A46B;
+  --accent-deep: #F08A3E;
+  --accent-on: #0E1726;
+  --accent-soft: rgba(240, 138, 62, 0.14);
+  --accent-line: rgba(240, 138, 62, 0.45);
+
+  --selected-bg: #E8ECF4;
+  --selected-ink: #0E1726;
+
+  --blue: #8FB3FF;
+  --blue-bg: rgba(143, 179, 255, 0.14);
+  --blue-line: rgba(143, 179, 255, 0.36);
+
+  --success: #4CC38A;
+  --success-ink: #8FD9B0;
+  --success-bg: #173A2A;
+  --warning: #F2B441;
+  --warning-ink: #F2C46D;
+  --warning-bg: #3A2C12;
+  --red: #FF8A7A;
+  --red-bg: rgba(255, 107, 90, 0.12);
+
+  --map-device: #8A98AD;
+  --map-edge: #E8ECF4;
+  --map-edge-ring: #111B2C;
+  --map-link: #4F5F7A;
+  --map-grid: #1A2638;
+  --map-cloud: #F08A3E;
+
+  --chart-1: #8FB3FF;
+  --chart-2: #F08A3E;
+  --chart-3: #4CC38A;
+  --chart-4: #C4A5FF;
+  --chart-5: #5FD0E6;
+  --chart-6: #FF8A7A;
+
+  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.45);
+
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --primary-foreground: var(--bg);
+
+  color-scheme: dark;
+}

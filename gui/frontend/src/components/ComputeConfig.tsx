@@ -276,7 +276,7 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
     }, [sharedConfig.serverCount, sharedConfig.customServerCount, sharedConfig.deviceCount, sharedConfig.iterations, sharedConfig.pricingModel, selectedTarget?.targetHost]);
 
     const inputClasses = "field-input w-full px-3 py-2 text-sm";
-    const labelClasses = "text-[var(--ink2)] text-[11px] mb-1.5 block uppercase tracking-tight font-semibold";
+    const labelClasses = "text-[var(--ink2)] text-[13px] mb-1.5 block font-semibold";
 
     return (
         <div className="space-y-6 max-w-5xl mx-auto">
@@ -334,10 +334,10 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                                         <div className="flex items-center justify-between mb-1">
                                             <div className={`text-sm font-medium ${isActive ? 'text-[var(--ink)]' : 'text-[var(--ink2)]'}`}>{t.name}</div>
                                             {st && (
-                                                <div className={`w-2 h-2 rounded-full ${st.reachable ? 'bg-[var(--accent-strong)] shadow-[0_0_8px_rgba(0,174,239,0.35)]' : 'bg-red-500'}`} />
+                                                <div className={`w-2 h-2 rounded-full ${st.reachable ? 'bg-[var(--accent-strong)] shadow-[0_0_8px_rgba(0,174,239,0.35)]' : 'bg-[var(--red)]'}`} />
                                             )}
                                         </div>
-                                        <div className="text-[11px] text-[#b0ada8] font-mono flex items-center gap-1.5">
+                                        <div className="text-[11px] text-[var(--ink4)] font-mono flex items-center gap-1.5">
                                             <span className="opacity-60">{executionEnvironmentLabel(t)}</span>
                                             {t.mode === 'remote' && <span className="opacity-50">·</span>}
                                             {t.mode === 'remote' && <span className="truncate">{t.targetHost || 'unconfigured'}</span>}
@@ -350,7 +350,7 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                             <button
                                 onClick={checkAllTargets}
                                 disabled={checking || targets.length === 0}
-                                className="w-full py-2 btn-level-2 text-[11px] font-bold uppercase tracking-widest rounded-md"
+                                className="w-full py-2 btn-level-2 text-[11px] font-semibold rounded-md"
                             >
                                 {checking ? 'Probing All...' : 'Check All Reachability'}
                             </button>
@@ -362,7 +362,7 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                 <div className="lg:col-span-2 space-y-6">
                     {!selectedTarget ? (
                         <div className="premium-card flex flex-col items-center justify-center py-20 border-dashed">
-                            <div className="text-[#b0ada8] text-sm italic">Select a profile from the left to begin configuration</div>
+                            <div className="text-[var(--ink4)] text-sm italic">Select a profile from the left to begin configuration</div>
                         </div>
                     ) : (
                         <>
@@ -376,14 +376,14 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                                         <button
                                             onClick={checkTarget}
                                             disabled={checking}
-                                            className="px-3 py-1.5 text-[11px] rounded-md btn-level-2 font-bold uppercase tracking-widest"
+                                            className="px-3 py-1.5 text-[11px] rounded-md btn-level-2 font-semibold"
                                         >
                                             {checking ? 'Probing...' : 'Check Now'}
                                         </button>
                                         <button
                                             onClick={removeSelectedTarget}
                                             disabled={targets.length <= 1}
-                                            className="px-3 py-1.5 text-[11px] rounded-md btn-level-3-destructive font-bold uppercase tracking-widest"
+                                            className="px-3 py-1.5 text-[11px] rounded-md btn-level-3-destructive font-semibold"
                                         >
                                             Delete
                                         </button>
@@ -414,7 +414,7 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                                                     onClick={() => setExecutionEnvironment(environment)}
                                                     className={`flex items-center justify-center px-1 text-[10px] font-bold uppercase tracking-wider rounded transition-all segmented-item ${selectedEnvironment === environment
                                                         ? 'active shadow-sm'
-                                                        : 'text-[#b0ada8] hover:text-[#6b6862]'
+                                                        : 'text-[var(--ink4)] hover:text-[var(--ink3)]'
                                                         }`}
                                                 >
                                                     {label}
@@ -755,7 +755,7 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                                                         <button
                                                             key={mode}
                                                             onClick={() => updateTarget({ slurmResourceMode: mode })}
-                                                            className={`flex-1 flex items-center justify-center text-[10px] font-bold uppercase tracking-widest rounded transition-all segmented-item ${(selectedTarget.slurmResourceMode || 'auto') === mode ? 'active shadow-sm' : 'text-[#b0ada8] hover:text-[#6b6862]'}`}
+                                                            className={`flex-1 flex items-center justify-center text-[10px] font-bold uppercase tracking-widest rounded transition-all segmented-item ${(selectedTarget.slurmResourceMode || 'auto') === mode ? 'active shadow-sm' : 'text-[var(--ink4)] hover:text-[var(--ink3)]'}`}
                                                         >
                                                             {mode}
                                                         </button>
@@ -809,32 +809,32 @@ export default function ComputeConfig({ sharedConfig, setSharedConfig, systemDef
                             )}
 
                             {selectedCheck && (
-                                <div className={`premium-card border-l-4 ${selectedCheck.reachable ? 'border-l-[var(--accent)]' : 'border-l-red-500'}`}>
+                                <div className={`premium-card border-l-4 ${selectedCheck.reachable ? 'border-l-[var(--accent)]' : 'border-l-[var(--red)]'}`}>
                                     <div className="flex items-center justify-between mb-4">
                                         <div className="flex items-center gap-3">
-                                            <div className={`text-xs font-bold uppercase tracking-widest ${selectedCheck.reachable ? 'text-[var(--accent)]' : 'text-red-500'}`}>
+                                            <div className={`text-xs font-bold uppercase tracking-widest ${selectedCheck.reachable ? 'text-[var(--accent)]' : 'text-[var(--red)]'}`}>
                                                 {selectedCheck.reachable ? 'Online & Ready' : 'System Offline'}
                                             </div>
-                                            {selectedCheck.message && <div className="text-[11px] text-[#b0ada8] italic truncate max-w-sm">{selectedCheck.message}</div>}
+                                            {selectedCheck.message && <div className="text-[11px] text-[var(--ink4)] italic truncate max-w-sm">{selectedCheck.message}</div>}
                                         </div>
                                     </div>
 
                                     {selectedCheck.specs && selectedCheck.reachable && (
                                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pt-2">
                                             <div className="space-y-1">
-                                                <div className="text-[10px] text-[#b0ada8] font-bold uppercase tracking-widest">Hostname</div>
+                                                <div className="text-[10px] text-[var(--ink4)] font-bold uppercase tracking-widest">Hostname</div>
                                                 <div className="text-xs font-mono text-[var(--ink)]">{selectedCheck.specs.hostname || '--'}</div>
                                             </div>
                                             <div className="space-y-1">
-                                                <div className="text-[10px] text-[#b0ada8] font-bold uppercase tracking-widest">Processing</div>
+                                                <div className="text-[10px] text-[var(--ink4)] font-bold uppercase tracking-widest">Processing</div>
                                                 <div className="text-xs text-[var(--ink)]">{selectedCheck.specs.cpu_cores ?? '--'} Physical Cores</div>
                                             </div>
                                             <div className="space-y-1">
-                                                <div className="text-[10px] text-[#b0ada8] font-bold uppercase tracking-widest">Memory</div>
+                                                <div className="text-[10px] text-[var(--ink4)] font-bold uppercase tracking-widest">Memory</div>
                                                 <div className="text-xs text-[var(--ink)]">{selectedCheck.specs.memory_bytes ? `${(selectedCheck.specs.memory_bytes / (1024 ** 3)).toFixed(1)} GB Available` : '--'}</div>
                                             </div>
                                             <div className="space-y-1">
-                                                <div className="text-[10px] text-[#b0ada8] font-bold uppercase tracking-widest">Environment</div>
+                                                <div className="text-[10px] text-[var(--ink4)] font-bold uppercase tracking-widest">Environment</div>
                                                 <div className="text-[10px] font-mono text-[var(--accent)]">
                                                     {selectedCheck.specs.remote_scheduler === 'slurm'
                                                         ? `Slurm ${selectedCheck.specs.slurm_sbatch && selectedCheck.specs.slurm_sbatch !== 'not-installed' ? 'ready' : 'missing'}`

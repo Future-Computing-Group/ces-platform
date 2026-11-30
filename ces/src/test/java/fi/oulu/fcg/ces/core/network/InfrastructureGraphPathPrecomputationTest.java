@@ -13,7 +13,7 @@ import org.jgrapht.alg.shortestpath.DijkstraShortestPath;
 import org.junit.Test;
 
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.network.NetworkLink.NetworkLinkTypes;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
@@ -34,7 +34,7 @@ public class InfrastructureGraphPathPrecomputationTest {
     }
 
     private static ComputingNode node(DefaultSimulationManager manager) {
-        return new DefaultComputingNode(manager, 1_000, 1, 10_000, 4_096);
+        return new CesExecutionNode(manager, 1_000, 1, 10_000, 4_096);
     }
 
     private static NetworkLink link(

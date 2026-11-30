@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Topbar from '../Topbar';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('axios');
 
@@ -29,17 +30,19 @@ describe('Topbar runtime status', () => {
     });
 
     render(
-      <Topbar
-        breadcrumb={['Experiments']}
-        theme="dark"
-        onToggleTheme={vi.fn()}
-      />,
+      <MemoryRouter>
+        <Topbar
+          breadcrumb={['Experiments']}
+          theme="dark"
+          onToggleTheme={vi.fn()}
+        />
+      </MemoryRouter>,
     );
 
     const status = await screen.findByLabelText('CES runtime status');
-    await waitFor(() => expect(status).toHaveClass('text-emerald-600'));
+    await waitFor(() => expect(status).toHaveClass('status-pill-healthy'));
     expect(status).toHaveAttribute('title', expect.stringContaining('Execution engine: OpenShift (healthy)'));
     expect(status).toHaveTextContent('rahti-pod');
-    expect(status).toHaveTextContent('1 workers');
+    expect(status).toHaveTextContent('1 worker');
   });
 });

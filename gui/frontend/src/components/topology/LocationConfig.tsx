@@ -244,7 +244,7 @@ export default function LocationConfig({ sharedConfig, setSharedConfig }: Props)
                                     ))}
                                 </div>
                                 <button type="button" onClick={() => removeZone(zone.id)} disabled={sharedConfig.placement.devices.zones.length <= 1}
-                                    className="text-[10px] text-red-500 mt-2 disabled:opacity-40">Remove zone</button>
+                                    className="text-[10px] text-[var(--red)] mt-2 disabled:opacity-40">Remove zone</button>
                             </div>
                         ))}
                         <button type="button" className="btn-level-2 px-3 py-1.5 text-xs rounded-md" onClick={addZone}>Add device zone</button>
@@ -269,7 +269,7 @@ export default function LocationConfig({ sharedConfig, setSharedConfig }: Props)
                 </div>
                 {customEdgePlacement && (
                     <div className="space-y-3">
-                        <div className={`text-[11px] font-mono ${edgeTotal === serverCount ? 'text-[var(--accent-strong)]' : 'text-red-500'}`} role="status">
+                        <div className={`text-[11px] font-mono ${edgeTotal === serverCount ? 'text-[var(--accent-strong)]' : 'text-[var(--red)]'}`} role="status">
                             Assigned servers: {edgeTotal} / {serverCount}
                         </div>
                         {sharedConfig.placement.edgeSites.map(site => (
@@ -299,7 +299,7 @@ export default function LocationConfig({ sharedConfig, setSharedConfig }: Props)
                                     correlationGroup={`edge-site-${site.id}`}
                                     onChange={accessVariability => updateSite(site.id, { accessVariability })}
                                 />
-                                <button type="button" onClick={() => removeSite(site.id)} className="text-[10px] text-red-500 mt-2">Remove site</button>
+                                <button type="button" onClick={() => removeSite(site.id)} className="text-[10px] text-[var(--red)] mt-2">Remove site</button>
                             </div>
                         ))}
                         <button type="button" className="btn-level-2 px-3 py-1.5 text-xs rounded-md" onClick={addSite}
@@ -317,7 +317,7 @@ export default function LocationConfig({ sharedConfig, setSharedConfig }: Props)
                             </h3>
                             <p className="text-[11px] text-[var(--ink3)] mt-1">Each region resolves to Cloud nodes and a region-specific WAN path.</p>
                         </div>
-                        <div className={`text-[11px] font-mono ${cloudTotal === sharedConfig.cloudConfig.count || !sharedConfig.placement.cloudRegions.length ? 'text-[var(--accent-strong)]' : 'text-red-500'}`}>
+                        <div className={`text-[11px] font-mono ${cloudTotal === sharedConfig.cloudConfig.count || !sharedConfig.placement.cloudRegions.length ? 'text-[var(--accent-strong)]' : 'text-[var(--red)]'}`}>
                             {cloudTotal} / {sharedConfig.cloudConfig.count} instances assigned
                         </div>
                     </div>
@@ -372,7 +372,7 @@ export default function LocationConfig({ sharedConfig, setSharedConfig }: Props)
                                 correlationGroup={`cloud-region-${region.id}`}
                                 onChange={accessVariability => updateRegion(region.id, { accessVariability })}
                             />
-                            <button type="button" onClick={() => removeRegion(region.id)} className="text-[10px] text-red-500 mt-2">
+                            <button type="button" onClick={() => removeRegion(region.id)} className="text-[10px] text-[var(--red)] mt-2">
                                 {sharedConfig.providerMode ? 'Disable paired Cloud tier' : 'Remove region'}
                             </button>
                         </div>

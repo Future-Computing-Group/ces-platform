@@ -3,6 +3,7 @@ import os
 import uuid
 import sqlite3
 import re
+import shlex
 from typing import Dict, List, Any, Set, Optional
 import subprocess
 import psutil
@@ -60,15 +61,27 @@ def _truthy(value: Any) -> bool:
 
 # SQLite contention handling (backend + workers can write concurrently)
 _DB_OP_RETRIES = int(_env_with_legacy("CES_DB_OP_RETRIES", "EISIM_DB_OP_RETRIES", "20"))
-_DB_OP_RETRY_BASE_SEC = float(_env_with_legacy("CES_DB_OP_RETRY_BASE_SEC", "EISIM_DB_OP_RETRY_BASE_SEC", "0.5"))
-_RQ_MISSING_GRACE_SEC = int(_env_with_legacy("CES_RQ_MISSING_GRACE_SEC", "EISIM_RQ_MISSING_GRACE_SEC", "300"))
-_ACTIVE_SYNC_LIMIT = int(_env_with_legacy("CES_ACTIVE_SYNC_LIMIT", "EISIM_ACTIVE_SYNC_LIMIT", "5000"))
-_MANUAL_CAMPAIGN_PREFIX = _env_with_legacy("CES_MANUAL_CAMPAIGN_PREFIX", "EISIM_MANUAL_CAMPAIGN_PREFIX", "manual")
+_DB_OP_RETRY_BASE_SEC = float(
+    _env_with_legacy("CES_DB_OP_RETRY_BASE_SEC", "EISIM_DB_OP_RETRY_BASE_SEC", "0.5")
+)
+_RQ_MISSING_GRACE_SEC = int(
+    _env_with_legacy("CES_RQ_MISSING_GRACE_SEC", "EISIM_RQ_MISSING_GRACE_SEC", "300")
+)
+_ACTIVE_SYNC_LIMIT = int(
+    _env_with_legacy("CES_ACTIVE_SYNC_LIMIT", "EISIM_ACTIVE_SYNC_LIMIT", "5000")
+)
+_MANUAL_CAMPAIGN_PREFIX = _env_with_legacy(
+    "CES_MANUAL_CAMPAIGN_PREFIX", "EISIM_MANUAL_CAMPAIGN_PREFIX", "manual"
+)
 _DETACHED_REMOTE_MONITOR_SEC = int(
-    _env_with_legacy("CES_DETACHED_REMOTE_MONITOR_SEC", "EISIM_DETACHED_REMOTE_MONITOR_SEC", "20")
+    _env_with_legacy(
+        "CES_DETACHED_REMOTE_MONITOR_SEC", "EISIM_DETACHED_REMOTE_MONITOR_SEC", "20"
+    )
 )
 _DETACHED_REMOTE_SYNC_RETRIES = int(
-    _env_with_legacy("CES_DETACHED_REMOTE_SYNC_RETRIES", "EISIM_DETACHED_REMOTE_SYNC_RETRIES", "6")
+    _env_with_legacy(
+        "CES_DETACHED_REMOTE_SYNC_RETRIES", "EISIM_DETACHED_REMOTE_SYNC_RETRIES", "6"
+    )
 )
 _EXP5_CASE_RE = re.compile(r"^t[CHD]_s\d+_d1000_hetero_\d+m_it\d+_seed\d+_both_DDPG$")
 
@@ -139,7 +152,9 @@ def _infer_experiment_name(config: Dict[str, Any], case_id: str) -> str:
     3) known legacy exp5 case-id pattern
     4) manual_run
     """
-    explicit = str(config.get("experiment_name") or config.get("experiment") or "").strip()
+    explicit = str(
+        config.get("experiment_name") or config.get("experiment") or ""
+    ).strip()
     if explicit and explicit != "manual_run":
         return explicit
 
@@ -174,7 +189,9 @@ def _normalize_submission_labels(config: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _build_result_paths(local_outputs: str, config: Dict[str, Any], exp_id: str) -> Dict[str, str]:
+def _build_result_paths(
+    local_outputs: str, config: Dict[str, Any], exp_id: str
+) -> Dict[str, str]:
     """
     Build canonical output paths:
       ces_output/revision/<experiment>/<campaign>/<case_id>/run_<hash>/{output,models}
@@ -183,7 +200,9 @@ def _build_result_paths(local_outputs: str, config: Dict[str, Any], exp_id: str)
     experiment_name = _safe_path_component(config.get("experiment_name"), max_len=64)
     campaign_name = _safe_path_component(config.get("campaign_name"), max_len=96)
     case_id = _safe_path_component(config.get("case_id"), max_len=180)
-    run_root = os.path.join(local_outputs, experiment_name, campaign_name, case_id, f"run_{short_hash}")
+    run_root = os.path.join(
+        local_outputs, experiment_name, campaign_name, case_id, f"run_{short_hash}"
+    )
     return {
         "run_root": run_root,
         "output_dir": os.path.join(run_root, "output"),
@@ -212,7 +231,9 @@ def _parse_db_timestamp(raw: Any) -> Optional[datetime]:
         return None
 
 
-def _get_remote_config_value(config: Dict[str, Any], key: str, default: Any = None) -> Any:
+def _get_remote_config_value(
+    config: Dict[str, Any], key: str, default: Any = None
+) -> Any:
     """Get remote config from top-level config or nested backend_target."""
     val = config.get(key)
     if val is not None and val != "":
@@ -220,7 +241,9 @@ def _get_remote_config_value(config: Dict[str, Any], key: str, default: Any = No
     bt = config.get("backend_target") or {}
     if not isinstance(bt, dict):
         return default
-    camel_key = "".join(w if i == 0 else w.capitalize() for i, w in enumerate(key.split("_")))
+    camel_key = "".join(
+        w if i == 0 else w.capitalize() for i, w in enumerate(key.split("_"))
+    )
     snake_val = bt.get(key)
     if snake_val is not None:
         return snake_val
@@ -231,15 +254,25 @@ def _get_remote_config_value(config: Dict[str, Any], key: str, default: Any = No
 
 
 def _build_remote_paths(config: Dict[str, Any], exp_id: str) -> Dict[str, str]:
-    container_runtime = str(_get_remote_config_value(config, "container_runtime", "docker") or "docker").strip().lower()
+    container_runtime = (
+        str(_get_remote_config_value(config, "container_runtime", "docker") or "docker")
+        .strip()
+        .lower()
+    )
     remote_dir = _get_remote_config_value(config, "remote_dir")
     if container_runtime == "docker":
         remote_base = f"{get_remote_job_root()}/{exp_id}"
     else:
         remote_root = (remote_dir or get_remote_job_root()).rstrip("/")
-        campaign_slug = _safe_path_component(config.get("campaign_name") or "manual", max_len=96)
-        experiment_slug = _safe_path_component(config.get("experiment_name") or config.get("experiment"), max_len=64)
-        case_slug = _safe_path_component(config.get("case_id") or _default_case_id(config), max_len=120)
+        campaign_slug = _safe_path_component(
+            config.get("campaign_name") or "manual", max_len=96
+        )
+        experiment_slug = _safe_path_component(
+            config.get("experiment_name") or config.get("experiment"), max_len=64
+        )
+        case_slug = _safe_path_component(
+            config.get("case_id") or _default_case_id(config), max_len=120
+        )
         short_hash = exp_id.split("-")[0]
         remote_base = f"{remote_root}/jobs/{experiment_slug}/{campaign_slug}/{case_slug}/run_{short_hash}"
     return {
@@ -260,9 +293,12 @@ def _build_remote_ssh(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {
             "ssh_prefix": [
                 "ssh",
-                "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=15",
-                "-o", "StrictHostKeyChecking=accept-new",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=15",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
                 target_host,
             ],
             "rsync_ssh": "ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new",
@@ -278,15 +314,25 @@ def _build_remote_ssh(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     bastion_user = _get_remote_config_value(config, "bastion_user") or ""
     ssh_key_path = os.path.expanduser(str(_get_remote_config_value(config, "ssh_key_path") or "~/.ssh/id_ed25519"))
     target_ssh = f"{target_user}@{target_host}"
-    use_bastion = str(bastion_host).strip().lower() not in {"", "none", "direct", "false", "0"}
+    use_bastion = str(bastion_host).strip().lower() not in {
+        "",
+        "none",
+        "direct",
+        "false",
+        "0",
+    }
     if not use_bastion:
         return {
             "ssh_prefix": [
                 "ssh",
-                "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=15",
-                "-o", "StrictHostKeyChecking=accept-new",
-                "-i", ssh_key_path,
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=15",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-i",
+                ssh_key_path,
                 target_ssh,
             ],
             "rsync_ssh": (
@@ -300,11 +346,16 @@ def _build_remote_ssh(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {
         "ssh_prefix": [
             "ssh",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=15",
-            "-o", "StrictHostKeyChecking=accept-new",
-            "-J", proxy_jump,
-            "-i", ssh_key_path,
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=15",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-J",
+            proxy_jump,
+            "-i",
+            ssh_key_path,
             target_ssh,
         ],
         "rsync_ssh": (
@@ -323,7 +374,9 @@ def _is_detached_remote_job(exp: Dict[str, Any]) -> bool:
     return cid.startswith("slurm:")
 
 
-async def _run_remote_cmd(args: List[str], timeout_sec: float = 90.0) -> tuple[int, str, str]:
+async def _run_remote_cmd(
+    args: List[str], timeout_sec: float = 90.0
+) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
         *args,
         stdout=asyncio.subprocess.PIPE,
@@ -333,7 +386,17 @@ async def _run_remote_cmd(args: List[str], timeout_sec: float = 90.0) -> tuple[i
         out, err = await communicate_with_timeout(proc, timeout=timeout_sec)
     except asyncio.TimeoutError:
         return 1, "", "command timed out"
-    return proc.returncode, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+    return (
+        proc.returncode,
+        out.decode("utf-8", errors="replace"),
+        err.decode("utf-8", errors="replace"),
+    )
+
+
+def normalize_slurm_state(value: str) -> str:
+    """Strip sacct truncation markers and cancellation annotations."""
+    parts = str(value or "").strip().upper().split()
+    return parts[0].rstrip("+") if parts else ""
 
 
 async def _check_remote_slurm_state(exp: Dict[str, Any], slurm_job_id: str) -> str:
@@ -345,7 +408,7 @@ async def _check_remote_slurm_state(exp: Dict[str, Any], slurm_job_id: str) -> s
         'SQUEUE_BIN="$(command -v squeue || true)"; '
         'SACCT_BIN="$(command -v sacct || true)"; '
         'if [ -z "$SQUEUE_BIN" ] || [ -z "$SACCT_BIN" ]; then '
-        '  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do '
+        "  for p in /usr/bin /usr/local/bin /opt/slurm/bin /appl/slurm/bin; do "
         '    [ -z "$SQUEUE_BIN" ] && [ -x "$p/squeue" ] && SQUEUE_BIN="$p/squeue"; '
         '    [ -z "$SACCT_BIN" ] && [ -x "$p/sacct" ] && SACCT_BIN="$p/sacct"; '
         "  done; "
@@ -356,10 +419,12 @@ async def _check_remote_slurm_state(exp: Dict[str, Any], slurm_job_id: str) -> s
         f'elif [ -n "$SACCT_BIN" ]; then "$SACCT_BIN" -n -X -j {slurm_job_id} -o State 2>/dev/null | head -n1 | awk \'{{print $1}}\'; '
         "fi"
     )
-    rc, out, err = await _run_remote_cmd(ssh["ssh_prefix"] + ["bash", "-lc", cmd], timeout_sec=45.0)
+    rc, out, err = await _run_remote_cmd(
+        ssh["ssh_prefix"] + ["bash -lc " + shlex.quote(cmd)], timeout_sec=45.0
+    )
     if rc != 0:
         return ""
-    return str(out or "").strip().upper()
+    return normalize_slurm_state(out)
 
 
 async def _sync_remote_results_for_detached(exp: Dict[str, Any]) -> tuple[bool, str]:
@@ -382,7 +447,10 @@ async def _sync_remote_results_for_detached(exp: Dict[str, Any]) -> tuple[bool, 
     remote_paths = _build_remote_paths(config, str(exp_id))
 
     out_cmd = [
-        "rsync", "-avz", "-e", ssh["rsync_ssh"],
+        "rsync",
+        "-avz",
+        "-e",
+        ssh["rsync_ssh"],
         f"{ssh['target_ssh']}:{remote_paths['remote_output_dir']}/",
         f"{out_eval}/",
     ]
@@ -391,7 +459,10 @@ async def _sync_remote_results_for_detached(exp: Dict[str, Any]) -> tuple[bool, 
         return False, f"output rsync failed: {err_out.strip()}"
 
     model_cmd = [
-        "rsync", "-avz", "-e", ssh["rsync_ssh"],
+        "rsync",
+        "-avz",
+        "-e",
+        ssh["rsync_ssh"],
         f"{ssh['target_ssh']}:{remote_paths['remote_model_dir']}/",
         f"{model_dir}/",
     ]
@@ -413,34 +484,43 @@ async def _cancel_remote_slurm_if_needed(exp: Dict[str, Any]) -> None:
     if not ssh:
         return
     rc, out, err = await _run_remote_cmd(
-        ssh["ssh_prefix"] + ["bash", "-lc", f"scancel {slurm_job_id}"],
+        ssh["ssh_prefix"] + ["bash -lc " + shlex.quote(f"scancel {slurm_job_id}")],
         timeout_sec=30.0,
     )
     if rc == 0:
-        await metrics_streamer.publish_log(exp_id, {"message": f"Remote SLURM job {slurm_job_id} cancelled."})
+        await metrics_streamer.publish_log(
+            exp_id, {"message": f"Remote SLURM job {slurm_job_id} cancelled."}
+        )
     else:
         msg = (err or out).strip()
         if msg:
-            await metrics_streamer.publish_log(exp_id, {"message": f"Warning: failed to cancel SLURM job {slurm_job_id}: {msg}"})
+            await metrics_streamer.publish_log(
+                exp_id,
+                {
+                    "message": f"Warning: failed to cancel SLURM job {slurm_job_id}: {msg}"
+                },
+            )
 
 
 async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) -> None:
     now_ts = datetime.now(timezone.utc).timestamp()
-    
+
     # 1. Identify all active detached remote experiments and their job IDs
     active_remote_exps = []
     for exp in db_experiments:
         exp_id = str(exp.get("id") or "")
         if not exp_id or not _is_detached_remote_job(exp):
             continue
-        
+
         cid = str(exp.get("container_id") or "")
-        slurm_job_id = cid.split("slurm:", 1)[1].strip() if cid.startswith("slurm:") else ""
+        slurm_job_id = (
+            cid.split("slurm:", 1)[1].strip() if cid.startswith("slurm:") else ""
+        )
         if not slurm_job_id or not slurm_job_id.isdigit():
             continue
-        
+
         active_remote_exps.append((exp, slurm_job_id))
-        
+
     if not active_remote_exps:
         return
 
@@ -454,37 +534,41 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
         target_host = _get_remote_config_value(config, "target_host")
         if not target_host:
             continue
-        
+
         if target_host not in grouped_hosts:
-            grouped_hosts[target_host] = {
-                "ssh": ssh,
-                "jobs": []
-            }
+            grouped_hosts[target_host] = {"ssh": ssh, "jobs": []}
         grouped_hosts[target_host]["jobs"].append((exp, jid))
 
     # 3. Process each host in a batched manner
     for target_host, host_data in grouped_hosts.items():
         # Check if we should poll this host (rate limit)
-        if now_ts - _detached_remote_last_poll.get(target_host, 0.0) < max(5, _DETACHED_REMOTE_MONITOR_SEC):
+        if now_ts - _detached_remote_last_poll.get(target_host, 0.0) < max(
+            5, _DETACHED_REMOTE_MONITOR_SEC
+        ):
             continue
         _detached_remote_last_poll[target_host] = now_ts
-        
+
         ssh = host_data["ssh"]
         jobs_list = host_data["jobs"]
-        
+
         # Query active jobs using squeue in a single command
-        squeue_cmd = ssh["ssh_prefix"] + ["bash", "-lc", "squeue -u $(whoami) -h -o '%i|%t'"]
+        squeue_cmd = ssh["ssh_prefix"] + [
+            "bash -lc " + shlex.quote("squeue -u $(whoami) -h -o '%i|%t'")
+        ]
         rc, out, err = await _run_remote_cmd(squeue_cmd, timeout_sec=45.0)
-        
+
         active_states = {}
         if rc == 0:
             for line in out.splitlines():
                 line = line.strip()
                 if "|" in line:
                     jid, state = line.split("|", 1)
-                    active_states[jid.strip()] = state.strip().upper()
+                    active_states[jid.strip()] = normalize_slurm_state(state)
         else:
-            print(f"[QueueMonitor] Warning: squeue failed on {target_host}: {err.strip()}", flush=True)
+            print(
+                f"[QueueMonitor] Warning: squeue failed on {target_host}: {err.strip()}",
+                flush=True,
+            )
             # If squeue failed (SSH timeout or connection drop), do not transition jobs
             # to avoid false cancellations. We will retry on the next cycle.
             continue
@@ -494,26 +578,43 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
         sacct_states = {}
         if missing_jobs:
             jids_str = ",".join(missing_jobs)
-            sacct_cmd = ssh["ssh_prefix"] + ["bash", "-lc", f"sacct -n -X -p -j {jids_str} --format=JobID,State"]
-            rc_acct, out_acct, err_acct = await _run_remote_cmd(sacct_cmd, timeout_sec=45.0)
+            sacct_cmd = ssh["ssh_prefix"] + [
+                "bash -lc "
+                + shlex.quote(f"sacct -n -X -p -j {jids_str} --format=JobID,State")
+            ]
+            rc_acct, out_acct, err_acct = await _run_remote_cmd(
+                sacct_cmd, timeout_sec=45.0
+            )
             if rc_acct == 0:
                 for line in out_acct.splitlines():
                     line = line.strip()
                     if "|" in line:
                         parts = line.split("|")
                         if len(parts) >= 2:
-                            jid, state = parts[0].strip(), parts[1].strip().upper()
+                            jid, state = parts[0].strip(), normalize_slurm_state(
+                                parts[1]
+                            )
                             if state.startswith("CANCEL"):
                                 state = "CANCELLED"
                             sacct_states[jid] = state
 
         # Now map and reconcile status for each experiment on this host
-        failed_states = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL", "F", "TO", "NF"}
+        failed_states = {
+            "FAILED",
+            "TIMEOUT",
+            "OUT_OF_MEMORY",
+            "NODE_FAIL",
+            "PREEMPTED",
+            "BOOT_FAIL",
+            "F",
+            "TO",
+            "NF",
+        }
         cancelled_states = {"CANCELLED", "CA"}
-        
+
         for exp, jid in jobs_list:
             exp_id = exp["id"]
-            
+
             # Determine state: squeue -> sacct -> fallback
             if jid in active_states:
                 state = active_states[jid]
@@ -528,10 +629,19 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
             last_state = _detached_remote_last_state.get(exp_id, "")
             if state != last_state:
                 _detached_remote_last_state[exp_id] = state
-                await metrics_streamer.publish_log(exp_id, {"message": f"SLURM state: {state}"})
+                await metrics_streamer.publish_log(
+                    exp_id, {"message": f"SLURM state: {state}"}
+                )
 
             is_running = state in {"RUNNING", "R", "COMPLETING", "CG"}
-            is_queued = state in {"PENDING", "PD", "CONFIGURING", "CF", "SUSPENDED", "S"}
+            is_queued = state in {
+                "PENDING",
+                "PD",
+                "CONFIGURING",
+                "CF",
+                "SUSPENDED",
+                "S",
+            }
             is_completed = state in {"COMPLETED", "CD"}
             is_failed = state in failed_states
             is_cancelled = state in cancelled_states
@@ -546,7 +656,7 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                     },
                 )
                 continue
-            
+
             if is_running:
                 if str(exp.get("status") or "").lower() != "running":
                     await _with_db_retry(
@@ -554,8 +664,11 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                         lambda eid=exp_id: update_experiment_status(eid, "running"),
                     )
                     exp["status"] = "running"
-                await metrics_streamer.publish_state(exp_id, {"status": "RUNNING", "progress": 1.0, "remote_state": state})
-            
+                await metrics_streamer.publish_state(
+                    exp_id,
+                    {"status": "RUNNING", "progress": 1.0, "remote_state": state},
+                )
+
             elif is_queued:
                 if str(exp.get("status") or "").lower() != "queued":
                     await _with_db_retry(
@@ -563,12 +676,16 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                         lambda eid=exp_id: update_experiment_status(eid, "queued"),
                     )
                     exp["status"] = "queued"
-                await metrics_streamer.publish_state(exp_id, {"status": "QUEUED", "progress": 0.0, "remote_state": state})
-                
+                await metrics_streamer.publish_state(
+                    exp_id, {"status": "QUEUED", "progress": 0.0, "remote_state": state}
+                )
+
             elif is_completed:
                 ok, msg = await _sync_remote_results_for_detached(exp)
                 if ok:
-                    from services.queue_telemetry import finalize_experiment_queue_telemetry
+                    from services.queue_telemetry import (
+                        finalize_experiment_queue_telemetry,
+                    )
 
                     config_path = os.path.join(
                         os.path.dirname(os.path.dirname(__file__)),
@@ -581,14 +698,22 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                         evidence = await finalize_experiment_queue_telemetry(
                             exp_id,
                             exp.get("output_dirs") or [],
-                            config_file=config_path if os.path.isfile(config_path) else None,
+                            config_file=(
+                                config_path if os.path.isfile(config_path) else None
+                            ),
                         )
                         await metrics_streamer.publish_log(
                             exp_id,
-                            {"message": f"Publication evidence: verified {len(evidence)} queue telemetry artifact(s)."},
+                            {
+                                "message": f"Publication evidence: verified {len(evidence)} queue telemetry artifact(s)."
+                            },
                         )
                     except Exception as exc:
-                        if _truthy((exp.get("config") or {}).get("publication_evidence_required", False)):
+                        if _truthy(
+                            (exp.get("config") or {}).get(
+                                "publication_evidence_required", False
+                            )
+                        ):
                             ok = False
                             msg = f"required publication queue evidence is unavailable: {exc}"
                         else:
@@ -601,7 +726,11 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
 
                         output_dirs = exp.get("output_dirs") or []
                         first_output = next(
-                            (os.path.abspath(path) for path in output_dirs if path and os.path.isdir(path)),
+                            (
+                                os.path.abspath(path)
+                                for path in output_dirs
+                                if path and os.path.isdir(path)
+                            ),
                             None,
                         )
                         destination_root = (
@@ -616,9 +745,13 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                                 config_file=config_path,
                                 payload=exp.get("config") or {},
                                 repo_root=os.path.abspath(
-                                    os.path.join(os.path.dirname(__file__), "..", "..", "..")
+                                    os.path.join(
+                                        os.path.dirname(__file__), "..", "..", ".."
+                                    )
                                 ),
-                                destination=os.path.join(destination_root, "provenance.json"),
+                                destination=os.path.join(
+                                    destination_root, "provenance.json"
+                                ),
                                 publication_strict=_truthy(
                                     (exp.get("config") or {}).get(
                                         "publication_evidence_required", False
@@ -627,7 +760,9 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                             )
                             await metrics_streamer.publish_log(
                                 exp_id,
-                                {"message": f"Publication provenance: {provenance_path}"},
+                                {
+                                    "message": f"Publication provenance: {provenance_path}"
+                                },
                             )
                         except Exception as exc:
                             if _truthy(
@@ -640,7 +775,9 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                             else:
                                 await metrics_streamer.publish_log(
                                     exp_id,
-                                    {"message": f"Publication provenance warning: {exc}"},
+                                    {
+                                        "message": f"Publication provenance warning: {exc}"
+                                    },
                                 )
                 if ok:
                     await _with_db_retry(
@@ -648,15 +785,21 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                         lambda eid=exp_id: update_experiment_status(eid, "completed"),
                     )
                     exp["status"] = "completed"
-                    await metrics_streamer.publish_log(exp_id, {"message": "Remote outputs synced successfully."})
-                    await metrics_streamer.publish_state(exp_id, {"status": "completed", "progress": 100.0})
+                    await metrics_streamer.publish_log(
+                        exp_id, {"message": "Remote outputs synced successfully."}
+                    )
+                    await metrics_streamer.publish_state(
+                        exp_id, {"status": "completed", "progress": 100.0}
+                    )
                     _detached_remote_sync_attempts.pop(exp_id, None)
                 else:
                     attempt = _detached_remote_sync_attempts.get(exp_id, 0) + 1
                     _detached_remote_sync_attempts[exp_id] = attempt
                     await metrics_streamer.publish_log(
                         exp_id,
-                        {"message": f"Warning: remote result sync not ready (attempt {attempt}/{_DETACHED_REMOTE_SYNC_RETRIES}): {msg}"},
+                        {
+                            "message": f"Warning: remote result sync not ready (attempt {attempt}/{_DETACHED_REMOTE_SYNC_RETRIES}): {msg}"
+                        },
                     )
                     if attempt >= max(1, _DETACHED_REMOTE_SYNC_RETRIES):
                         await _with_db_retry(
@@ -668,24 +811,33 @@ async def _monitor_detached_remote_jobs(db_experiments: List[Dict[str, Any]]) ->
                             exp_id,
                             {"status": "failed", "reason": "REMOTE_SYNC_FAILED"},
                         )
-            
+
             elif is_cancelled:
                 await _with_db_retry(
                     f"detached_remote_cancelled:{exp_id}",
                     lambda eid=exp_id: update_experiment_status(eid, "cancelled"),
                 )
                 exp["status"] = "cancelled"
-                await metrics_streamer.publish_state(exp_id, {"status": "cancelled", "reason": f"SLURM_{state}"})
-                
+                await metrics_streamer.publish_state(
+                    exp_id, {"status": "cancelled", "reason": f"SLURM_{state}"}
+                )
+
             elif is_failed:
                 await _with_db_retry(
                     f"detached_remote_failed:{exp_id}",
-                    lambda eid=exp_id: update_experiment_status(eid, "failed"),
+                    lambda eid=exp_id, reason=f"SLURM_{state}": update_experiment_status(
+                        eid, "failed", failure_reason=reason
+                    ),
                 )
                 exp["status"] = "failed"
-                await metrics_streamer.publish_state(exp_id, {"status": "failed", "reason": f"SLURM_{state}"})
+                await metrics_streamer.publish_state(
+                    exp_id, {"status": "failed", "reason": f"SLURM_{state}"}
+                )
 
-def _load_stress_metrics_file(file_path: str, max_sim_time_sec: Optional[float] = None) -> List[Dict[str, Any]]:
+
+def _load_stress_metrics_file(
+    file_path: str, max_sim_time_sec: Optional[float] = None
+) -> List[Dict[str, Any]]:
     """Load stress_test_metrics CSV into a list of dicts."""
     try:
         if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
@@ -698,7 +850,11 @@ def _load_stress_metrics_file(file_path: str, max_sim_time_sec: Optional[float] 
             try:
                 max_t = float(max_sim_time_sec)
                 if max_t > 0:
-                    df["SimTime"] = pd.to_numeric(df["SimTime"], errors="coerce").fillna(0.0).clip(upper=max_t)
+                    df["SimTime"] = (
+                        pd.to_numeric(df["SimTime"], errors="coerce")
+                        .fillna(0.0)
+                        .clip(upper=max_t)
+                    )
             except Exception:
                 pass
         return df.to_dict(orient="records")
@@ -732,7 +888,11 @@ async def _poll_live_metrics(exp_id: str, out_eval: str) -> None:
             continue
 
         csv_files = [
-            f for f in glob.glob(os.path.join(out_eval, "**", "stress_test_metrics_*.csv"), recursive=True)
+            f
+            for f in glob.glob(
+                os.path.join(out_eval, "**", "stress_test_metrics_*.csv"),
+                recursive=True,
+            )
             if not os.path.basename(f).startswith("tmp_checkpoint_")
         ]
         if not csv_files:
@@ -754,7 +914,9 @@ async def _poll_live_metrics(exp_id: str, out_eval: str) -> None:
             except Exception:
                 max_sim_time_sec = None
 
-            metrics_list = _load_stress_metrics_file(latest_csv, max_sim_time_sec=max_sim_time_sec)
+            metrics_list = _load_stress_metrics_file(
+                latest_csv, max_sim_time_sec=max_sim_time_sec
+            )
             if not metrics_list:
                 await asyncio.sleep(2)
                 continue
@@ -811,11 +973,13 @@ async def unregister_websocket(ws) -> None:
         if exp and exp.get("status") == "running":
             # Check if any other websocket is still watching this experiment
             still_watched = any(
-                exp_id in exps
-                for other_ws, exps in websocket_experiments.items()
+                exp_id in exps for other_ws, exps in websocket_experiments.items()
             )
             if not still_watched:
-                print(f"[{exp_id}] Last watcher disconnected, stopping experiment...", flush=True)
+                print(
+                    f"[{exp_id}] Last watcher disconnected, stopping experiment...",
+                    flush=True,
+                )
                 await cancel_experiment(exp_id, reason="browser_disconnect")
 
 
@@ -825,12 +989,16 @@ def associate_websocket_with_experiment(ws, exp_id: str) -> None:
         websocket_experiments[ws].add(exp_id)
 
 
-async def _cleanup_simulation_processes(is_remote: bool = False, config: dict = None, tmux_session: str = None) -> None:
+async def _cleanup_simulation_processes(
+    is_remote: bool = False, config: dict = None, tmux_session: str = None
+) -> None:
     """Kill simulation processes. If tmux_session is provided, try to be specific."""
     try:
         if is_remote and config:
             bt = config.get("backend_target") or {}
-            use_ssh_config = config.get("use_ssh_config") or bt.get("use_ssh_config", False)
+            use_ssh_config = config.get("use_ssh_config") or bt.get(
+                "use_ssh_config", False
+            )
             target_host = config.get("target_host") or bt.get("target_host")
             target_pattern = tmux_session if tmux_session else "CES"
             kill_cmd = (
@@ -840,8 +1008,13 @@ async def _cleanup_simulation_processes(is_remote: bool = False, config: dict = 
             )
             if use_ssh_config and target_host:
                 force_kill_cmd = [
-                    "ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",
-                    target_host, kill_cmd
+                    "ssh",
+                    "-o",
+                    "StrictHostKeyChecking=accept-new",
+                    "-o",
+                    "ConnectTimeout=10",
+                    target_host,
+                    kill_cmd,
                 ]
             else:
                 bastion_host = config.get("bastion_host")
@@ -853,9 +1026,17 @@ async def _cleanup_simulation_processes(is_remote: bool = False, config: dict = 
                 target_ssh = f"{target_user}@{target_host}"
                 ssh_key_abs_path = os.path.expanduser(ssh_key_path)
                 force_kill_cmd = [
-                    "ssh", "-J", proxy_jump, "-o", "StrictHostKeyChecking=accept-new",
-                    "-o", "ConnectTimeout=5", "-i", ssh_key_abs_path,
-                    target_ssh, kill_cmd
+                    "ssh",
+                    "-J",
+                    proxy_jump,
+                    "-o",
+                    "StrictHostKeyChecking=accept-new",
+                    "-o",
+                    "ConnectTimeout=5",
+                    "-i",
+                    ssh_key_abs_path,
+                    target_ssh,
+                    kill_cmd,
                 ]
             proc = await asyncio.create_subprocess_exec(*force_kill_cmd)
             await asyncio.wait_for(proc.wait(), timeout=10.0)
@@ -889,13 +1070,17 @@ async def start_queue_worker():
     # Cleanup any stale experiments from previous crashes
     cleaned = await cleanup_stale_running_experiments()
     if cleaned > 0:
-        print(f"Cleaned up {cleaned} stale running experiment(s) from previous session", flush=True)
+        print(
+            f"Cleaned up {cleaned} stale running experiment(s) from previous session",
+            flush=True,
+        )
 
     # Load any running experiments into cache
     await experiment_cache.load_running_experiments()
-    
+
     # Start background task to monitor database for updates from workers
     asyncio.create_task(_monitor_database_for_updates())
+
 
 async def _monitor_database_for_updates():
     """
@@ -903,12 +1088,14 @@ async def _monitor_database_for_updates():
     Ensures the backend's in-memory cache stays in sync with changes made by workers.
     """
     from services.database import get_experiments_by_statuses
-    
+
     while True:
         try:
             # Fetch all potentially active experiments from the DB.
             # Keep this high enough for large campaign submissions.
-            db_experiments = await get_experiments_by_statuses(["running", "queued"], limit=max(100, _ACTIVE_SYNC_LIMIT))
+            db_experiments = await get_experiments_by_statuses(
+                ["running", "queued"], limit=max(100, _ACTIVE_SYNC_LIMIT)
+            )
             db_active_ids = {exp["id"] for exp in db_experiments if exp.get("id")}
 
             now_utc = datetime.now(timezone.utc)
@@ -923,7 +1110,9 @@ async def _monitor_database_for_updates():
                 created_at = _parse_db_timestamp(db_exp.get("created_at"))
                 started_at = _parse_db_timestamp(db_exp.get("started_at"))
                 age_sec = (now_utc - created_at).total_seconds() if created_at else None
-                run_age_sec = (now_utc - started_at).total_seconds() if started_at else age_sec
+                run_age_sec = (
+                    (now_utc - started_at).total_seconds() if started_at else age_sec
+                )
 
                 reconciled_status: Optional[str] = None
                 if db_status == "queued":
@@ -954,26 +1143,44 @@ async def _monitor_database_for_updates():
                         elif rq_status == "queued":
                             # Rare but possible after worker restart.
                             reconciled_status = "queued"
-                        elif not rq_status and run_age_sec is not None and run_age_sec > _RQ_MISSING_GRACE_SEC:
+                        elif (
+                            not rq_status
+                            and run_age_sec is not None
+                            and run_age_sec > _RQ_MISSING_GRACE_SEC
+                        ):
                             reconciled_status = "failed"
 
                 if reconciled_status and reconciled_status != db_status:
                     await _with_db_retry(
                         f"reconcile_status:{exp_id}:{db_status}->{reconciled_status}",
-                        lambda eid=exp_id, st=reconciled_status: update_experiment_status(eid, st),
+                        lambda eid=exp_id, st=reconciled_status: update_experiment_status(
+                            eid, st
+                        ),
                     )
                     db_exp["status"] = reconciled_status
+                    if reconciled_status == "failed":
+                        await metrics_streamer.publish_state(
+                            exp_id,
+                            {
+                                "status": "failed",
+                                "reason": (
+                                    "RQ_JOB_FAILED"
+                                    if rq_status == "failed"
+                                    else "RQ_JOB_MISSING"
+                                ),
+                            },
+                        )
 
             # For detached remote SLURM jobs, monitor/sync status independently of RQ.
             await _monitor_detached_remote_jobs(db_experiments)
-            
+
             async with experiment_cache._get_lock():
                 for db_exp in db_experiments:
                     exp_id = db_exp["id"]
                     cached = experiment_cache._cache.get(exp_id)
-                    
+
                     if not cached:
-                        # If it's running but not in cache, the worker likely picked up a job 
+                        # If it's running but not in cache, the worker likely picked up a job
                         # after a backend restart. Add it to cache.
                         experiment_cache._cache[exp_id] = db_exp
                     else:
@@ -987,18 +1194,20 @@ async def _monitor_database_for_updates():
 
                 # Drop stale cached "active" entries that are no longer active in DB.
                 stale_ids = [
-                    exp_id for exp_id, cached in experiment_cache._cache.items()
-                    if cached.get("status") in ("running", "queued") and exp_id not in db_active_ids
+                    exp_id
+                    for exp_id, cached in experiment_cache._cache.items()
+                    if cached.get("status") in ("running", "queued")
+                    and exp_id not in db_active_ids
                 ]
                 for exp_id in stale_ids:
                     experiment_cache._cache.pop(exp_id, None)
                     _detached_remote_last_poll.pop(exp_id, None)
                     _detached_remote_last_state.pop(exp_id, None)
                     _detached_remote_sync_attempts.pop(exp_id, None)
-            
+
         except Exception as e:
             print(f"Error in _monitor_database_for_updates: {e}", flush=True)
-            
+
         await asyncio.sleep(5)
 
 
@@ -1023,12 +1232,18 @@ async def enqueue_experiment(config: dict) -> str:
     await experiment_cache.add(exp_id, experiment)
 
     # Setup canonical output tracking paths early for live monitoring.
-    local_base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+    local_base = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    )
     local_outputs = os.path.join(local_base, "ces_output", "revision")
     path_info = _build_result_paths(local_outputs, normalized_config, exp_id)
     os.makedirs(path_info["output_dir"], exist_ok=True)
     os.makedirs(path_info["model_dir"], exist_ok=True)
-    output_dirs = [path_info["output_dir"], path_info["output_dir"], path_info["model_dir"]]
+    output_dirs = [
+        path_info["output_dir"],
+        path_info["output_dir"],
+        path_info["model_dir"],
+    ]
     # experiment_cache.update_output_dirs already persists to DB.
     await _with_db_retry(
         f"update_output_dirs:{exp_id}",
@@ -1053,8 +1268,12 @@ async def enqueue_experiment(config: dict) -> str:
             lambda: update_experiment_status(exp_id, "failed"),
         )
         try:
-            await metrics_streamer.publish_log(exp_id, {"message": f"Queue dispatch failed: {err_text}"})
-            await metrics_streamer.publish_state(exp_id, {"status": "failed", "reason": "QUEUE_DISPATCH_FAILED"})
+            await metrics_streamer.publish_log(
+                exp_id, {"message": f"Queue dispatch failed: {err_text}"}
+            )
+            await metrics_streamer.publish_state(
+                exp_id, {"status": "failed", "reason": "QUEUE_DISPATCH_FAILED"}
+            )
         except Exception:
             pass
 
@@ -1086,11 +1305,9 @@ def get_experiment_status_sync(exp_id: str) -> Optional[dict]:
             # Create a new task and return a placeholder
             # This is a fallback - prefer using async version
             import concurrent.futures
+
             with concurrent.futures.ThreadPoolExecutor() as executor:
-                future = executor.submit(
-                    asyncio.run,
-                    get_experiment_status(exp_id)
-                )
+                future = executor.submit(asyncio.run, get_experiment_status(exp_id))
                 return future.result(timeout=5.0)
         else:
             return loop.run_until_complete(get_experiment_status(exp_id))
@@ -1105,7 +1322,9 @@ async def get_all_experiments() -> List[dict]:
     # Optionally add logs for recent experiments
     for exp in experiments:
         if exp.get("status") in ("running", "queued"):
-            exp["logs"] = await metrics_streamer.get_logs_for_experiment(exp["id"], limit=100)
+            exp["logs"] = await metrics_streamer.get_logs_for_experiment(
+                exp["id"], limit=100
+            )
     return experiments
 
 
@@ -1115,11 +1334,9 @@ def get_all_experiments_sync() -> List[dict]:
         loop = asyncio.get_event_loop()
         if loop.is_running():
             import concurrent.futures
+
             with concurrent.futures.ThreadPoolExecutor() as executor:
-                future = executor.submit(
-                    asyncio.run,
-                    get_all_experiments()
-                )
+                future = executor.submit(asyncio.run, get_all_experiments())
                 return future.result(timeout=10.0)
         else:
             return loop.run_until_complete(get_all_experiments())
@@ -1219,7 +1436,7 @@ async def cancel_experiment(exp_id: str, reason: str = "user_request") -> bool:
     reason_msg = {
         "user_request": "Simulation stopped by user.",
         "browser_disconnect": "Simulation stopped due to browser disconnect.",
-        "shutdown": "Simulation stopped due to server shutdown."
+        "shutdown": "Simulation stopped due to server shutdown.",
     }.get(reason, f"Simulation stopped ({reason}).")
 
     await broadcast_log(exp_id, reason_msg)
@@ -1261,10 +1478,10 @@ async def get_resource_status() -> dict:
     # Count related processes
     related_processes = 0
     try:
-        for proc in psutil.process_iter(['name', 'cmdline']):
+        for proc in psutil.process_iter(["name", "cmdline"]):
             try:
-                cmdline = ' '.join(proc.info.get('cmdline') or [])
-                if 'ces' in cmdline.lower() or 'eisim' in cmdline.lower():
+                cmdline = " ".join(proc.info.get("cmdline") or [])
+                if "ces" in cmdline.lower() or "eisim" in cmdline.lower():
                     related_processes += 1
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
@@ -1278,7 +1495,7 @@ async def get_resource_status() -> dict:
         "websocket_connections": ws_count,
         "related_processes": related_processes,
         "total_experiments": summary.get("total", 0),
-        "experiments_by_status": summary
+        "experiments_by_status": summary,
     }
 
 
@@ -1301,15 +1518,15 @@ async def clear_pending_experiments() -> dict:
     # 3. Clear cache - we can just reload running ones or clear all and let them lazy load
     # For pending ones, we just remove them.
     async with experiment_cache._get_lock():
-        to_remove = [eid for eid, exp in experiment_cache._cache.items() if exp.get("status") == "queued"]
+        to_remove = [
+            eid
+            for eid, exp in experiment_cache._cache.items()
+            if exp.get("status") == "queued"
+        ]
         for eid in to_remove:
             experiment_cache._cache.pop(eid, None)
 
-    return {
-        "cleared": db_count,
-        "rq_cleared": cleared_count,
-        "status": "success"
-    }
+    return {"cleared": db_count, "rq_cleared": cleared_count, "status": "success"}
 
 
 async def clear_all_incomplete_experiments() -> dict:
@@ -1336,7 +1553,7 @@ async def clear_all_incomplete_experiments() -> dict:
         "pending_cleared": pending_result["cleared"],
         "running_cancelled": running_cancelled,
         "total_cleared": pending_result["cleared"] + running_cancelled,
-        "status": "success"
+        "status": "success",
     }
 
 
@@ -1361,5 +1578,5 @@ async def get_queue_stats() -> dict:
         "completed": summary.get("completed", 0),
         "failed": summary.get("failed", 0),
         "cancelled": summary.get("cancelled", 0),
-        "total": summary.get("total", 0)
+        "total": summary.get("total", 0),
     }

@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
-import { ChevronRight, Download, FileUp, BarChart3, Menu, SlidersHorizontal, Server, AlertTriangle, Moon, Sun } from 'lucide-react';
+import { Download, FileUp, Menu, Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import { BACKEND_URL } from '../../config';
 import type { Theme } from '../../lib/theme';
+import CesLogo from '../brand/CesLogo';
 
 interface TopbarProps {
     breadcrumb: string[];
     theme: Theme;
     onToggleTheme: () => void;
-    nodeInfo?: string;
     onExport?: () => void;
     onImport?: () => void;
-    onResults?: () => void;
     onToggleSidebar?: () => void;
     onToggleControlPanel?: () => void;
     sidebarOpen?: boolean;
@@ -43,7 +43,7 @@ interface RuntimeStatus {
     }>;
 }
 
-const RuntimeStatusPill: React.FC = () => {
+export const RuntimeStatusPill: React.FC = () => {
     const [status, setStatus] = useState<RuntimeStatus | null>(null);
     const [reachable, setReachable] = useState(false);
 
@@ -53,16 +53,12 @@ const RuntimeStatusPill: React.FC = () => {
         const load = async () => {
             try {
                 const resp = await axios.get(`${BACKEND_URL}/api/runtime/status`);
-                const data = resp.data as RuntimeStatus;
-
                 if (!cancelled) {
-                    setStatus(data);
+                    setStatus(resp.data as RuntimeStatus);
                     setReachable(true);
                 }
             } catch {
-                if (!cancelled) {
-                    setReachable(false);
-                }
+                if (!cancelled) setReachable(false);
             }
         };
 
@@ -77,8 +73,12 @@ const RuntimeStatusPill: React.FC = () => {
     const runtime = status?.runtime;
     const backend = status?.backend;
     const readyTargets = status?.remote_targets || [];
+    const workers = runtime?.workers ?? 0;
     const healthy = reachable && runtime?.redis === 'healthy' && runtime?.engine_status === 'healthy';
-    const tone = !reachable ? 'border-red-400/40 text-red-500 bg-red-500/10' : healthy ? 'border-emerald-500/30 text-emerald-600 bg-emerald-500/10' : 'border-amber-500/35 text-amber-600 bg-amber-500/10';
+    const state = !reachable ? 'offline' : healthy ? 'healthy' : 'degraded';
+    const label = !reachable
+        ? 'Backend offline'
+        : healthy ? 'Backend connected' : 'Backend degraded';
     const title = reachable
         ? [
             `Backend: ${backend?.name || 'CES Backend'}`,
@@ -88,20 +88,25 @@ const RuntimeStatusPill: React.FC = () => {
             `Execution engine: ${runtime?.engine || runtime?.mode || 'unknown'} (${runtime?.engine_status || 'unknown'})`,
             `Image: ${runtime?.default_image || 'unknown'}${runtime?.image_present === true ? ' (present)' : runtime?.image_present === false ? ' (missing)' : ''}`,
             `Remote ready targets: ${readyTargets.length}`,
-            `Workers: ${runtime?.workers ?? 0}`,
+            `Workers: ${workers}`,
         ].join('\n')
         : 'CES backend is not reachable';
 
     return (
         <div
-            className={`hidden lg:flex items-center gap-1.5 px-2 py-1 border rounded-md text-[10px] ${tone}`}
+            className={`status-pill status-pill-${state}`}
             title={title}
             aria-label="CES runtime status"
+            data-state={state}
         >
-            {reachable ? <Server className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-            <span className="max-w-[150px] truncate">{backend?.hostname || 'backend offline'}</span>
-            <span className="text-[var(--ink4)]">·</span>
-            <span>{runtime?.workers ?? 0} workers</span>
+            <span className="status-pill-dot" aria-hidden="true" />
+            <span className="hidden sm:inline">{label}</span>
+            {reachable && backend?.hostname && (
+                <span className="hidden xl:inline max-w-[160px] truncate opacity-80">{backend.hostname}</span>
+            )}
+            <span aria-hidden="true" className="hidden sm:inline opacity-60">·</span>
+            <span className="hidden sm:inline">{workers} {workers === 1 ? 'worker' : 'workers'}</span>
+            <span className="sr-only sm:hidden">{label}, {workers} {workers === 1 ? 'worker' : 'workers'}</span>
         </div>
     );
 };
@@ -110,10 +115,8 @@ const Topbar: React.FC<TopbarProps> = ({
     breadcrumb,
     theme,
     onToggleTheme,
-    nodeInfo,
     onExport,
     onImport,
-    onResults,
     onToggleSidebar,
     onToggleControlPanel,
     sidebarOpen = false,
@@ -121,96 +124,85 @@ const Topbar: React.FC<TopbarProps> = ({
 }) => {
     const darkMode = theme === 'dark';
     return (
-        <header className="app-topbar h-12 border-b flex items-center px-3 md:px-4 justify-between shrink-0 z-20">
-            <div className="flex items-center gap-2">
-                {/* Mobile hamburger menu */}
+        <header className="app-topbar h-[var(--header-h)] border-b flex items-center gap-3 px-3 md:px-5 justify-between shrink-0 z-20">
+            <div className="flex items-center gap-3 min-w-0">
                 {onToggleSidebar && (
                     <button
+                        type="button"
                         onClick={onToggleSidebar}
-                        className="h-7 w-7 flex items-center justify-center rounded-md text-[var(--ink2)] hover:bg-[var(--surface2)] transition-colors"
+                        className="icon-button icon-button-ghost"
                         aria-label="Toggle navigation"
                         aria-expanded={sidebarOpen}
                         aria-controls="primary-navigation"
                     >
-                        <Menu className="w-4 h-4" />
+                        <Menu className="w-5 h-5" aria-hidden="true" />
                     </button>
                 )}
-                <nav className="flex items-center gap-1.5 text-[11px] text-[var(--ink3)]" aria-label="Breadcrumb">
+                <Link to="/scenario" className="flex items-center min-h-[44px] no-underline" aria-label="CES home">
+                    <CesLogo size={30} />
+                </Link>
+                <span className="hidden md:inline text-[var(--line2)]" aria-hidden="true">/</span>
+                <nav className="hidden md:flex items-center gap-2 text-[14px] text-[var(--ink3)] min-w-0" aria-label="Breadcrumb">
                     {breadcrumb.map((item, i) => (
-                        <React.Fragment key={i}>
-                            <span className={i === breadcrumb.length - 1 ? "text-[var(--ink)] font-medium" : ""}>{item}</span>
-                            {i < breadcrumb.length - 1 && <ChevronRight className="w-3 h-3 text-[var(--ink4)]" />}
+                        <React.Fragment key={`${item}-${i}`}>
+                            <span
+                                className={`truncate ${i === breadcrumb.length - 1 ? 'text-[var(--ink)] font-semibold' : ''}`}
+                                aria-current={i === breadcrumb.length - 1 ? 'page' : undefined}
+                            >
+                                {item}
+                            </span>
+                            {i < breadcrumb.length - 1 && <span className="text-[var(--line2)]" aria-hidden="true">/</span>}
                         </React.Fragment>
                     ))}
                 </nav>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
+                <RuntimeStatusPill />
                 <button
+                    type="button"
                     onClick={onToggleTheme}
-                    className="h-7 px-2 border border-[var(--line)] rounded-md text-[var(--ink2)] hover:bg-[var(--surface2)] transition-colors flex items-center gap-1.5"
+                    className="icon-button"
                     title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
                     aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
                 >
-                    {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                    <span className="hidden md:inline text-[10px] font-semibold">
-                        {darkMode ? 'Light' : 'Dark'}
-                    </span>
+                    {darkMode ? <Sun className="w-[18px] h-[18px]" aria-hidden="true" /> : <Moon className="w-[18px] h-[18px]" aria-hidden="true" />}
                 </button>
-                <RuntimeStatusPill />
-                {nodeInfo && (
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 bg-[var(--accent-soft)] border border-[var(--accent-line)] rounded-full text-[11px] text-[var(--accent)]">
-                        <div className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
-                        {nodeInfo}
-                    </div>
+                {onImport && (
+                    <button
+                        type="button"
+                        onClick={onImport}
+                        className="icon-button hidden sm:inline-flex"
+                        title="Import scenario"
+                        aria-label="Import portable scenario configuration"
+                    >
+                        <FileUp className="w-[18px] h-[18px]" aria-hidden="true" />
+                    </button>
                 )}
-                <div className="hidden xl:flex items-center gap-2 text-[10px] text-[var(--ink3)]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-strong)]" />
-                    University of Oulu · Center for Applied Computing · Future Computing Group
-                </div>
-                <div className="flex items-center gap-1.5 ml-2">
-                    {onExport && (
-                        <button
-                            onClick={onExport}
-                            className="h-7 w-7 border border-[var(--line)] rounded-md text-[var(--ink2)] hover:bg-[var(--surface2)] transition-colors flex items-center justify-center"
-                            title="Export configuration"
-                            aria-label="Export portable scenario configuration"
-                        >
-                            <Download className="w-3.5 h-3.5" />
-                        </button>
-                    )}
-                    {onImport && (
-                        <button
-                            onClick={onImport}
-                            className="h-7 w-7 border border-[var(--line)] rounded-md text-[var(--ink2)] hover:bg-[var(--surface2)] transition-colors flex items-center justify-center"
-                            title="Import configuration"
-                            aria-label="Import portable scenario configuration"
-                        >
-                            <FileUp className="w-3.5 h-3.5" />
-                        </button>
-                    )}
-                    {onResults && (
-                        <button
-                            onClick={onResults}
-                            className="h-7 px-3 bg-[var(--accent-deep)] text-white rounded-md text-[11px] font-semibold hover:opacity-90 transition-opacity flex items-center gap-1.5"
-                        >
-                            <BarChart3 className="w-3.5 h-3.5" />
-                            Results
-                        </button>
-                    )}
-                    {/* Mobile control panel toggle */}
-                    {onToggleControlPanel && (
-                        <button
-                            onClick={onToggleControlPanel}
-                            className="h-7 w-7 flex items-center justify-center rounded-md text-[var(--ink2)] hover:bg-[var(--surface2)] transition-colors"
-                            aria-label="Toggle run settings"
-                            aria-expanded={controlPanelOpen}
-                            aria-controls="run-controls"
-                        >
-                            <SlidersHorizontal className="w-4 h-4" />
-                        </button>
-                    )}
-                </div>
+                {onExport && (
+                    <button
+                        type="button"
+                        onClick={onExport}
+                        className="btn-level-2 inline-flex items-center gap-2 h-10 px-3 sm:px-4 rounded-[var(--radius)] text-[14px]"
+                        title="Export scenario"
+                        aria-label="Export portable scenario configuration"
+                    >
+                        <Download className="w-4 h-4" aria-hidden="true" />
+                        <span className="hidden sm:inline">Export</span>
+                    </button>
+                )}
+                {onToggleControlPanel && (
+                    <button
+                        type="button"
+                        onClick={onToggleControlPanel}
+                        className="icon-button"
+                        aria-label="Toggle run settings"
+                        aria-expanded={controlPanelOpen}
+                        aria-controls="run-controls"
+                    >
+                        <SlidersHorizontal className="w-[18px] h-[18px]" aria-hidden="true" />
+                    </button>
+                )}
             </div>
         </header>
     );

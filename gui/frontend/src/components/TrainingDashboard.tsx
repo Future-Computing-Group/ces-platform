@@ -101,16 +101,16 @@ function statusBadgeClass(status: string): string {
     if (s === 'running') return 'bg-[var(--blue-bg)] text-[var(--accent-strong)] border-[var(--blue-line)]';
     if (s === 'queued') return 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border-[var(--accent-line)]';
     if (s === 'completed') return 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-line)]';
-    if (s === 'failed') return 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30';
-    if (s === 'cancelled' || s === 'canceled') return 'bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 border-zinc-500/20';
+    if (s === 'failed') return 'bg-[var(--red-bg)] text-[var(--red)] border-[color-mix(in_srgb,var(--red)_35%,transparent)]';
+    if (s === 'cancelled' || s === 'canceled') return 'bg-[var(--surface2)] text-[var(--ink4)] border-[var(--line)]';
     return 'bg-[var(--surface2)] text-[var(--ink2)] border-[var(--line)]';
 }
 
 function targetBadgeClass(target: string): string {
     const t = (target || '').toLowerCase();
     if (t.includes('puhti')) return 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30';
-    if (t.includes('mahti')) return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
-    if (t.includes('local')) return 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30';
+    if (t.includes('mahti')) return 'bg-[var(--success-bg)] text-[var(--success-ink)] border-[color-mix(in_srgb,var(--success)_40%,transparent)]';
+    if (t.includes('local')) return 'bg-[var(--warning-bg)] text-[var(--warning-ink)] border-[color-mix(in_srgb,var(--warning)_40%,transparent)]';
     return 'bg-[var(--surface2)] text-[var(--ink2)] border-[var(--line)]';
 }
 
@@ -424,7 +424,7 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                         Live monitoring view for currently running or queued sessions with essential runtime metrics.
                     </p>
                 </div>
-                <div className="text-[11px] font-mono text-[#6b6862] dark:text-[#a3a3a3]" data-testid="active-count">
+                <div className="text-[11px] font-mono text-[var(--ink3)] " data-testid="active-count">
                     {filtersDirty
                         ? `${filteredCount} / ${totalCount} active session${totalCount === 1 ? '' : 's'}`
                         : `${totalCount} active session${totalCount === 1 ? '' : 's'}`}
@@ -435,14 +435,14 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
             <div className="premium-card !p-3">
                 <div className="flex flex-wrap items-center gap-3">
                     <div className="relative flex-1 min-w-[180px]">
-                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#b0ada8]" />
+                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink4)]" />
                         <input
                             type="text"
                             value={filters.search}
                             onChange={(e) => setFilter('search', e.target.value)}
                             placeholder="Search id, target, experiment..."
                             aria-label="Search active simulations"
-                            className="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-md bg-[var(--surface2)] border border-[var(--line)] text-[var(--ink)] placeholder:text-[#b0ada8] focus:outline-none focus:border-[var(--accent-line)]"
+                            className="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-md bg-[var(--surface2)] border border-[var(--line)] text-[var(--ink)] placeholder:text-[var(--ink4)] focus:outline-none focus:border-[var(--accent-line)]"
                         />
                     </div>
 
@@ -497,7 +497,7 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                         <button
                             type="button"
                             onClick={() => setFilters(DEFAULT_FILTERS)}
-                            className="inline-flex items-center gap-1 text-[11px] py-1.5 px-2 rounded-md text-[#6b6862] dark:text-[#a3a3a3] hover:text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] transition-colors"
+                            className="inline-flex items-center gap-1 text-[11px] py-1.5 px-2 rounded-md text-[var(--ink3)] hover:text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] transition-colors"
                             aria-label="Clear filters"
                         >
                             <X className="w-3 h-3" />
@@ -510,15 +510,15 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
             {loading ? (
                 <div className="premium-card flex items-center justify-center py-16 gap-3">
                     <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-strong)]" />
-                    <span className="text-sm text-[#6b6862] dark:text-[#a3a3a3]">Loading active simulations...</span>
+                    <span className="text-sm text-[var(--ink3)] ">Loading active simulations...</span>
                 </div>
             ) : activeExperiments.length === 0 ? (
                 <div className="premium-card border-dashed flex flex-col items-center justify-center py-14">
-                    <div className="text-[#b0ada8] text-sm italic font-medium">No active simulations</div>
+                    <div className="text-[var(--ink4)] text-sm italic font-medium">No active simulations</div>
                 </div>
             ) : filteredExperiments.length === 0 ? (
                 <div className="premium-card border-dashed flex flex-col items-center justify-center py-14" data-testid="no-matches">
-                    <div className="text-[#b0ada8] text-sm italic font-medium">
+                    <div className="text-[var(--ink4)] text-sm italic font-medium">
                         No simulations match the current filters
                     </div>
                     <button
@@ -544,16 +544,16 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                                     {exp.status.toLowerCase() === 'running' ? (
                                         <div className="w-2 h-2 rounded-full bg-[var(--accent-strong)] animate-pulse" />
                                     ) : (
-                                        <Clock className="w-3.5 h-3.5 text-[#b0ada8]" />
+                                        <Clock className="w-3.5 h-3.5 text-[var(--ink4)]" />
                                     )}
-                                    <span className="font-mono text-[12px] font-bold text-[#1a1917] dark:text-[#f5f5f5]">
+                                    <span className="font-mono text-[12px] font-bold text-[var(--ink)] ">
                                         {exp.id.substring(0, 12)}
                                     </span>
                                 </div>
                                 {(exp.status.toLowerCase() === 'queued' || exp.status.toLowerCase() === 'running') && (
                                     <button
                                         onClick={(e) => { e.stopPropagation(); handleCancel(exp.id); }}
-                                        className="p-1 rounded-md text-[#b0ada8] hover:text-red-500 hover:bg-red-500/10 transition-all"
+                                        className="p-1 rounded-md text-[var(--ink4)] hover:text-[var(--red)] hover:bg-[var(--red-bg)] transition-all"
                                         title="Stop simulation"
                                     >
                                         <XCircle className="w-4 h-4" />
@@ -576,12 +576,12 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                                     {exp.pricingModel}
                                 </span>
                                 {exp.topology && (
-                                    <span className="px-2 py-0.5 rounded-md bg-[#fafaf9] dark:bg-[#111] text-[#6b6862] dark:text-[#a3a3a3] text-[9px] font-black uppercase tracking-widest border border-[#e8e6e3] dark:border-[#222]">
+                                    <span className="px-2 py-0.5 rounded-md bg-[var(--surface2)] text-[var(--ink3)] text-[9px] font-black uppercase tracking-widest border border-[var(--line)] ">
                                         {topologyLabel(exp.topology)}
                                     </span>
                                 )}
                                 {exp.executionMode && (
-                                    <span className="px-2 py-0.5 rounded-md bg-[#fafaf9] dark:bg-[#111] text-[#6b6862] dark:text-[#a3a3a3] text-[9px] font-black uppercase tracking-widest border border-[#e8e6e3] dark:border-[#222]">
+                                    <span className="px-2 py-0.5 rounded-md bg-[var(--surface2)] text-[var(--ink3)] text-[9px] font-black uppercase tracking-widest border border-[var(--line)] ">
                                         {String(exp.executionMode)}
                                     </span>
                                 )}
@@ -596,27 +596,27 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                             </div>
 
                             <div className="grid grid-cols-2 gap-3 mb-3">
-                                <div className="bg-[#fafaf9] dark:bg-[#141414] border border-[#e8e6e3] dark:border-[#222] rounded-lg p-2.5">
-                                    <div className="text-[9px] uppercase tracking-widest text-[#b0ada8] font-bold mb-1">Fulfillment</div>
-                                    <div className="text-sm font-black text-[#1a1917] dark:text-[#f5f5f5]">{exp.metrics.successRate.toFixed(1)}%</div>
+                                <div className="bg-[var(--surface2)] border border-[var(--line)] rounded-lg p-2.5">
+                                    <div className="text-[9px] uppercase tracking-widest text-[var(--ink4)] font-bold mb-1">Fulfillment</div>
+                                    <div className="text-sm font-black text-[var(--ink)] ">{exp.metrics.successRate.toFixed(1)}%</div>
                                 </div>
-                                <div className="bg-[#fafaf9] dark:bg-[#141414] border border-[#e8e6e3] dark:border-[#222] rounded-lg p-2.5">
-                                    <div className="text-[9px] uppercase tracking-widest text-[#b0ada8] font-bold mb-1">Avg Latency</div>
-                                    <div className="text-sm font-black text-[#1a1917] dark:text-[#f5f5f5]">{exp.metrics.avgExecutionDelay.toFixed(3)}s</div>
+                                <div className="bg-[var(--surface2)] border border-[var(--line)] rounded-lg p-2.5">
+                                    <div className="text-[9px] uppercase tracking-widest text-[var(--ink4)] font-bold mb-1">Avg Latency</div>
+                                    <div className="text-sm font-black text-[var(--ink)] ">{exp.metrics.avgExecutionDelay.toFixed(3)}s</div>
                                 </div>
-                                <div className="bg-[#fafaf9] dark:bg-[#141414] border border-[#e8e6e3] dark:border-[#222] rounded-lg p-2.5">
-                                    <div className="text-[9px] uppercase tracking-widest text-[#b0ada8] font-bold mb-1">Energy</div>
-                                    <div className="text-sm font-black text-[#1a1917] dark:text-[#f5f5f5]">{exp.metrics.energyConsumption.toFixed(1)} Wh</div>
+                                <div className="bg-[var(--surface2)] border border-[var(--line)] rounded-lg p-2.5">
+                                    <div className="text-[9px] uppercase tracking-widest text-[var(--ink4)] font-bold mb-1">Energy</div>
+                                    <div className="text-sm font-black text-[var(--ink)] ">{exp.metrics.energyConsumption.toFixed(1)} Wh</div>
                                 </div>
-                                <div className="bg-[#fafaf9] dark:bg-[#141414] border border-[#e8e6e3] dark:border-[#222] rounded-lg p-2.5">
-                                    <div className="text-[9px] uppercase tracking-widest text-[#b0ada8] font-bold mb-1">Runtime</div>
-                                    <div className="text-sm font-black text-[#1a1917] dark:text-[#f5f5f5]" data-testid={`runtime-${exp.id}`}>
+                                <div className="bg-[var(--surface2)] border border-[var(--line)] rounded-lg p-2.5">
+                                    <div className="text-[9px] uppercase tracking-widest text-[var(--ink4)] font-bold mb-1">Runtime</div>
+                                    <div className="text-sm font-black text-[var(--ink)] " data-testid={`runtime-${exp.id}`}>
                                         {elapsedFrom(exp.startedAt, nowTick)}
                                     </div>
                                 </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-[10px] text-[#6b6862] dark:text-[#a3a3a3]">
+                            <div className="flex items-center justify-between text-[10px] text-[var(--ink3)] ">
                                 <div className="flex items-center gap-1.5">
                                     <Server className="w-3 h-3 opacity-60" />
                                     {exp.serverCount != null ? `${exp.serverCount} nodes` : 'Nodes --'}
@@ -627,7 +627,7 @@ export default function TrainingDashboard({ expIds, setRunning }: { expIds: stri
                                 </div>
                             </div>
 
-                            <div className="mt-2 flex items-center justify-between text-[10px] text-[#b0ada8]">
+                            <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--ink4)]">
                                 <div className="inline-flex items-center gap-1.5">
                                     <Timer className="w-3 h-3" />
                                     {formatDate(exp.createdAt)}

@@ -68,14 +68,14 @@ public abstract class NetworkModel extends SimEntity {
 	public double getWanUpUtilization() {
 		if (!SimulationParameters.useOneSharedWanLink)
 			throw new IllegalArgumentException(getClass().getSimpleName()
-					+ " - The \"one_shared_wan_network\" option needs to be enabled in simulation_parameters.properties file in  in order to call \"getWanUpUtilization()\"");
+					+ " - getWanUpUtilization() requires a shared WAN link");
 		return wanUp.getUsedBandwidth();
 	}
 
 	public double getWanDownUtilization() {
 		if (!SimulationParameters.useOneSharedWanLink)
 			throw new IllegalArgumentException(getClass().getSimpleName()
-					+ " - The \"one_shared_wan_network\" option needs to be enabled in simulation_parameters.properties file in order to call \"getWanDownUtilization()\"");
+					+ " - getWanDownUtilization() requires a shared WAN link");
 		return wanDown.getUsedBandwidth();
 	}
 

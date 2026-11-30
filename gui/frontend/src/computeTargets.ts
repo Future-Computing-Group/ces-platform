@@ -85,7 +85,7 @@ export function executionEnvironmentLabel(target?: ComputeTarget): string {
   const environment = executionEnvironment(target);
   if (environment === 'hpc-slurm') return 'HPC · Slurm + Apptainer';
   if (environment === 'remote-docker') return 'Remote · Docker over SSH';
-  return 'Local · Docker';
+  return target?.id === 'local-default' ? 'Deployment host · local runtime' : 'Local · Docker';
 }
 
 export function createComputeTarget(
@@ -104,7 +104,7 @@ export function createComputeTarget(
 
 export function createDefaultComputeTargets(): ComputeTarget[] {
   return [
-    normalizeTargetEnvironment(baseTarget('local-default', 'Local Machine'), 'local'),
+    normalizeTargetEnvironment(baseTarget('local-default', 'Deployment host'), 'local'),
     normalizeTargetEnvironment(baseTarget('remote-default', 'Remote Docker Host'), 'remote-docker'),
     normalizeTargetEnvironment(baseTarget('hpc-default', 'HPC Cluster'), 'hpc-slurm'),
   ];

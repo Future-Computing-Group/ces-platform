@@ -1,12 +1,15 @@
 package fi.oulu.fcg.ces.defaultclasses;
 
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNodesGenerator;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultTopologyCreator;
+import fi.oulu.fcg.ces.core.datacentersmanager.TopologyCreator;
 import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
-
-import org.w3c.dom.Element;
-
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
+import fi.oulu.fcg.ces.core.network.NetworkLink;
+import fi.oulu.fcg.ces.core.network.NetworkLinkCellularDown;
+import fi.oulu.fcg.ces.core.network.NetworkLinkCellularUp;
+import fi.oulu.fcg.ces.core.network.NetworkLinkEthernet;
+import fi.oulu.fcg.ces.core.network.NetworkLinkWifiDown;
+import fi.oulu.fcg.ces.core.network.NetworkLinkWifiUp;
 import fi.oulu.fcg.ces.core.network.NetworkLinkMan;
 import fi.oulu.fcg.ces.core.network.NetworkLinkWanDown;
 import fi.oulu.fcg.ces.core.network.NetworkLinkWanUp;
@@ -24,7 +27,7 @@ import com.google.gson.JsonObject;
  * @author Henna Kokkonen, Nam Do
  *
  */
-public class CesTopologyCreator extends DefaultTopologyCreator {
+public class CesTopologyCreator extends TopologyCreator {
 
 	public CesTopologyCreator(SimulationManager simulationManager,
 			ComputingNodesGenerator computingNodesGenerator) {
@@ -37,12 +40,9 @@ public class CesTopologyCreator extends DefaultTopologyCreator {
 			getSimulationManager().getSimulationLogger()
 					.print(getClass().getSimpleName() + " - Generating links from JSON configuration...");
 			populateLinksFromJson();
-		} else if (JsonConfigLoader.isJsonMode()) {
+		} else {
 			getSimulationManager().getSimulationLogger()
 					.print(getClass().getSimpleName() + " - Info: No links provided in JSON, using disconnected network.");
-		} else {
-			// Link edge nodes together (links are defined in edge_datacenters.xml file)
-			generateTopologyFromXmlFile();
 		}
 		connectCloudGateways();
 
@@ -208,15 +208,44 @@ public class CesTopologyCreator extends DefaultTopologyCreator {
 		}
 		return ComputingNode.NULL;
 	}
-	@Override
-	protected void createNetworkLink(Element networkLinkElement) {
-		ComputingNode dcFrom = getDataCenterByName(
-				networkLinkElement.getElementsByTagName("from").item(0).getTextContent());
-		ComputingNode dcTo = getDataCenterByName(
-				networkLinkElement.getElementsByTagName("to").item(0).getTextContent());
-		infrastructureTopology.addLink(new NetworkLinkMan(dcFrom, dcTo, simulationManager, NetworkLinkTypes.MAN));
-		infrastructureTopology.addLink(new NetworkLinkMan(dcTo, dcFrom, simulationManager, NetworkLinkTypes.MAN));
-		MANTopology.addLink(new NetworkLinkMan(dcFrom, dcTo, simulationManager, NetworkLinkTypes.MAN));
-		MANTopology.addLink(new NetworkLinkMan(dcTo, dcFrom, simulationManager, NetworkLinkTypes.MAN));
+
+	/**
+	 * Creates the directional access links for a device.
+	 * Adapted from Charafeddine Mechalikh’s PureEdgeSim connection logic
+	 * under GPL-3.0-or-later.
+	 */
+	protected void connect(ComputingNode computingNode1, ComputingNode computingNode2, NetworkLinkTypes type) {
+		NetworkLink up;
+		NetworkLink down;
+
+		// If this device is connected using WiFi, then create a WiFi link
+		if ("wifi".equals(computingNode1.getEnergyModel().getConnectivityType())) {
+			up = new NetworkLinkWifiUp(computingNode1, computingNode2, simulationManager, type);
+			down = new NetworkLinkWifiDown(computingNode2, computingNode1, simulationManager, type);
+		} else
+		// If this device is connected using cellular network, then create a cellular
+		// link
+		if ("cellular".equals(computingNode1.getEnergyModel().getConnectivityType())) {
+			up = new NetworkLinkCellularUp(computingNode1, computingNode2, simulationManager, type);
+			down = new NetworkLinkCellularDown(computingNode2, computingNode1, simulationManager, type);
+		} else
+		// If this device is connected using Ethernet, then create an Ethernet link
+		if ("ethernet".equals(computingNode1.getEnergyModel().getConnectivityType())) {
+			up = new NetworkLinkEthernet(computingNode1, computingNode2, simulationManager, type);
+			down = new NetworkLinkEthernet(computingNode2, computingNode1, simulationManager, type);
+		} else {
+			throw new IllegalArgumentException(getClass().getSimpleName()
+					+ " - Unknown connectivity type, check infrastructure.deviceClasses, available types for edge devices are: wifi, ethernet, and cellular (case sensitive)");
+		}
+
+		// Add those links to the topology
+		infrastructureTopology.addLink(up);
+		infrastructureTopology.addLink(down);
+
+		// If this link is used to connect with the closest edge server
+		if (type == NetworkLinkTypes.LAN) {
+			computingNode1.setCurrentUpLink(up);
+			computingNode1.setCurrentDownLink(down);
+		}
 	}
 }

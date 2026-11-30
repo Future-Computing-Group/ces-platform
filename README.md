@@ -31,7 +31,7 @@ Open `http://127.0.0.1:5173`. The backend listens on port 8000. `make start` sta
 
 Optional settings belong in an ignored local `config.json`, copied from [config.example.json](config.example.json), or in environment variables. The developer CLI does not load `.env` files automatically; export variables in the shell that starts it.
 
-The GUI supports a subset of the direct Java JSON configuration. Absolute service profiles, worker turnover profiles, and certain transport-overhead settings require the direct Java workflow. See [model scope](docs/ARCHITECTURE.md).
+The direct Java JSON interface supports calibrated worker lifecycles and weighted bandwidth sharing for overlapping transfers. The GUI supports a subset of the direct Java JSON configuration. Absolute service profiles, worker turnover profiles, and certain transport-overhead settings require the direct Java workflow. See [model scope](docs/ARCHITECTURE.md).
 
 ## Develop and test
 

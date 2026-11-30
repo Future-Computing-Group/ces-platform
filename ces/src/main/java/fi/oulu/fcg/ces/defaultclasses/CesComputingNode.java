@@ -21,7 +21,7 @@ import fi.oulu.fcg.ces.agents.greedy.LoadProportionalPricingAgent;
 import fi.oulu.fcg.ces.agents.fixed.FixedPricingAgent;
 import fi.oulu.fcg.ces.agents.stackelberg.StackelbergPricingAgent;
 import fi.oulu.fcg.ces.agents.lyapunov.LyapunovPricingAgent;
-import fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode;
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import fi.oulu.fcg.ces.core.simulationengine.Event;
 import fi.oulu.fcg.ces.core.simulationmanager.SimLog;
@@ -35,13 +35,13 @@ import fi.oulu.fcg.ces.providers.ProviderConfiguration;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration.PricingModel;
 
 /**
- * Extends the {@link DefaultComputingNode} class by adding in clustering and
+ * Extends the {@link CesExecutionNode} class by adding in clustering and
  * pricing capabilities
  * for the edge servers.
  * <p>
  * The edge server clusters are determined offline. Cluster information must be
  * provided in the edge
- * server setting file (edge_datacenters.xml).
+ * node specification in the JSON configuration.
  * Edge clusters may contain heterogeneous server classes. Pricing and accounting
  * use each group's aggregate processing capacity and power.
  * <p>
@@ -68,14 +68,14 @@ import fi.oulu.fcg.ces.providers.ProviderConfiguration.PricingModel;
  * models with a minibatch
  * sampled from the experience replay.
  * 
- * @see DefaultComputingNode
+ * @see CesExecutionNode
  * @see CesOrchestrator
  * @see PricingAgent
  * 
  * @author Henna Kokkonen, Nam Do
  *
  */
-public class CesComputingNode extends DefaultComputingNode {
+public class CesComputingNode extends CesExecutionNode {
 	// The name of the currently simulated orchestration algorithm
 	protected String algorithm;
 

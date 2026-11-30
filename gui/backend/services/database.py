@@ -19,7 +19,9 @@ from datetime import datetime
 import asyncio
 
 # Database file path
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "experiments.db")
+DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)), "data", "experiments.db"
+)
 
 # Ensure data directory exists
 os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -34,16 +36,17 @@ _WRITE_RETRY_BASE_SEC = 0.2
 _READ_RETRIES = 20
 _READ_RETRY_BASE_SEC = 0.1
 
+
 def _get_db_lock() -> asyncio.Lock:
     """Get or create the database lock, ensuring it belongs to the current event loop."""
     global _db_lock
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        # Fallback for sync contexts if absolutely necessary, 
+        # Fallback for sync contexts if absolutely necessary,
         # but shouldn't be used with aiosqlite.
         return asyncio.Lock()
-        
+
     if _db_lock is None:
         _db_lock = asyncio.Lock()
     return _db_lock
@@ -102,6 +105,13 @@ async def _init_schema(conn: aiosqlite.Connection):
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             started_at TIMESTAMP,
             completed_at TIMESTAMP
+        );
+
+        -- Failure evidence is separate so experiment lists do not load log snapshots.
+        CREATE TABLE IF NOT EXISTS experiment_failure_diagnostics (
+            experiment_id TEXT PRIMARY KEY,
+            report TEXT NOT NULL,
+            FOREIGN KEY (experiment_id) REFERENCES experiments(id) ON DELETE CASCADE
         );
 
         -- Experiment logs table (separate for performance)
@@ -220,10 +230,14 @@ async def _init_schema(conn: aiosqlite.Connection):
     await _ensure_column("experiments", "container_id", "container_id TEXT")
 
     # New research metrics columns in experiment_metrics
-    await _ensure_column("experiment_metrics", "marginal_profit", "marginal_profit REAL")
+    await _ensure_column(
+        "experiment_metrics", "marginal_profit", "marginal_profit REAL"
+    )
     await _ensure_column("experiment_metrics", "user_utility", "user_utility REAL")
     await _ensure_column("experiment_metrics", "active_ues", "active_ues INTEGER")
-    await _ensure_column("experiment_metrics", "cumulative_net_profit", "cumulative_net_profit REAL")
+    await _ensure_column(
+        "experiment_metrics", "cumulative_net_profit", "cumulative_net_profit REAL"
+    )
 
     for attempt in range(_WRITE_RETRIES):
         try:
@@ -237,10 +251,16 @@ async def _init_schema(conn: aiosqlite.Connection):
 
 def _is_locked_error(exc: Exception) -> bool:
     msg = str(exc).lower()
-    return "database is locked" in msg or "database table is locked" in msg or "busy" in msg
+    return (
+        "database is locked" in msg
+        or "database table is locked" in msg
+        or "busy" in msg
+    )
 
 
-async def _execute_with_retry(conn: aiosqlite.Connection, sql: str, params: tuple = ()) -> aiosqlite.Cursor:
+async def _execute_with_retry(
+    conn: aiosqlite.Connection, sql: str, params: tuple = ()
+) -> aiosqlite.Cursor:
     last_exc: Optional[Exception] = None
     for attempt in range(_WRITE_RETRIES):
         try:
@@ -254,7 +274,9 @@ async def _execute_with_retry(conn: aiosqlite.Connection, sql: str, params: tupl
     raise last_exc
 
 
-async def _executemany_with_retry(conn: aiosqlite.Connection, sql: str, params_seq) -> aiosqlite.Cursor:
+async def _executemany_with_retry(
+    conn: aiosqlite.Connection, sql: str, params_seq
+) -> aiosqlite.Cursor:
     last_exc: Optional[Exception] = None
     for attempt in range(_WRITE_RETRIES):
         try:
@@ -283,7 +305,9 @@ async def _commit_with_retry(conn: aiosqlite.Connection) -> None:
     raise last_exc
 
 
-async def _execute_read_with_retry(conn: aiosqlite.Connection, sql: str, params: tuple = ()) -> aiosqlite.Cursor:
+async def _execute_read_with_retry(
+    conn: aiosqlite.Connection, sql: str, params: tuple = ()
+) -> aiosqlite.Cursor:
     last_exc: Optional[Exception] = None
     for attempt in range(_READ_RETRIES):
         try:
@@ -318,16 +342,15 @@ async def create_experiment(exp_id: str, config: dict) -> dict:
         "config": config,
         "logs": [],
         "output_dirs": [],
-        "created_at": datetime.now().isoformat()
+        "created_at": datetime.now().isoformat(),
     }
 
 
 async def get_experiment(exp_id: str) -> Optional[dict]:
     """Get experiment by ID."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn,
-        "SELECT * FROM experiments WHERE id = ?",
-        (exp_id,)
+    cursor = await _execute_read_with_retry(
+        conn, "SELECT * FROM experiments WHERE id = ?", (exp_id,)
     )
     row = await cursor.fetchone()
 
@@ -340,13 +363,14 @@ async def get_experiment(exp_id: str) -> Optional[dict]:
 async def get_all_experiments(limit: int = 100, offset: int = 0) -> List[dict]:
     """Get all experiments, ordered by creation date (newest first)."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn,
+    cursor = await _execute_read_with_retry(
+        conn,
         """
         SELECT * FROM experiments
         ORDER BY created_at DESC
         LIMIT ? OFFSET ?
         """,
-        (limit, offset)
+        (limit, offset),
     )
     rows = await cursor.fetchall()
     return [_row_to_dict(row) for row in rows]
@@ -355,38 +379,101 @@ async def get_all_experiments(limit: int = 100, offset: int = 0) -> List[dict]:
 async def get_experiments_by_status(status: str) -> List[dict]:
     """Get experiments by status."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn,
+    cursor = await _execute_read_with_retry(
+        conn,
         "SELECT * FROM experiments WHERE status = ? ORDER BY created_at DESC",
-        (status,)
+        (status,),
     )
     rows = await cursor.fetchall()
     return [_row_to_dict(row) for row in rows]
 
 
-async def update_experiment_status(exp_id: str, status: str) -> bool:
+async def update_experiment_status(
+    exp_id: str, status: str, failure_reason: Optional[str] = None
+) -> bool:
     """Update experiment status."""
     async with _get_db_lock():
         conn = await get_connection()
 
         # Set appropriate timestamp based on status
         if status == "running":
-            await _execute_with_retry(conn,
+            await _execute_with_retry(
+                conn,
                 "UPDATE experiments SET status = ?, started_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, exp_id)
+                (status, exp_id),
             )
         elif status in ("completed", "failed", "cancelled"):
-            await _execute_with_retry(conn,
+            await _execute_with_retry(
+                conn,
                 "UPDATE experiments SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, exp_id)
+                (status, exp_id),
             )
         else:
-            await _execute_with_retry(conn,
-                "UPDATE experiments SET status = ? WHERE id = ?",
-                (status, exp_id)
+            await _execute_with_retry(
+                conn, "UPDATE experiments SET status = ? WHERE id = ?", (status, exp_id)
             )
 
         await _commit_with_retry(conn)
-        return True
+    if status == "failed":
+        from services.diagnostics import capture_failure_safely
+
+        await capture_failure_safely(exp_id, reason=failure_reason or "")
+    return True
+
+
+async def get_failure_diagnostics(exp_id: str) -> Optional[Dict[str, Any]]:
+    conn = await get_connection()
+    cursor = await _execute_read_with_retry(
+        conn,
+        "SELECT report FROM experiment_failure_diagnostics WHERE experiment_id = ?",
+        (exp_id,),
+    )
+    row = await cursor.fetchone()
+    return json.loads(row["report"]) if row else None
+
+
+async def save_failure_diagnostics(exp_id: str, report: Dict[str, Any]) -> bool:
+    """Atomically persist redacted evidence only while the run remains failed."""
+    async with _get_db_lock():
+        conn = await get_connection()
+        # Serialize the read/merge/write across backend and worker processes, too.
+        await _execute_with_retry(conn, "BEGIN IMMEDIATE")
+        try:
+            previous_cursor = await _execute_read_with_retry(
+                conn,
+                "SELECT report FROM experiment_failure_diagnostics WHERE experiment_id = ?",
+                (exp_id,),
+            )
+            previous_row = await previous_cursor.fetchone()
+            if previous_row:
+                previous = json.loads(previous_row["report"])
+                # A concurrent backfill with incomplete logs must not erase a known cause.
+                if (
+                    previous["failure"]["certainty"] == "confirmed"
+                    and report["failure"]["certainty"] != "confirmed"
+                ):
+                    report["failure"] = previous["failure"]
+                    report["capture"]["reason"] = previous["capture"].get("reason", "")
+                report["first_captured_at"] = previous.get(
+                    "first_captured_at", previous["collected_at"]
+                )
+            cursor = await _execute_with_retry(
+                conn,
+                "INSERT INTO experiment_failure_diagnostics (experiment_id, report) "
+                "SELECT id, ? FROM experiments WHERE id = ? AND status = 'failed' "
+                "ON CONFLICT(experiment_id) DO UPDATE SET report = excluded.report",
+                (json.dumps(report, default=str), exp_id),
+            )
+            await _execute_with_retry(
+                conn,
+                "UPDATE experiments SET failure_reason = ? WHERE id = ? AND status = 'failed'",
+                (report["failure"]["code"], exp_id),
+            )
+            await _commit_with_retry(conn)
+            return cursor.rowcount > 0
+        except BaseException:
+            await conn.rollback()
+            raise
 
 
 async def bulk_update_experiment_status(status: str, from_statuses: List[str]) -> int:
@@ -403,34 +490,52 @@ async def bulk_update_experiment_status(status: str, from_statuses: List[str]) -
         conn = await get_connection()
         placeholders = ",".join("?" for _ in from_statuses)
 
+        failed_ids: List[str] = []
+        if status == "failed":
+            affected = await _execute_read_with_retry(
+                conn,
+                f"SELECT id FROM experiments WHERE status IN ({placeholders})",
+                tuple(from_statuses),
+            )
+            failed_ids = [str(row["id"]) for row in await affected.fetchall()]
         # Set appropriate timestamp based on status
         if status == "running":
-            cursor = await _execute_with_retry(conn,
+            cursor = await _execute_with_retry(
+                conn,
                 f"UPDATE experiments SET status = ?, started_at = CURRENT_TIMESTAMP WHERE status IN ({placeholders})",
-                (status, *from_statuses)
+                (status, *from_statuses),
             )
         elif status in ("completed", "failed", "cancelled"):
-            cursor = await _execute_with_retry(conn,
+            cursor = await _execute_with_retry(
+                conn,
                 f"UPDATE experiments SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE status IN ({placeholders})",
-                (status, *from_statuses)
+                (status, *from_statuses),
             )
         else:
-            cursor = await _execute_with_retry(conn,
+            cursor = await _execute_with_retry(
+                conn,
                 f"UPDATE experiments SET status = ? WHERE status IN ({placeholders})",
-                (status, *from_statuses)
+                (status, *from_statuses),
             )
 
         await _commit_with_retry(conn)
-        return cursor.rowcount
+        count = cursor.rowcount
+    if failed_ids:
+        from services.diagnostics import capture_failure_safely
+
+        for exp_id in failed_ids:
+            await capture_failure_safely(exp_id)
+    return count
 
 
 async def update_experiment_output_dirs(exp_id: str, output_dirs: List[str]) -> bool:
     """Update experiment output directories."""
     async with _get_db_lock():
         conn = await get_connection()
-        await _execute_with_retry(conn,
+        await _execute_with_retry(
+            conn,
             "UPDATE experiments SET output_dirs = ? WHERE id = ?",
-            (json.dumps(output_dirs), exp_id)
+            (json.dumps(output_dirs), exp_id),
         )
         await _commit_with_retry(conn)
         return True
@@ -440,9 +545,10 @@ async def update_experiment_container_id(exp_id: str, container_id: str) -> bool
     """Update experiment Docker container id (for containerized execution)."""
     async with _get_db_lock():
         conn = await get_connection()
-        await _execute_with_retry(conn,
+        await _execute_with_retry(
+            conn,
             "UPDATE experiments SET container_id = ? WHERE id = ?",
-            (container_id, exp_id)
+            (container_id, exp_id),
         )
         await _commit_with_retry(conn)
         return True
@@ -452,9 +558,10 @@ async def update_experiment_tmux_session(exp_id: str, tmux_session: str) -> bool
     """Update experiment tmux session name."""
     async with _get_db_lock():
         conn = await get_connection()
-        await _execute_with_retry(conn,
+        await _execute_with_retry(
+            conn,
             "UPDATE experiments SET tmux_session = ? WHERE id = ?",
-            (tmux_session, exp_id)
+            (tmux_session, exp_id),
         )
         await _commit_with_retry(conn)
         return True
@@ -464,8 +571,17 @@ async def delete_experiment(exp_id: str) -> bool:
     """Delete an experiment and its logs."""
     async with _get_db_lock():
         conn = await get_connection()
-        await _execute_with_retry(conn, "DELETE FROM experiment_logs WHERE experiment_id = ?", (exp_id,))
-        await _execute_with_retry(conn, "DELETE FROM experiments WHERE id = ?", (exp_id,))
+        await _execute_with_retry(
+            conn,
+            "DELETE FROM experiment_failure_diagnostics WHERE experiment_id = ?",
+            (exp_id,),
+        )
+        await _execute_with_retry(
+            conn, "DELETE FROM experiment_logs WHERE experiment_id = ?", (exp_id,)
+        )
+        await _execute_with_retry(
+            conn, "DELETE FROM experiments WHERE id = ?", (exp_id,)
+        )
         await _commit_with_retry(conn)
         return True
 
@@ -476,6 +592,7 @@ async def delete_experiment(exp_id: str) -> bool:
 # These functions remain for backward compatibility but are no longer used.
 # Logs are now stored in Redis Streams for better performance.
 # See metrics_streamer.py for the new log storage implementation.
+
 
 async def append_log(exp_id: str, log_line: str) -> bool:
     """
@@ -527,6 +644,7 @@ async def clear_logs(exp_id: str) -> bool:
 # Metrics Operations (time-series of objective functions)
 # =============================================================================
 
+
 async def append_metric(
     exp_id: str,
     sim_time: float,
@@ -539,12 +657,21 @@ async def append_metric(
     """Append a single metrics point for an experiment."""
     async with _get_db_lock():
         conn = await get_connection()
-        await _execute_with_retry(conn,
+        await _execute_with_retry(
+            conn,
             """
             INSERT INTO experiment_metrics (experiment_id, sim_time, edge_profit, marginal_profit, cumulative_net_profit, user_utility, active_ues)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (exp_id, sim_time, edge_profit, marginal_profit, cumulative_net_profit, user_utility, active_ues),
+            (
+                exp_id,
+                sim_time,
+                edge_profit,
+                marginal_profit,
+                cumulative_net_profit,
+                user_utility,
+                active_ues,
+            ),
         )
         await _commit_with_retry(conn)
         return True
@@ -560,7 +687,8 @@ async def append_metrics_batch(
 
     async with _get_db_lock():
         conn = await get_connection()
-        await _executemany_with_retry(conn,
+        await _executemany_with_retry(
+            conn,
             """
             INSERT INTO experiment_metrics (experiment_id, sim_time, edge_profit, marginal_profit, cumulative_net_profit, user_utility, active_ues)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -585,7 +713,8 @@ async def append_metrics_batch(
 async def get_metrics_timeseries(exp_id: str) -> List[Dict[str, Any]]:
     """Get full metrics timeseries ordered by sim_time for an experiment."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn,
+    cursor = await _execute_read_with_retry(
+        conn,
         """
         SELECT sim_time, edge_profit, marginal_profit, cumulative_net_profit, user_utility, active_ues
         FROM experiment_metrics
@@ -656,10 +785,16 @@ async def replace_queue_summaries(exp_id: str, summaries: List[Dict[str, Any]]) 
         if missing:
             raise ValueError(f"queue summary missing fields: {', '.join(missing)}")
         normalized = dict(summary)
-        normalized["evaluated_for_persistence"] = int(bool(summary["evaluated_for_persistence"]))
+        normalized["evaluated_for_persistence"] = int(
+            bool(summary["evaluated_for_persistence"])
+        )
         persistent = summary["persistent_queue"]
-        normalized["persistent_queue"] = None if persistent is None else int(bool(persistent))
-        values.append((exp_id, *(normalized[column] for column in _QUEUE_SUMMARY_COLUMNS)))
+        normalized["persistent_queue"] = (
+            None if persistent is None else int(bool(persistent))
+        )
+        values.append(
+            (exp_id, *(normalized[column] for column in _QUEUE_SUMMARY_COLUMNS))
+        )
 
     columns = ", ".join(("experiment_id", *_QUEUE_SUMMARY_COLUMNS))
     placeholders = ", ".join("?" for _ in range(len(_QUEUE_SUMMARY_COLUMNS) + 1))
@@ -719,7 +854,8 @@ async def get_experiment_highlights(exp_ids: List[str]) -> Dict[str, Dict[str, A
 
     conn = await get_connection()
     placeholders = ",".join("?" for _ in exp_ids)
-    cursor = await _execute_read_with_retry(conn,
+    cursor = await _execute_read_with_retry(
+        conn,
         f"""
         SELECT experiment_id,
                MAX(edge_profit) AS max_profit,
@@ -750,13 +886,16 @@ async def get_experiment_highlights(exp_ids: List[str]) -> Dict[str, Dict[str, A
     }
 
 
-async def get_experiments_by_statuses(statuses: List[str], limit: int = 50) -> List[dict]:
+async def get_experiments_by_statuses(
+    statuses: List[str], limit: int = 50
+) -> List[dict]:
     """Get experiments matching any of the given statuses."""
     if not statuses:
         return []
     conn = await get_connection()
     placeholders = ",".join("?" for _ in statuses)
-    cursor = await _execute_read_with_retry(conn,
+    cursor = await _execute_read_with_retry(
+        conn,
         f"""
         SELECT * FROM experiments
         WHERE status IN ({placeholders})
@@ -773,11 +912,12 @@ async def get_experiments_by_statuses(statuses: List[str], limit: int = 50) -> L
 # Query Helpers
 # =============================================================================
 
+
 async def get_running_experiment_ids() -> List[str]:
     """Get IDs of all running experiments."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn,
-        "SELECT id FROM experiments WHERE status = 'running'"
+    cursor = await _execute_read_with_retry(
+        conn, "SELECT id FROM experiments WHERE status = 'running'"
     )
     rows = await cursor.fetchall()
     return [row[0] for row in rows]
@@ -794,13 +934,16 @@ async def get_experiment_count() -> int:
 async def get_experiments_summary() -> dict:
     """Get summary statistics of experiments."""
     conn = await get_connection()
-    cursor = await _execute_read_with_retry(conn, """
+    cursor = await _execute_read_with_retry(
+        conn,
+        """
         SELECT
             status,
             COUNT(*) as count
         FROM experiments
         GROUP BY status
-    """)
+    """,
+    )
     rows = await cursor.fetchall()
 
     summary = {
@@ -809,7 +952,7 @@ async def get_experiments_summary() -> dict:
         "running": 0,
         "completed": 0,
         "failed": 0,
-        "cancelled": 0
+        "cancelled": 0,
     }
 
     for row in rows:
@@ -829,7 +972,7 @@ async def cleanup_stale_running_experiments() -> int:
         conn = await get_connection()
         cursor = await _execute_read_with_retry(
             conn,
-            "SELECT id, config, container_id FROM experiments WHERE status = 'running'"
+            "SELECT id, config, container_id FROM experiments WHERE status = 'running'",
         )
         rows = await cursor.fetchall()
         if not rows:
@@ -860,8 +1003,12 @@ async def cleanup_stale_running_experiments() -> int:
             tuple(stale_ids),
         )
         await _commit_with_retry(conn)
-        return update_cursor.rowcount
+        count = update_cursor.rowcount
+    from services.diagnostics import capture_failure_safely
 
+    for exp_id in stale_ids:
+        await capture_failure_safely(exp_id, "BACKEND_RESTART")
+    return count
 
 
 def _row_to_dict(row: aiosqlite.Row) -> dict:
@@ -875,14 +1022,16 @@ def _row_to_dict(row: aiosqlite.Row) -> dict:
         "config": config,
         "output_dirs": output_dirs,
         "container_id": row["container_id"] if "container_id" in row.keys() else None,
-        "failure_reason": row["failure_reason"] if "failure_reason" in row.keys() else None,
+        "failure_reason": (
+            row["failure_reason"] if "failure_reason" in row.keys() else None
+        ),
         "tmux_session": row["tmux_session"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "started_at": row["started_at"],
         "completed_at": row["completed_at"],
         # logs are fetched separately for performance
-        "logs": []
+        "logs": [],
     }
 
 
@@ -976,7 +1125,8 @@ class ExperimentCache:
     def get_running_ids(self) -> List[str]:
         """Get IDs of running experiments from cache."""
         return [
-            exp_id for exp_id, exp in self._cache.items()
+            exp_id
+            for exp_id, exp in self._cache.items()
             if exp.get("status") == "running"
         ]
 

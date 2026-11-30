@@ -3,11 +3,9 @@ package fi.oulu.fcg.ces.parity;
 import fi.oulu.fcg.ces.defaultclasses.CesSimulationManager;
 import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
 import fi.oulu.fcg.ces.helpers.JsonConfigLoader;
-import org.junit.Assume;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-import java.io.File;
 import java.util.List;
 
 /**
@@ -18,21 +16,9 @@ public class JSONParityTest {
 
     @Test
     public void testJsonInfrastructureGeneration() {
-        String settingPath = resolveSettingsPath();
-        Assume.assumeTrue(
-                "Expected simulation properties fixture at " + settingPath,
-                new File(settingPath + "simulation_parameters.properties").exists());
-
-        fi.oulu.fcg.ces.CesSimulationParameters.settingFolder = settingPath;
-        fi.oulu.fcg.ces.CesSimulationParameters.useLoadProportional = true;
-
-        // Initialize common parameters
-        fi.oulu.fcg.ces.core.scenariomanager.ParametersParser parser =
-            new fi.oulu.fcg.ces.core.scenariomanager.ParametersParser(
-                fi.oulu.fcg.ces.CesSimulationParameters.settingFolder + "simulation_parameters.properties");
-        parser.parse();
-
         String jsonConfig = "{" +
+                "  \"pricing\": { \"model\": \"LOAD_PROPORTIONAL\" }," +
+                "  \"orchestration\": { \"algorithms\": [\"CENTRALIZED\"], \"architectures\": [\"EDGE_ONLY\"] }," +
                 "  \"simulation\": { \"duration\": 30 }," +
                 "  \"infrastructure\": {" +
                 "    \"serverCount\": 20," +
@@ -59,23 +45,23 @@ public class JSONParityTest {
 
         List<ComputingNode> jsonNodes = dcManagerJson.getComputingNodesGenerator().getEdgeAndCloudList();
         int jsonLinks = dcManagerJson.getTopologyCreator().getTopology().getGraph().edgeSet().size();
-        double jsonMips = jsonNodes.stream().mapToDouble(n -> ((fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode)n).getTotalMipsCapacity()).sum();
+        double jsonMips = jsonNodes.stream().mapToDouble(n -> ((fi.oulu.fcg.ces.extensions.execution.CesExecutionNode)n).getTotalMipsCapacity()).sum();
 
         System.out.println("JSON: Nodes=" + jsonNodes.size() + ", Links=" + jsonLinks + ", MIPS=" + jsonMips);
 
-        // Assert global parity
+        // Assert infrastructure counts
         assertEquals("Node count mismatch", 20, jsonNodes.size());
         // Each JSON link results in 2 edges (bidirectional)
         assertEquals("Link count mismatch (expected 2 edges for 1 JSON link)", 2, jsonLinks);
 
-        // Assert that dc1 was created with exactly the same parameters as the legacy XML
+        // Assert that dc1 was created with the explicitly configured resources
         boolean foundDc1 = false;
         for (ComputingNode node : jsonNodes) {
             if ("dc1".equals(node.getName())) {
-                fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode defNode =
-                    (fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode) node;
+                fi.oulu.fcg.ces.extensions.execution.CesExecutionNode defNode =
+                    (fi.oulu.fcg.ces.extensions.execution.CesExecutionNode) node;
 
-                // PureEdgeSim calculates totalMipsCapacity = mipsPerCore * numberOfCPUCores
+                // CES calculates totalMipsCapacity = mipsPerCore * numberOfCPUCores
                 assertEquals("Total MIPS mismatch", 300000.0, defNode.getTotalMipsCapacity(), 0.1);
                 assertEquals("Cores mismatch", 15, (int)defNode.getNumberOfCPUCores());
                 assertEquals("RAM mismatch", 80000, defNode.getRamCapacity(), 0.1);
@@ -91,6 +77,8 @@ public class JSONParityTest {
 
         // 3. Test Heterogeneous Capacity Generation
         String heteroJson = "{" +
+                "  \"pricing\": { \"model\": \"LOAD_PROPORTIONAL\" }," +
+                "  \"orchestration\": { \"algorithms\": [\"CENTRALIZED\"], \"architectures\": [\"EDGE_ONLY\"] }," +
                 "  \"infrastructure\": {" +
                 "    \"serverCount\": 20," +
                 "    \"heterogeneous\": true," +
@@ -114,7 +102,7 @@ public class JSONParityTest {
             );
 
         List<ComputingNode> heteroNodes = dcManagerHetero.getComputingNodesGenerator().getEdgeAndCloudList();
-        double totalMips = heteroNodes.stream().mapToDouble(n -> ((fi.oulu.fcg.ces.core.datacentersmanager.DefaultComputingNode)n).getTotalMipsCapacity()).sum();
+        double totalMips = heteroNodes.stream().mapToDouble(n -> ((fi.oulu.fcg.ces.extensions.execution.CesExecutionNode)n).getTotalMipsCapacity()).sum();
 
         // Math: (6 * 23809 * 20) + (8 * 19048 * 15) + (6 * 14286 * 10)
         double expectedMips = (6 * 23809 * 20) + (8 * 19048 * 15) + (6 * 14286 * 10);
@@ -123,25 +111,6 @@ public class JSONParityTest {
 
         assertEquals("Total number of nodes mismatch", 20, heteroNodes.size());
         assertEquals("Total MIPS mismatch across classes", expectedMips, totalMips, 0.1);
-    }
-
-    private static String resolveSettingsPath() {
-        String[] candidates = {
-                "ces_settings/revision/settings_D_20servers/",
-                "../ces_settings/revision/settings_D_20servers/",
-                "ces_settings/settings_D_20servers/",
-                "../ces_settings/settings_D_20servers/",
-                "EISim_settings/revision/settings_D_20servers/",
-                "../EISim_settings/revision/settings_D_20servers/",
-                "EISim_settings/settings_D_20servers/",
-                "../EISim_settings/settings_D_20servers/"
-        };
-        for (String candidate : candidates) {
-            if (new File(candidate).exists()) {
-                return candidate;
-            }
-        }
-        return candidates[0];
     }
 
     private static CesSimulationManager newSimulationManager(String loggerName) {

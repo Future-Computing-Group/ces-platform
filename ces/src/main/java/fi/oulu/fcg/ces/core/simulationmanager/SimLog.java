@@ -20,6 +20,8 @@
  **/
 package fi.oulu.fcg.ces.core.simulationmanager;
 
+import fi.oulu.fcg.ces.extensions.lifecycle.WorkerLifecycleLedger;
+
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
@@ -981,18 +983,28 @@ public class SimLog {
 		String ledgerPath = aggregatePath.substring(0, aggregatePath.length() - 4) + "_tasks.csv";
 		File file = new File(ledgerPath);
 		List<String> rows = new ArrayList<>();
+		boolean lifecycle = validationTasks.values().stream().anyMatch(t -> t.getWorkerLifecycleTiming() != null);
 		if (!file.exists()) {
-			rows.add(TASK_LEDGER_HEADER);
+			rows.add(TASK_LEDGER_HEADER + (lifecycle ? ",PostExecutionSeconds" : ""));
 		}
 		for (Task task : validationTasks.values()) {
 			if (!Double.isFinite(task.getTerminalTime()) && simulationManager != null) {
 				task.finalizeActiveNetworkPhases(Math.min(
 						simulationManager.getSimulation().clock(), SimulationParameters.simulationDuration));
 			}
-			rows.add(taskLedgerRow(task));
+			rows.add(taskLedgerRow(task, lifecycle));
 		}
 		writeFile(ledgerPath, rows);
 		writeResourceLedger(aggregatePath);
+        if (lifecycle) {
+            var ledger = new WorkerLifecycleLedger(SimulationParameters.taskTraceId, this::number, this::csvCell);
+            writeFile(aggregatePath.substring(0, aggregatePath.length() - 4) + "_workers.csv",
+                    ledger.rows(validationTasks.values()));
+        }
+        if (validationTasks.values().stream().anyMatch(t -> t.getHttpWorkerTiming() != null)) {
+            writeFile(aggregatePath.substring(0, aggregatePath.length() - 4) + "_http.csv",
+                    fi.oulu.fcg.ces.extensions.http.HttpWorkerLedger.rows(validationTasks.values(), this::number));
+        }
 		taskLedgerWritten = true;
 	}
 
@@ -1019,7 +1031,9 @@ public class SimLog {
 					number(task.getStartupOverheadSeconds()), number(task.getRuntimeOverheadSeconds()),
 					Integer.toString(task.getActiveWorkersAtArrival()),
 					Integer.toString(task.getQueueDepthAtArrival()),
-					Integer.toString(task.getActiveWorkersAtDispatch()), task.wasResourceQueued() ? "1" : "0", "",
+					Integer.toString(task.getActiveWorkersAtDispatch()), task.wasResourceQueued() ? "1" : "0",
+                    task.getWorkerLifecycleTiming() != null && task.getWorkerLifecycleTiming().slot() >= 0
+                            ? Integer.toString(task.getWorkerLifecycleTiming().slot()) : "",
 					number(task.getRecentQueuePressure()));
 			rows.add(cells.stream().map(this::csvCell).collect(Collectors.joining(",")));
 		}
@@ -1028,6 +1042,10 @@ public class SimLog {
 	}
 
 	private String taskLedgerRow(Task task) {
+        return taskLedgerRow(task, task.getWorkerLifecycleTiming() != null);
+    }
+
+    private String taskLedgerRow(Task task, boolean lifecycleSchema) {
 		ComputingNode destination = task.getOffloadingDestination();
 		boolean hasDestination = destination != null && destination != ComputingNode.NULL;
 		boolean terminal = Double.isFinite(task.getTerminalTime());
@@ -1043,8 +1061,8 @@ public class SimLog {
 		 * exact end-to-end phase identity when transport overhead is enabled.
 		 */
 		double networkTotal = task.getActualNetworkTime();
-		List<String> cells = List.of(
-				"1", SimulationParameters.taskTraceId, SimulationParameters.taskTraceSplit,
+		List<String> cells = new ArrayList<>(List.of(
+				lifecycleSchema ? "2" : "1", SimulationParameters.taskTraceId, SimulationParameters.taskTraceSplit,
 				SimulationParameters.taskTraceTasksSha256, value(currentOrchArchitecture),
 				value(currentOrchAlgorithm), Integer.toString(currentEdgeDevicesCount),
 				Integer.toString(task.getId()), Integer.toString(task.getApplicationID()), value(task.getType()),
@@ -1068,9 +1086,20 @@ public class SimLog {
 				number(task.getNetworkPhaseSeconds(Task.NetworkPhase.ORCHESTRATOR_TO_DEVICE)),
 				number(networkTotal), terminal ? number(task.getTerminalTime()) : "",
 				terminal ? number(task.getTerminalTime() - task.getTime()) : "", status, failure,
-				value(task.getExpectedChecksum()), "");
+				value(task.getExpectedChecksum()), ""));
+        if (lifecycleSchema) cells.add(number(postExecutionSeconds(task, observationEnd)));
 		return cells.stream().map(this::csvCell).collect(Collectors.joining(","));
 	}
+
+    // The task ledger includes observed post-execution time even when
+    // verification is still pending at the observation boundary.
+    private double postExecutionSeconds(Task task, double observationEnd) {
+        var timing = task.getWorkerLifecycleTiming();
+        if (timing == null || !task.hasExecutionFinish()) return 0;
+        double end = Double.isFinite(timing.workerReleased()) ? timing.workerReleased() : observationEnd;
+        return Math.max(0, end - task.getExecutionFinishTime());
+    }
+
 
 	private String number(double value) {
 		return Double.isFinite(value) ? accountingDecimalFormat.format(value) : "";

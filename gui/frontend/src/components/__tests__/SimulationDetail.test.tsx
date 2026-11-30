@@ -83,6 +83,73 @@ describe('SimulationDetail', () => {
     vi.restoreAllMocks();
   });
 
+  it('downloads diagnostics even for a failed run', async () => {
+    mockedAxios.get.mockImplementation((url: string) => {
+      if (url.includes('/snapshot')) return Promise.resolve({ data: makeSnapshot({ meta: { id: 'test-id', status: 'failed', config: {} } }) });
+      return Promise.resolve({ data: new Blob(['{}']) });
+    });
+    const createUrl = vi.fn(() => 'blob:diagnostics');
+    const revokeUrl = vi.fn();
+    Object.defineProperty(window.URL, 'createObjectURL', { configurable: true, writable: true, value: createUrl });
+    Object.defineProperty(window.URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeUrl });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderWithRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Download diagnostics' }));
+    await waitFor(() => expect(mockedAxios.get).toHaveBeenCalledWith(expect.stringContaining('/api/queue/test-id/diagnostics'), { responseType: 'blob' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(revokeUrl).toHaveBeenCalledWith('blob:diagnostics');
+  });
+
+  it('shows an actionable error if diagnostics cannot be downloaded', async () => {
+    mockedAxios.get.mockImplementation((url: string) => {
+      if (url.includes('/snapshot')) return Promise.resolve({ data: makeSnapshot() });
+      return Promise.reject(new Error('offline'));
+    });
+    renderWithRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Download diagnostics' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Diagnostic download failed');
+    expect(screen.getByRole('button', { name: 'Download diagnostics' })).toBeEnabled();
+  });
+
+  it('automatically shows a persisted cause and fix for a failed run', async () => {
+    mockedAxios.get.mockImplementation((url: string) => {
+      if (url.includes('/snapshot')) return Promise.resolve({ data: makeSnapshot({ meta: { id: 'test-id', status: 'failed', config: {} } }) });
+      if (url.includes('/failure-diagnostics')) return Promise.resolve({ data: { status: 'ready', data: {
+        failure: { code: 'QUOTA_EXCEEDED', cause: 'Shared quota cannot admit this run.', suggested_fix: 'Wait for capacity or select another target.', certainty: 'confirmed', stage: 'admission', evidence: ['1300m CPU available; requires 1400m'] },
+        collected_at: '2026-10-13T10:00:00Z', capture: { automatic: true },
+      } } });
+      return Promise.resolve({ data: {} });
+    });
+    renderWithRoute();
+    expect(await screen.findByText('Shared quota cannot admit this run.')).toBeInTheDocument();
+    expect(screen.getByText('Wait for capacity or select another target.')).toBeInTheDocument();
+    expect(screen.getByText('1300m CPU available; requires 1400m')).toBeInTheDocument();
+    expect(mockedAxios.get).toHaveBeenCalledWith(expect.stringContaining('/test-id/failure-diagnostics'));
+    expect(mockedAxios.get.mock.calls.some(([url]) => url.endsWith('/diagnostics'))).toBe(false);
+  });
+
+  it('keeps an unknown cause explicit and renders evidence as text', async () => {
+    mockedAxios.get.mockImplementation((url: string) => {
+      if (url.includes('/snapshot')) return Promise.resolve({ data: makeSnapshot({ meta: { id: 'test-id', status: 'failed', config: {} } }) });
+      if (url.includes('/failure-diagnostics')) return Promise.resolve({ data: { status: 'ready', data: {
+        failure: { code: 'UNKNOWN', cause: 'The cause is unknown.', suggested_fix: 'Check the runtime record.', certainty: 'unknown', stage: 'unknown', evidence: ['<script>unsafe()</script>'] },
+      } } });
+      return Promise.resolve({ data: {} });
+    });
+    renderWithRoute();
+    expect(await screen.findByText('Cause not identified from available evidence')).toBeInTheDocument();
+    expect(screen.getByText('<script>unsafe()</script>')).toBeInTheDocument();
+    expect(document.querySelector('section[aria-label="Run failure diagnosis"] script')).toBeNull();
+  });
+
+  it('does not collect a failure diagnosis for a completed run', async () => {
+    mockedAxios.get.mockResolvedValue({ data: makeSnapshot({ meta: { id: 'test-id', status: 'completed', config: {} } }) });
+    renderWithRoute();
+    await screen.findByRole('button', { name: 'Download diagnostics' });
+    expect(screen.queryByRole('region', { name: 'Run failure diagnosis' })).not.toBeInTheDocument();
+    expect(mockedAxios.get.mock.calls.some(([url]) => url.includes('/failure-diagnostics'))).toBe(false);
+  });
+
   it('shows loading state initially', () => {
     mockedAxios.get.mockImplementation(() => new Promise(() => {}));
     renderWithRoute();

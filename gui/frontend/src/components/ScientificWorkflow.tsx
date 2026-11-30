@@ -189,7 +189,7 @@ export default function ScientificWorkflow() {
                 </div>
             </header>
 
-            {message && <div role="alert" className="border border-red-400/40 bg-red-500/5 text-red-600 dark:text-red-300 rounded-md p-3 text-xs leading-5">{message}</div>}
+            {message && <div role="alert" className="border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[var(--red-bg)] text-[var(--red)] rounded-md p-3 text-xs leading-5">{message}</div>}
 
             <div className="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-5 items-start">
                 <section className="premium-card !p-3" aria-label="Registered protocols">
@@ -224,7 +224,7 @@ export default function ScientificWorkflow() {
                                     <div className="font-mono text-[10px] text-[var(--ink3)] mt-2 break-all">{selected.schema}</div>
                                 </div>
                                 <span className={`text-[10px] font-semibold px-2 py-1 rounded border ${selected.state === 'development'
-                                    ? 'text-amber-600 border-amber-500/30 bg-amber-500/5'
+                                    ? 'text-[var(--warning-ink)] border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[var(--warning-bg)]'
                                     : 'text-[var(--accent-strong)] border-[var(--accent-line)] bg-[var(--accent-soft)]'}`}>
                                     {stateLabel(selected.state)}
                                 </span>
@@ -259,8 +259,8 @@ export default function ScientificWorkflow() {
                             </div>
 
                             {!selected.runner ? (
-                                <div className="flex gap-3 border border-amber-500/30 bg-amber-500/5 rounded-md p-4">
-                                    <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                                <div className="flex gap-3 border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[var(--warning-bg)] rounded-md p-4">
+                                    <ShieldAlert className="w-4 h-4 text-[var(--warning-ink)] shrink-0 mt-0.5" />
                                     <p className="text-xs text-[var(--ink2)] leading-5">
                                         This protocol can be inspected, but no currently compatible runner is registered. The GUI will not guess a command or silently map it to a newer experiment.
                                     </p>
@@ -279,7 +279,7 @@ export default function ScientificWorkflow() {
                                                 </label>
                                             ) : (
                                                 <label key={input.key} className="text-[11px] text-[var(--ink3)]">
-                                                    {input.label}{input.required && <span className="text-red-500"> *</span>}
+                                                    {input.label}{input.required && <span className="text-[var(--red)]"> *</span>}
                                                     <input className="field-input mt-1 w-full" type={input.kind === 'positive_integer' ? 'number' : 'text'}
                                                         min={input.kind === 'positive_integer' ? 1 : undefined}
                                                         autoComplete="off"
@@ -309,8 +309,8 @@ export default function ScientificWorkflow() {
                             <section className="premium-card" aria-live="polite">
                                 <div className="flex items-center gap-2 mb-3">
                                     {plan.valid
-                                        ? <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                                        : <ShieldAlert className="w-4 h-4 text-amber-500" />}
+                                        ? <CheckCircle2 className="w-4 h-4 text-[var(--success-ink)]" />
+                                        : <ShieldAlert className="w-4 h-4 text-[var(--warning-ink)]" />}
                                     <h2 className="text-sm font-semibold text-[var(--ink)]">
                                         {plan.valid ? 'Workflow plan validated' : 'Workflow plan needs attention'}
                                     </h2>
@@ -318,7 +318,7 @@ export default function ScientificWorkflow() {
                                 {plan.issues.length > 0 && (
                                     <div className="space-y-1 mb-3">
                                         {plan.issues.map(issue => (
-                                            <div className="text-xs text-amber-600" key={`${issue.field}-${issue.message}`}>
+                                            <div className="text-xs text-[var(--warning-ink)]" key={`${issue.field}-${issue.message}`}>
                                                 <strong>{issue.field}:</strong> {issue.message}
                                             </div>
                                         ))}

@@ -19,9 +19,9 @@ const ConfigurationEvidencePanel = ({ state, onVerify }: ConfigurationEvidencePa
   };
 
   return (
-    <section className="p-3.5 border-b border-[var(--line)]" aria-labelledby="configuration-evidence-heading">
+    <section className="rail-section" aria-labelledby="configuration-evidence-heading">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <h2 id="configuration-evidence-heading" className="section-label">Configuration evidence</h2>
+        <h2 id="configuration-evidence-heading" className="rail-heading">Configuration check</h2>
         <button
           type="button"
           onClick={() => void onVerify().catch(() => undefined)}
@@ -37,8 +37,8 @@ const ConfigurationEvidencePanel = ({ state, onVerify }: ConfigurationEvidencePa
 
       {state.status === 'valid' ? (
         <div className="evidence-card evidence-card-valid" role="status">
-          <div className="flex items-center gap-2 font-semibold text-[11px]">
-            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="flex items-center gap-2 font-semibold text-[13px]">
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             Resolved configuration valid
           </div>
           <dl className="evidence-grid">
@@ -52,7 +52,7 @@ const ConfigurationEvidencePanel = ({ state, onVerify }: ConfigurationEvidencePa
             </div>
           </dl>
           <div className="mt-2">
-            <div className="text-[9px] uppercase tracking-wider opacity-80">SHA-256</div>
+            <div className="text-[11px] uppercase tracking-wider text-[var(--ink4)]">SHA-256</div>
             <div className="flex items-center gap-1.5 mt-1">
               <code className="evidence-hash" title={state.evidence.configSha256}>
                 {state.evidence.configSha256.slice(0, 16)}…
@@ -73,10 +73,10 @@ const ConfigurationEvidencePanel = ({ state, onVerify }: ConfigurationEvidencePa
       ) : state.status === 'invalid' ? (
         <div className="evidence-card evidence-card-invalid" role="alert">
           <div className="flex items-start gap-2">
-            <FileWarning className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+            <FileWarning className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
             <div>
-              <div className="font-semibold text-[11px]">Configuration invalid</div>
-              <p className="text-[10px] mt-1 leading-relaxed">{state.message}</p>
+              <div className="font-semibold text-[13px]">Configuration invalid</div>
+              <p className="text-[12px] mt-1 leading-relaxed">{state.message}</p>
             </div>
           </div>
         </div>
@@ -84,12 +84,12 @@ const ConfigurationEvidencePanel = ({ state, onVerify }: ConfigurationEvidencePa
         <div className="evidence-card" role="status" aria-live="polite">
           <div className="flex items-start gap-2">
             {state.status === 'checking'
-              ? <Loader2 className="w-3.5 h-3.5 mt-0.5 animate-spin shrink-0" aria-hidden="true" />
-              : <FileWarning className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />}
-            <p className="text-[10px] leading-relaxed">
+              ? <Loader2 className="w-4 h-4 mt-0.5 animate-spin shrink-0" aria-hidden="true" />
+              : <FileWarning className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />}
+            <p className="text-[13px] leading-snug m-0">
               {state.status === 'checking'
                 ? 'Resolving the Java-facing configuration and topology.'
-                : 'Not verified since the last scenario change. Verification also runs before submission.'}
+                : 'Not verified since the last change. Verification also runs before submission.'}
             </p>
           </div>
         </div>

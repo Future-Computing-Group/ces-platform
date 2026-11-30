@@ -2,33 +2,18 @@ package fi.oulu.fcg.ces;
 
 import org.nd4j.linalg.factory.Nd4j;
 import fi.oulu.fcg.ces.core.simulationmanager.Simulation;
-import fi.oulu.fcg.ces.core.simulationmanager.SimulationAbstract;
 import fi.oulu.fcg.ces.defaultclasses.CesComputingNode;
 import fi.oulu.fcg.ces.defaultclasses.StackelbergComputingNode;
 import fi.oulu.fcg.ces.defaultclasses.LoadProportionalComputingNode;
 import fi.oulu.fcg.ces.helpers.ArgumentParser;
-import fi.oulu.fcg.ces.helpers.JsonConfigLoader;
 import fi.oulu.fcg.ces.benchmark.Rq3bOrchestrator;
 import fi.oulu.fcg.ces.benchmark.Rq3cPoissonTaskGenerator;
-import java.io.IOException;
 
 /**
  * The main class for running CES (Continuum Ecosystem Simulator) simulations.
- * <p>
- * First, command-line arguments are parsed. These arguments specify the path to
- * the simulation setting
- * folder and to the output folders. Further, these arguments can be used to
- * control whether the
- * simulation is seeded, whether the simulation is run in training mode, and
- * what are the
- * hyperparameters for the training.
- * <p>
- * After parsing, information about the simulation settings is printed to the
- * user. Then,
- * a {@code Simulation} instance is created. Custom implementation classes can
- * be set through
- * this instance. Finally, the simulation is launched.
- * 
+ * Loads the experiment JSON, applies optional command-line overrides, and selects
+ * the configured simulation components before starting the run.
+ *
  * @see ArgumentParser
  * @see Simulation
  * 
@@ -38,45 +23,15 @@ import java.io.IOException;
 public class Main {
 
 	public static void main(String[] args) {
-		ArgumentParser parser = new ArgumentParser();
-		boolean startExecution = parser.parseArguments(args);
-
-		if (!startExecution) {
-			return;
-		}
-
-		// Check for JSON configuration (--config flag or CES_CONFIG_JSON env var).
-		JsonConfigLoader configLoader = new JsonConfigLoader();
-		boolean configLoaded = false;
-
-		// Priority 1: Check for --config command line flag
-		if (parser.hasConfig()) {
-			try {
-				String configPath = parser.getConfigPath();
-				System.out.println("Loading configuration from: " + configPath);
-				configLoader.loadFromFile(configPath);
-				configLoaded = true;
-			} catch (IOException e) {
-				System.err.println("Error loading config file: " + e.getMessage());
+		try {
+			if (!new ArgumentParser().parseArguments(args)) {
 				return;
 			}
+		} catch (RuntimeException e) {
+			System.err.println("CES configuration error: " + e.getMessage());
+			System.exit(2);
+			return;
 		}
-
-		// Priority 2: CES_CONFIG_JSON, with the EISim alias retained for compatibility.
-		if (!configLoaded) {
-			String envJson = JsonConfigLoader.getEnvironmentConfigJson();
-			if (envJson != null) {
-				System.out.println("Loaded configuration from CES_CONFIG_JSON (or compatibility alias)");
-				configLoader.loadFromString(envJson);
-				configLoaded = true;
-			}
-		} else if (parser.hasConfig()) {
-			System.out.println("Loaded configuration from file");
-		}
-
-		// Debug heterogeneous config early
-		System.out.println("DEBUG: CesSimulationParameters.heterogeneousConfig = "
-				+ CesSimulationParameters.heterogeneousConfig);
 
 		start();
 		System.exit(0);
@@ -178,7 +133,6 @@ public class Main {
 			}
 		}
 
-		sim.setCustomSettingsFolder(CesSimulationParameters.settingFolder);
 		sim.setCustomOutputFolder(CesSimulationParameters.outputFolder);
 
 		// You can set custom implementation classes here
@@ -213,13 +167,6 @@ public class Main {
 		// extending
 		// CesComputingNode class
 
-		// Override the properties file generically
-		if (CesSimulationParameters.basePropertiesFile != null) {
-			sim.setCustomFilePath(CesSimulationParameters.basePropertiesFile,
-					SimulationAbstract.Files.SIMULATION_PARAMETERS);
-			System.out
-					.println("Using centralized base properties file: " + CesSimulationParameters.basePropertiesFile);
-		}
 		// If Stackelberg mode is enabled, use StackelbergComputingNode
 		if (CesSimulationParameters.useStackelberg) {
 			StackelbergComputingNode.setHeterogeneousConfig(CesSimulationParameters.heterogeneousConfig);

@@ -6,4 +6,4 @@ CES builds on EISim and the PureEdgeSim-derived simulation core. Preserve their 
 
 The active Java namespace is `fi.oulu.fcg.ces`. The historical `com.github.hennas.eisim` namespace may appear in upstream records and archived results.
 
-The CES wordmark included here is a simple project text mark. University branding and scaffold logos are not included. Dependencies retain their own licenses; packaging a runtime requires retaining the applicable dependency notices.
+The GUI includes the CES project wordmark and route icon. University branding and scaffold logos are not included. Dependencies retain their own licenses; packaging a runtime requires retaining the applicable dependency notices.

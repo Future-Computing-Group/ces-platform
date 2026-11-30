@@ -20,7 +20,6 @@ from sim_worker.tasks import (
     _validate_remote_sync_return_codes,
 )
 
-
 client = TestClient(app)
 REMOTE_MODEL_ROOT = get_remote_model_library_root()
 
@@ -30,6 +29,7 @@ def post_queue(payload):
 
 
 # API validation
+
 
 def test_enqueue_remote_requires_target_host():
     """Enqueue with target=remote but no target_host returns 400."""
@@ -105,15 +105,18 @@ def test_validate_remote_config_local_ignored():
 
 
 def test_automatic_runtime_uses_central_docker_release(monkeypatch):
-    monkeypatch.setattr("main.get_runtime_artifact_defaults", lambda: {
-        "remote_docker_image": "registry.example/ces:release",
-        "remote_docker_digest": "a" * 64,
-        "apptainer_source": "",
-        "apptainer_sif_path": "",
-        "apptainer_sif_filename": "ces.sif",
-        "apptainer_sif_sha256": "",
-        "runtime_artifact_cache_dir": "",
-    })
+    monkeypatch.setattr(
+        "main.get_runtime_artifact_defaults",
+        lambda: {
+            "remote_docker_image": "registry.example/ces:release",
+            "remote_docker_digest": "a" * 64,
+            "apptainer_source": "",
+            "apptainer_sif_path": "",
+            "apptainer_sif_filename": "ces.sif",
+            "apptainer_sif_sha256": "",
+            "runtime_artifact_cache_dir": "",
+        },
+    )
     payload = {
         "target": "remote",
         "container_runtime": "docker",
@@ -128,15 +131,18 @@ def test_automatic_runtime_uses_central_docker_release(monkeypatch):
 
 
 def test_automatic_apptainer_runtime_derives_target_sif_without_user_path(monkeypatch):
-    monkeypatch.setattr("main.get_runtime_artifact_defaults", lambda: {
-        "remote_docker_image": "ces:latest",
-        "remote_docker_digest": "",
-        "apptainer_source": "",
-        "apptainer_sif_path": "",
-        "apptainer_sif_filename": "ces-release.sif",
-        "apptainer_sif_sha256": "b" * 64,
-        "runtime_artifact_cache_dir": "",
-    })
+    monkeypatch.setattr(
+        "main.get_runtime_artifact_defaults",
+        lambda: {
+            "remote_docker_image": "ces:latest",
+            "remote_docker_digest": "",
+            "apptainer_source": "",
+            "apptainer_sif_path": "",
+            "apptainer_sif_filename": "ces-release.sif",
+            "apptainer_sif_sha256": "b" * 64,
+            "runtime_artifact_cache_dir": "",
+        },
+    )
     payload = {
         "target": "remote",
         "container_runtime": "apptainer",
@@ -146,12 +152,17 @@ def test_automatic_apptainer_runtime_derives_target_sif_without_user_path(monkey
 
     _hydrate_runtime_artifact_defaults(payload)
 
-    assert payload["apptainer_sif_path"] == "/scratch/project/ces/images/ces-release.sif"
+    assert (
+        payload["apptainer_sif_path"] == "/scratch/project/ces/images/ces-release.sif"
+    )
     assert payload["apptainer_sif_sha256"] == "b" * 64
 
 
 def test_manual_runtime_is_never_overridden(monkeypatch):
-    monkeypatch.setattr("main.get_runtime_artifact_defaults", lambda: pytest.fail("must not resolve defaults"))
+    monkeypatch.setattr(
+        "main.get_runtime_artifact_defaults",
+        lambda: pytest.fail("must not resolve defaults"),
+    )
     payload = {
         "runtime_artifact_mode": "manual",
         "container_runtime": "docker",
@@ -166,6 +177,7 @@ def test_manual_runtime_is_never_overridden(monkeypatch):
 def test_validate_remote_config_raises_missing_host():
     """Remote without target_host raises."""
     from fastapi import HTTPException
+
     payload = {"target": "remote", "target_host": "", "remote_dir": "/path"}
     with pytest.raises(HTTPException) as exc_info:
         _validate_remote_config(payload)
@@ -175,6 +187,7 @@ def test_validate_remote_config_raises_missing_host():
 def test_validate_remote_config_raises_missing_remote_dir():
     """Remote without remote_dir raises."""
     from fastapi import HTTPException
+
     payload = {"target": "remote", "target_host": "host", "remote_dir": ""}
     with pytest.raises(HTTPException) as exc_info:
         _validate_remote_config(payload)
@@ -185,18 +198,22 @@ def test_publication_runtime_validation_rejects_mutable_or_unchecksummed_artifac
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException, match="container_digest"):
-        _validate_publication_runtime_config({
-            "publication_evidence_required": True,
-            "container_runtime": "docker",
-            "container_image": "ghcr.io/example/ces:latest",
-        })
+        _validate_publication_runtime_config(
+            {
+                "publication_evidence_required": True,
+                "container_runtime": "docker",
+                "container_image": "ghcr.io/example/ces:latest",
+            }
+        )
 
     with pytest.raises(HTTPException, match="apptainer_sif_sha256"):
-        _validate_publication_runtime_config({
-            "publication_evidence_required": True,
-            "container_runtime": "apptainer",
-            "container_image": "docker://ghcr.io/example/ces@sha256:" + "a" * 64,
-        })
+        _validate_publication_runtime_config(
+            {
+                "publication_evidence_required": True,
+                "container_runtime": "apptainer",
+                "container_image": "docker://ghcr.io/example/ces@sha256:" + "a" * 64,
+            }
+        )
 
 
 def test_remote_sync_validation_is_fail_fast_for_publication() -> None:
@@ -212,7 +229,10 @@ def test_remote_sync_validation_is_fail_fast_for_publication() -> None:
 
 def test_get_remote_config_from_payload():
     """Values from top-level payload take precedence."""
-    payload = {"target_host": "direct.example.com", "backend_target": {"target_host": "bt.example.com"}}
+    payload = {
+        "target_host": "direct.example.com",
+        "backend_target": {"target_host": "bt.example.com"},
+    }
     assert _get_remote_config(payload, "target_host") == "direct.example.com"
 
 
@@ -272,39 +292,23 @@ def test_worker_remote_config_merge():
     assert _get_remote_config(payload, "remote_dir") == "/bt/path"
 
 
-def test_remote_docker_volume_paths():
-    """Remote paths follow expected convention for settings/output/models."""
-    topology = "C"
-    servers = 20
-    pricing_model = "Stackelberg"
-    suffix = "_homo"
-    experiment_id = "test-exp-123"
-    remote_dir = "~/ces-revision-cpu"
+def test_remote_container_mounts_only_output_and_models():
+    from sim_worker.tasks import _apptainer_bind_flags, _docker_volume_flags
 
-    topo_char = topology.upper()
-    out_eval_name = f"output_{topo_char}_{servers}servers{suffix}_{pricing_model}_{experiment_id}"
-    model_dir_name = f"models_{topo_char}_{servers}servers{suffix}_{pricing_model}_{experiment_id}"
-
-    remote_settings = f"{remote_dir}/ces_settings/jobs/{experiment_id}"
-    remote_output = f"{remote_dir}/ces_output/revision/{out_eval_name}"
-    remote_model = f"{remote_dir}/ces_output/revision/{model_dir_name}"
-
-    assert "jobs" in remote_settings
-    assert experiment_id in remote_settings
-    assert experiment_id in remote_output
-    assert experiment_id in remote_model
-    assert "ces_settings" in remote_settings
-    assert "ces_output" in remote_output
+    for build_flags in (_docker_volume_flags, _apptainer_bind_flags):
+        flags = build_flags("/remote/output", "/remote/models")
+        assert "/remote/output:" in flags and "/ces_output" in flags
+        assert "/remote/models:" in flags and "/ces_models" in flags
+        assert "/ces_settings" not in flags
 
 
-def test_remote_script_uses_config_file():
-    """Remote run script uses EISIM_CONFIG_FILE to avoid shell escaping."""
+def test_remote_runtime_config_resolution():
     from sim_worker.tasks import _get_remote_config
 
     payload = {
         "target": "remote",
         "backend_target": {
-            "target_host": "eisim-gpu-9",
+            "target_host": "compute-example",
             "remote_dir": "/home/user/eisim",
             "docker_image": "ces-sim:latest",
             "use_ssh_config": True,
@@ -369,11 +373,15 @@ async def test_remote_ddpg_auto_inject_pretrained(mock_log_buffer, mock_publish_
 
     try:
         from sim_worker.tasks import _run_remote_simulation
+
         await _run_remote_simulation("test-exp-123", payload, "/dummy/root")
     except Exception as e:
         pass
 
-    assert payload.get("pretrained_model_remote_path") == f"{REMOTE_MODEL_ROOT}/tC_s20_d1000_homo_steady"
+    assert (
+        payload.get("pretrained_model_remote_path")
+        == f"{REMOTE_MODEL_ROOT}/tC_s20_d1000_homo_steady"
+    )
 
 
 @pytest.mark.asyncio
@@ -425,6 +433,7 @@ async def test_remote_ddpg_auto_inject_pretrained_fallback(mock_log_buffer, mock
 
     try:
         from sim_worker.tasks import _run_remote_simulation
+
         await _run_remote_simulation("test-exp-123", payload, "/dummy/root")
     except Exception as e:
         pass
@@ -486,6 +495,7 @@ async def test_remote_ddpg_auto_inject_pretrained_ambiguous_prefix_uses_fallback
 
     try:
         from sim_worker.tasks import _run_remote_simulation
+
         await _run_remote_simulation("test-exp-123", payload, "/dummy/root")
     except Exception:
         pass
@@ -515,7 +525,9 @@ async def test_non_learning_remote_eval_ignores_pretrained_inputs(
     def side_effect(*args, **kwargs):
         cmd = args
         if any("checkpoint_metadata.json" in str(x) for x in cmd):
-            raise AssertionError("non-learning model should not resolve DDPG pretrained metadata")
+            raise AssertionError(
+                "non-learning model should not resolve DDPG pretrained metadata"
+            )
         return mock_proc_fail
 
     mock_create_sub.side_effect = side_effect
@@ -537,6 +549,7 @@ async def test_non_learning_remote_eval_ignores_pretrained_inputs(
 
     try:
         from sim_worker.tasks import _run_remote_simulation
+
         await _run_remote_simulation("test-exp-123", payload, "/dummy/root")
     except Exception:
         pass
