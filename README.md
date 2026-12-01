@@ -2,6 +2,8 @@
 
 CES is research software for simulating task execution across devices, edge servers, and cloud resources. It models task placement, compute and network delays, pricing, energy, and operational carbon. A web interface supports scenario configuration, execution, and result inspection.
 
+The [CES preprint](https://arxiv.org/abs/2611.41387) compares simulated server and network delays with physical measurements, checks whether runs on different computing environments produce identical outputs, and evaluates scalability up to 30,000 simulated devices.
+
 ## Run a simulation
 
 Install a JDK (17 or later) and Maven (3.8 or later). Native dependencies are large; allow several GiB of free disk space for the first build.
@@ -43,4 +45,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and [SECURITY.md](SECURIT
 
 CES is distributed under [GPL-3.0](LICENSE). It builds on EISim and the PureEdgeSim-derived core; retain the source notices and [attribution](NOTICE.md).
 
-Until a software release DOI is available, cite this repository and the exact commit you used. A submission-ready release and the paper artifact deposit are still being prepared; no DOI or paper acceptance is claimed here.
+If you use CES in research, cite the preprint below and report the release tag or full commit SHA you ran. The paper citation is also available in [CITATION.cff](CITATION.cff).
+
+Nam Do, Rezwan Ahmad Nayreed, Henna Kokkonen, Hassan Mehmood, Vu Truong, and Lauri Lovén (2026). *CES: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum*. [arXiv:2611.41387](https://arxiv.org/abs/2611.41387).
