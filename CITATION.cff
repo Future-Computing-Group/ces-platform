@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "Please cite CES and the exact commit or archived release used in your work."
+message: "If you use CES in research, please cite the paper below."
 title: "CES: Continuum Ecosystem Simulator"
 type: software
 authors:
@@ -8,3 +8,23 @@ authors:
     affiliation: University of Oulu
 repository-code: https://github.com/Future-Computing-Group/ces-platform
 license: GPL-3.0
+preferred-citation:
+  type: article
+  title: "CES: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum"
+  authors:
+    - family-names: Do
+      given-names: Nam
+    - family-names: Nayreed
+      given-names: Rezwan Ahmad
+    - family-names: Kokkonen
+      given-names: Henna
+    - family-names: Mehmood
+      given-names: Hassan
+    - family-names: Truong
+      given-names: Vu
+    - family-names: Lovén
+      given-names: Lauri
+  journal: arXiv
+  year: 2026
+  doi: 10.48550/arXiv.2611.41387
+  url: https://arxiv.org/abs/2611.41387
