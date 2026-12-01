@@ -41,10 +41,19 @@ Activate the virtual environment, then run `make test`. This checks repository h
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and [SECURITY.md](SECURITY.md) for deployment boundaries. The backend has no application authentication; local services bind to loopback.
 
-## License and citation
+## License
 
 CES is distributed under [GPL-3.0](LICENSE). It builds on EISim and the PureEdgeSim-derived core; retain the source notices and [attribution](NOTICE.md).
 
-If you use CES in research, cite the preprint below and report the release tag or full commit SHA you ran. The paper citation is also available in [CITATION.cff](CITATION.cff).
+## Citation
 
-Nam Do, Rezwan Ahmad Nayreed, Henna Kokkonen, Hassan Mehmood, Vu Truong, and Lauri Lovén (2026). *CES: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum*. [arXiv:2611.41387](https://arxiv.org/abs/2611.41387).
+```bibtex
+@article{do2026ces,
+  author  = {Do, Nam and Nayreed, Rezwan Ahmad and Kokkonen, Henna and Mehmood, Hassan and Truong, Vu and Lovén, Lauri},
+  title   = {{CES}: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum},
+  journal = {arXiv preprint arXiv:2611.41387},
+  year    = {2026},
+  doi     = {10.48550/arXiv.2611.41387},
+  url     = {https://arxiv.org/abs/2611.41387}
+}
+```

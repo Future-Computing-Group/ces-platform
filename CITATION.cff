@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use CES in research, cite the preprint below and report the release tag or full commit SHA you ran."
+message: "If you use CES in research, please cite the paper below."
 title: "CES: Continuum Ecosystem Simulator"
 type: software
 authors:
