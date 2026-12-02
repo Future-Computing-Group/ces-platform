@@ -8,6 +8,8 @@ The engine supports static and temporal directional links, shared-bandwidth tran
 
 The JSON engine can reserve workers through dispatch, execution and result collection. The lifecycle, HTTP and link components live under `fi.oulu.fcg.ces.extensions`. Variable weighted fluid sharing draws the first flow's weight from a configured empirical bank using a service seed. To repeat a simulation, keep that bank and seed with the directional link and worker configuration.
 
+The core physical server harness under `tools/` provides the corresponding persistent-worker FIFO executor (`tools/local_concurrent_executor.py`, `tools/server_timing/separated_local_executor.py`) and canonical full-payload HTTP server (`tools/network/canonical_http_collector.py`, `tools/network/serve_canonical_http_agent.py`) for local and pinned Linux measurements. See [core physical server harness](SERVER_HARNESS.md).
+
 The backend and GUI expose a narrower configuration contract. Use the Java entry point directly for the calibrated worker lifecycle and HTTP configurations. Absolute and trace service modes, process CPU profiles, worker turnover profiles, and certain transport settings are not carried through that contract. Use direct Java JSON for those configurations. Both supported paths are preserved during the publication freeze.
 
 The scientific-workflow API can inspect protocols and construct plans for recognized runners. This software repository contains no paper campaign protocols or runners, so its initial protocol catalog is empty. Importing a protocol for inspection does not register it for execution. Use the companion artifact package to reproduce the paper.

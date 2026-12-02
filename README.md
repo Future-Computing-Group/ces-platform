@@ -35,6 +35,8 @@ Optional settings belong in an ignored local `config.json`, copied from [config.
 
 The direct Java JSON interface supports calibrated worker lifecycles and weighted bandwidth sharing for overlapping transfers. The GUI supports a subset of the direct Java JSON configuration. Absolute service profiles, worker turnover profiles, and certain transport-overhead settings require the direct Java workflow. See [model scope](docs/ARCHITECTURE.md).
 
+The core physical server harness (persistent FIFO worker pool, separated arrival producer/collector, and canonical HTTP server) is available under `tools/`. See [core physical server harness](docs/SERVER_HARNESS.md).
+
 ## Develop and test
 
 Activate the virtual environment, then run `make test`. This checks repository hygiene, Python tests, frontend tests and compilation, and Java tests. Live integration tests require a dedicated running backend and are excluded from this command.
