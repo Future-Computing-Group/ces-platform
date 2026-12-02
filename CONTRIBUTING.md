@@ -26,7 +26,7 @@ Individual targets in the `Makefile`:
 - `make test-java` — runs the Maven native simulator test suite (`ces/`).
 - `make build-java` and `make smoke` — packages the native Java simulator and executes the smoke scenario (`examples/ces_continuum_smoke.json`).
 
-Backend tests marked `integration` contact a live backend; run them only against a dedicated instance with disposable data. Pull requests must pass all CI jobs (`Repository hygiene`, `Python tests`, `Frontend tests`, and `Java tests`) in `.github/workflows/ci.yml`.
+Backend tests marked `integration` contact a live backend; run them only against a dedicated instance with disposable data. Pull requests must pass CI (`.github/workflows/ci.yml`: `Repository hygiene`, `Python tests`, `Frontend tests`, and `Java tests`), along with `.github/workflows/smoke-and-container.yml` (Java package/smoke, physical server harness CLI smoke, and native simulation container build/smoke), `.github/workflows/codeql.yml`, and `.github/workflows/dependency-review.yml`.
 
 ## Repository hygiene and security
 

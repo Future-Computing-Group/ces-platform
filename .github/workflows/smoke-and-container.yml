@@ -1,0 +1,244 @@
+name: Smoke and container
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "ces/**"
+      - "docker/**"
+      - "Dockerfile.simulation"
+      - "examples/**"
+      - "schemas/**"
+      - "tools/**"
+      - "Makefile"
+      - ".github/workflows/smoke-and-container.yml"
+  pull_request:
+    paths:
+      - "ces/**"
+      - "docker/**"
+      - "Dockerfile.simulation"
+      - "examples/**"
+      - "schemas/**"
+      - "tools/**"
+      - "Makefile"
+      - ".github/workflows/smoke-and-container.yml"
+
+concurrency:
+  group: smoke-and-container-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  java-smoke:
+    name: Java package and smoke runs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Validate JSON schemas and example configs
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          files = sorted(Path("schemas").glob("*.json")) + sorted(Path("examples").glob("*.json"))
+          assert files, "No schema or example JSON files found"
+          for path in files:
+              data = json.loads(path.read_text(encoding="utf-8"))
+              assert isinstance(data, dict), f"{path} must be a JSON object"
+          print(f"Validated {len(files)} JSON schema/example files.")
+          PY
+      - name: Build native Java package
+        run: make build-java
+      - name: Run continuum smoke example
+        run: |
+          make smoke
+          python - <<'PY'
+          from pathlib import Path
+
+          out = Path("/tmp/ces-continuum-smoke-output")
+          csvs = sorted(p for p in out.rglob("*.csv") if p.stat().st_size > 0)
+          assert csvs, f"Expected non-empty CSV outputs in {out}"
+          print(f"Continuum smoke produced {len(csvs)} non-empty CSV files.")
+          PY
+      - name: Run sustained overload smoke example
+        run: |
+          java -cp 'ces/target/ces-1.0.0.jar:ces/target/lib/*' \
+            fi.oulu.fcg.ces.Main --config examples/ces_sustained_overload_smoke.json
+          python - <<'PY'
+          from pathlib import Path
+
+          out = Path("/tmp/ces-sustained-overload-output")
+          csvs = sorted(p for p in out.rglob("*.csv") if p.stat().st_size > 0)
+          assert csvs, f"Expected non-empty CSV outputs in {out}"
+          print(f"Sustained overload smoke produced {len(csvs)} non-empty CSV files.")
+          PY
+
+  server-harness-smoke:
+    name: Physical server harness CLI smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run local separated FIFO pilot CLI smoke
+        run: |
+          SMOKE_OUT="$(mktemp -d)/pilot"
+          python tools/run_local_multicore_experiment.py \
+            --output "$SMOKE_OUT" \
+            --workers 1 2 --repetitions 1 \
+            --tasks 8 --workload scalar --size 131072 \
+            --arrival-interval 0.002 \
+            --scheduler separated --arrival-wait selector
+          python - "$SMOKE_OUT" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+          assert report["status"] == "SUCCESS", report
+          assert len(report["runs"]) == 2
+          for rel, expected in report["artifactSha256"].items():
+              actual = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+              assert actual == expected, f"SHA-256 mismatch for {rel}"
+          print("Local server harness pilot report and artifact hashes verified.")
+          PY
+      - name: Run canonical HTTP server harness CLI smoke
+        run: |
+          python - <<'PY'
+          import hashlib
+          import http.client
+          import json
+          import os
+          import socket
+          import subprocess
+          import sys
+
+          from tools.application_payloads import execute, fixture
+
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1", 0))
+              port = sock.getsockname()[1]
+
+          token = "ci-canonical-http-smoke-token"
+          env = dict(os.environ, CES_PHYSICAL_AGENT_TOKEN=token)
+          proc = subprocess.Popen(
+              [
+                  sys.executable,
+                  "tools/network/serve_canonical_http_agent.py",
+                  "--bind", "127.0.0.1",
+                  "--port", str(port),
+                  "--workload", "scalar",
+                  "--scale", "32768",
+                  "--workers", "2",
+              ],
+              stdout=subprocess.PIPE,
+              stderr=subprocess.PIPE,
+              text=True,
+              env=env,
+          )
+          try:
+              boot = json.loads(proc.stdout.readline())
+              assert boot["schema"] == "ces-canonical-http-agent/v1", boot
+              headers = {"X-CES-Agent-Token": token}
+              conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+              try:
+                  conn.request("GET", "/health", headers=headers)
+                  resp = conn.getresponse()
+                  health = json.loads(resp.read().decode("utf-8"))
+                  assert resp.status == 200 and health["workers"] == 2, (resp.status, health)
+
+                  body = fixture("scalar", 32768, seed=1)
+                  expected = execute("scalar", body)
+                  in_sha = hashlib.sha256(body).hexdigest()
+                  out_sha = hashlib.sha256(expected).hexdigest()
+                  conn.request(
+                      "POST",
+                      f"/task?workload=scalar&scale=32768&requestBytes={len(body)}&resultBytes={len(expected)}&containerBytes=0",
+                      body=body,
+                      headers={
+                          **headers,
+                          "Content-Length": str(len(body)),
+                          "X-CES-Payload-Mode": "application-v1",
+                          "X-CES-Task-Id": "1",
+                          "X-CES-Input-Sha256": in_sha,
+                          "X-CES-Expected-Checksum": out_sha,
+                      },
+                  )
+                  resp = conn.getresponse()
+                  actual = resp.read()
+                  assert resp.status == 200 and actual == expected
+                  assert resp.getheader("X-CES-Checksum") == out_sha
+
+                  conn.request("GET", "/collector-trace", headers=headers)
+                  resp = conn.getresponse()
+                  trace = json.loads(resp.read().decode("utf-8"))
+                  assert resp.status == 200 and len(trace["tasks"]) == 1
+                  assert trace["tasks"][0]["status"] == "SUCCESS"
+              finally:
+                  conn.close()
+              print("Canonical HTTP server harness CLI smoke verified.")
+          finally:
+              proc.terminate()
+              proc.wait(timeout=10)
+          PY
+
+  container-smoke:
+    name: Native simulation container build and smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Reclaim runner disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/local/.ghcup \
+            /usr/share/dotnet \
+            /opt/ghc
+      - uses: docker/setup-buildx-action@v4
+      - name: Build runtime-native image (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.simulation
+          target: runtime-native
+          load: true
+          push: false
+          build-args: |
+            CES_MAVEN_PROFILE=native
+          tags: ces-platform-sim:ci-smoke
+          cache-from: type=gha,scope=ces-ci-runtime-native
+          cache-to: type=gha,mode=max,scope=ces-ci-runtime-native
+      - name: Execute smoke simulation inside container
+        run: |
+          DATA_DIR="$(mktemp -d)"
+          chmod 777 "$DATA_DIR"
+          docker run --rm \
+            -v "$PWD/examples:/config:ro" \
+            -v "$DATA_DIR:/data" \
+            -e CES_CONFIG_FILE=/config/ces_continuum_smoke.json \
+            -e CES_CONTAINER_DATA_ROOT=/data \
+            ces-platform-sim:ci-smoke
+          python3 - "$DATA_DIR" <<'PY'
+          import sys
+          from pathlib import Path
+
+          out = Path(sys.argv[1]) / "ces_output" / "eval_final"
+          csvs = sorted(p for p in out.rglob("*.csv") if p.stat().st_size > 0)
+          assert csvs, f"Expected non-empty CSV outputs in {out}"
+          print(f"Container smoke produced {len(csvs)} non-empty CSV files in {out}.")
+          PY
