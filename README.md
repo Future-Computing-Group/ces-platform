@@ -50,12 +50,13 @@ CES is distributed under [GPL-3.0](LICENSE). It builds on EISim and the PureEdge
 ## Citation
 
 ```bibtex
-@article{do2026ces,
-  author  = {Do, Nam and Nayreed, Rezwan Ahmad and Kokkonen, Henna and Mehmood, Hassan and Truong, Vu and Lovén, Lauri},
-  title   = {{CES}: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum},
-  journal = {arXiv preprint arXiv:2611.41387},
-  year    = {2026},
-  doi     = {10.48550/arXiv.2611.41387},
-  url     = {https://arxiv.org/abs/2611.41387}
+@misc{do2026cesvalidatedreproduciblescalable,
+      title={CES: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud Continuum},
+      author={Nam Do and Rezwan Ahmad Nayreed and Henna Kokkonen and Hassan Mehmood and Vu Truong and Lauri Lovén},
+      year={2026},
+      eprint={2611.41387},
+      archivePrefix={arXiv},
+      primaryClass={cs.DC},
+      url={https://arxiv.org/abs/2611.41387},
 }
 ```
