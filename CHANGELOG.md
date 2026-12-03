@@ -1,0 +1,36 @@
+# Changelog
+
+This file records user-facing CES software releases in `ces-platform`.
+
+## [v1.0.0]
+
+### Added
+
+Initial public software release of CES (Continuum Ecosystem Simulator),
+corresponding to the simulator implementation published with the paper
+*CES: A Validated, Reproducible, and Scalable Simulator for the Edge-Cloud
+Continuum* (arXiv:2611.41387).
+
+- **Java simulation engine (`ces/`)**: JSON-configured discrete-event simulator
+  modeling devices, edge servers, cloud resources, static and temporal
+  directional links, shared-bandwidth and FIFO transfers, variable weighted
+  fluid sharing, calibrated worker lifecycles (`WorkerLifecycleExecutor`),
+  canonical HTTP response handling (`CanonicalHttpNodeExtension`), pricing
+  models (Fixed, Load-Proportional, Stackelberg, Lyapunov, DDPG), energy, and
+  operational carbon accounting.
+- **Core physical server harness (`tools/`)**: standard-library persistent FIFO
+  worker pool (`tools/local_concurrent_executor.py`,
+  `tools/server_timing/separated_local_executor.py`), deterministic real-input
+  workloads (`scalar`, `image`, `compression`, `object-retrieval`), fail-fast
+  Linux physical-core affinity verification, bounded component/poll-window
+  instrumentation, and the canonical full-payload HTTP server harness
+  (`tools/network/canonical_http_collector.py`,
+  `tools/network/serve_canonical_http_agent.py`).
+- **Experiment platform and web interface (`gui/`, `docker/`)**: FastAPI
+  backend with SQLite metadata and Redis/RQ job execution, React and TypeScript
+  scenario configuration and result inspection UI, local/Docker/SSH/OpenShift
+  adapters, and multi-stage native/CUDA container runtime (`Dockerfile.simulation`).
+- **Examples, schemas, and automated verification**: JSON schemas (`schemas/`),
+  smoke scenarios (`examples/ces_continuum_smoke.json`,
+  `examples/ces_sustained_overload_smoke.json`), documentation (`docs/`), and
+  GitHub Actions CI, CodeQL, dependency review, and container smoke workflows.
