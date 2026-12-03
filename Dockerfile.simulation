@@ -22,7 +22,7 @@ RUN mvn -P${CES_MAVEN_PROFILE} clean package -Dmaven.test.skip=true -B -ntp -Das
 FROM nvidia/cuda:11.6.2-runtime-ubuntu20.04@sha256:c534542d58408e1b217dc8b55035da22dea4bdcbaa26140c740b66eaa046826d AS cuda_runtime
 
 # Stage 2: Shared runtime environment
-FROM eclipse-temurin:17-jre-focal@sha256:d7ec0d23cc1675eb16a266af1d4f5d41db60260af3fcd81c42de2e6ed3dc4dba AS runtime_base
+FROM eclipse-temurin:19-jre-focal@sha256:4f646d9ba7737e089a937d7a40427f8757f366829a03937b37112e2db5264b54 AS runtime_base
 
 # Install Python and dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
