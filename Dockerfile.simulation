@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for the CES simulation engine
 
 # Stage 1: Build Java Project
-FROM maven:3.8.6-eclipse-temurin-17-focal@sha256:058bec37658bbf804ea61434c97dfdc23da50957e330bf696b18f73708f519cb AS builder
+FROM maven:3.9-eclipse-temurin-19-focal@sha256:72410474267d1230f4ed098a7d55e1bac7867497115f4d4075bcef0a5f0a5c88 AS builder
 WORKDIR /build
 ARG CES_MAVEN_PROFILE=native
 
