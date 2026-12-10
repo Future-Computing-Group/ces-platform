@@ -1176,3 +1176,16 @@ def test_forced_destination_tier_reaches_java_configuration():
 
     resolved = ConfigAdapter.from_dict(java)
     assert resolved.execution.forcedDestinationTier == "CLOUD"
+
+
+def test_unknown_load_pattern_is_rejected():
+    with pytest.raises(ValueError, match="bursty"):
+        ConfigAdapter.from_dict({"load_pattern": "bursty"})
+
+
+def test_named_load_pattern_is_materialised():
+    config = ConfigAdapter.from_dict({"load_pattern": "Burst", "duration": 10})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["loadPattern"]["pattern"] == "burst"
+    assert len(java["loadPattern"]["multipliers"]) == len(java["loadPattern"]["intervals"]) > 1
+    assert sum(java["loadPattern"]["intervals"]) == pytest.approx(600)

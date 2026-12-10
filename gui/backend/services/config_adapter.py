@@ -2034,29 +2034,14 @@ class ConfigAdapter:
             ConfigAdapter._parse_load_pattern_string(lp, str(java_lp))
         else:
             # Materialize named load patterns into concrete intervals/multipliers so
-            # Java always receives an actionable configuration.
-            try:
-                from services.stress_test_manager import (
-                    LoadPattern as StressLoadPattern,
-                    get_load_pattern_config,
-                )
+            # Java always receives an actionable configuration. An unknown name
+            # raises instead of running steady load under the requested label.
+            from services.stress_test_manager import get_load_pattern_config
 
-                duration_minutes = max(1, int(config.simulation.duration))
-                pattern_enum = StressLoadPattern(load_pattern)
-                pattern_cfg = get_load_pattern_config(pattern_enum, duration_minutes)
-
-                multipliers = (
-                    pattern_cfg.get("task_rate_multiplier")
-                    or pattern_cfg.get("multipliers")
-                    or []
-                )
-                intervals = pattern_cfg.get("intervals") or []
-                if multipliers and intervals and len(multipliers) == len(intervals):
-                    lp.multipliers = [float(m) for m in multipliers]
-                    lp.intervals = [float(i) for i in intervals]
-            except Exception:
-                # Keep pattern-only config if mapping fails; downstream defaults apply.
-                pass
+            duration_minutes = max(1, int(config.simulation.duration))
+            pattern_cfg = get_load_pattern_config(load_pattern, duration_minutes)
+            lp.multipliers = [float(m) for m in pattern_cfg["task_rate_multiplier"]]
+            lp.intervals = [float(i) for i in pattern_cfg["intervals"]]
 
         config.loadPattern = lp
 

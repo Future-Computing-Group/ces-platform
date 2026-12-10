@@ -90,10 +90,9 @@ def clear_pattern_presets_cache() -> None:
 def get_pattern_definition(pattern_name: str) -> Dict[str, Any]:
     normalized = (pattern_name or "steady").strip().lower()
     presets = get_pattern_presets()
-    if normalized in presets:
-        return {"name": normalized, **presets[normalized]}
-    # Safety fallback to steady if unknown
-    steady = presets.get("steady")
-    if not steady:
-        raise ValueError("Load pattern presets must define a 'steady' pattern")
-    return {"name": "steady", **steady}
+    if normalized not in presets:
+        raise ValueError(
+            f"Unknown load pattern {pattern_name!r}; expected one of: "
+            f"{', '.join(sorted(presets))}"
+        )
+    return {"name": normalized, **presets[normalized]}

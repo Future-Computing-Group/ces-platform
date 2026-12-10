@@ -528,14 +528,14 @@ class StressTestManager:
 stress_test_manager = StressTestManager()
 
 
-def get_load_pattern_config(pattern: LoadPattern, duration_minutes: int) -> Dict[str, Any]:
+def get_load_pattern_config(pattern: LoadPattern | str, duration_minutes: int) -> Dict[str, Any]:
     """
     Generate load pattern configuration for simulation.
 
     Returns parameters that can modify device behavior over time.
     """
     duration_seconds = max(1, int(duration_minutes) * 60)
-    definition = get_pattern_definition(pattern.value)
+    definition = get_pattern_definition(getattr(pattern, "value", pattern))
     multipliers = [float(m) for m in definition["multipliers"]]
 
     # Optional weights allow uneven phase durations while staying duration-scaled.

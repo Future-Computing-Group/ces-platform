@@ -10,6 +10,7 @@ import services.queue_manager as queue_manager
 import services.topology_service as topology_service
 from services.config_adapter import ConfigAdapter
 from services.configuration_resolver import resolve_configuration
+from services.load_pattern_registry import get_pattern_presets
 from services.database import (
     close_connection,
     get_metrics_timeseries,
@@ -877,6 +878,17 @@ class ConfigRequest(BaseModel):
         default=None,
         pattern=r"^[0-9a-f]{64}$",
     )
+
+    @field_validator("load_pattern")
+    @classmethod
+    def validate_load_pattern(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in get_pattern_presets():
+            raise ValueError(
+                f"Invalid load pattern: {v!r}. Must be one of: "
+                f"{', '.join(sorted(get_pattern_presets()))}"
+            )
+        return normalized
 
     @field_validator("pricing_model")
     @classmethod

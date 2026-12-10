@@ -217,3 +217,13 @@ def test_invalid_forced_destination_tier_is_rejected() -> None:
     payload["forced_destination_tier"] = "MOON"
 
     assert client.post("/api/config/generate", json=payload).status_code == 422
+
+
+def test_unknown_load_pattern_request_is_rejected() -> None:
+    payload = _payload()
+    payload["load_pattern"] = "bursty"
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "bursty" in response.text

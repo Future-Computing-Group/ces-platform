@@ -49,7 +49,7 @@ class StressTestCreateRequest(BaseModel):
     )
     load_pattern: str = Field(
         default="steady",
-        description="Load pattern: steady, ramp_up, ramp_down, burst, sawtooth, peak_hours, random"
+        description="Load pattern: steady, ramp_up, burst, sustained_overload, peak_hours"
     )
     seed: int = Field(default=42, description="Random seed for reproducibility")
     parallel_limit: int = Field(default=1, description="Max concurrent experiments")
@@ -97,9 +97,13 @@ async def create_stress_test(request: StressTestCreateRequest):
 
         # Parse load pattern
         try:
-            load_pattern = LoadPattern(request.load_pattern)
+            load_pattern = LoadPattern(request.load_pattern.strip().lower())
         except ValueError:
-            load_pattern = LoadPattern.STEADY
+            raise HTTPException(
+                400,
+                f"Invalid load pattern: {request.load_pattern}; expected one of: "
+                f"{', '.join(pattern.value for pattern in LoadPattern)}",
+            )
 
         # Create config
         config = StressTestConfig(
