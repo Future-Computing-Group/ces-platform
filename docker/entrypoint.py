@@ -1015,18 +1015,26 @@ def _ddpg_training_schedule(json_config: dict) -> dict:
     return schedule
 
 
-def _eval_is_complete(output_base: str) -> bool:
+def _eval_is_complete(output_base: str, expected_metadata: dict) -> bool:
     """
-    Return True if the eval_final output directory already contains results,
-    meaning the evaluation pass was previously completed successfully.
+    Return True if eval_final holds a completed evaluation of this run: its
+    metadata records completion with the expected values (seed, configuration
+    digest, model source) and a results CSV exists under it.
     """
     eval_output = Path(_append_stage_dir(output_base, "eval_final").rstrip("/"))
-    if not eval_output.exists():
+    try:
+        recorded = json.loads(
+            _round_output_metadata_path(output_base, "eval_final").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
         return False
-    # The Java simulation writes at least one CSV file to the output folder.
-    for _ in eval_output.glob("*.csv"):
-        return True
-    return False
+    if not isinstance(recorded, dict) or recorded.get("status") != "completed":
+        return False
+    if not _metadata_matches(recorded, expected_metadata):
+        return False
+    return any(_is_simulation_csv(path.name) for path in eval_output.rglob("*.csv"))
 
 
 def _run_json_stage(
@@ -1658,9 +1666,15 @@ def _run_json_config_mode(config: dict) -> int:
         eval_out_base = json_config.get("paths", {}).get(
             "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
         )
-        if _eval_is_complete(eval_out_base):
+        eval_identity = {
+            "seed": eval_seed,
+            "config_sha256": config_sha256,
+            "model_source": model_src,
+        }
+        if _eval_is_complete(eval_out_base, eval_identity):
             print(
-                f"RESUME: eval_final already complete (CSV found in {eval_out_base}eval_final/). Skipping.",
+                f"RESUME: eval_final already complete for this configuration and seed "
+                f"({eval_out_base}eval_final/). Skipping.",
                 flush=True,
             )
             return exit_code
@@ -1682,6 +1696,20 @@ def _run_json_config_mode(config: dict) -> int:
         if exit_code != 0:
             print(f"Evaluation failed with exit code {exit_code}", flush=True)
         else:
+            _write_round_output_metadata(
+                eval_out_base,
+                "eval_final",
+                {
+                    **eval_identity,
+                    "status": "completed",
+                    "stage_dir": "eval_final",
+                    "pricing_model": pricing,
+                    "entrypoint_version": ENTRYPOINT_VERSION,
+                    "updated_utc": _time.strftime(
+                        "%Y-%m-%dT%H:%M:%SZ", _time.gmtime()
+                    ),
+                },
+            )
             print("Evaluation completed successfully.", flush=True)
 
     # Final summary

@@ -5,6 +5,7 @@ Tests the critical configuration conversion functions that determine
 which pricing model and execution mode the Java simulation receives.
 """
 
+import copy
 import pytest
 import json
 import os
@@ -617,15 +618,51 @@ class TestDdpgResumeAndEval:
         assert entrypoint._run_json_config_mode(config) == 0
         assert observed_seeds == [777]
 
-    def test_eval_is_complete_detects_existing_csv(self, tmp_path):
+    def test_eval_is_complete_requires_recorded_completion(self, tmp_path):
         output_base = str(tmp_path / "outputs") + "/"
-        eval_dir = tmp_path / "outputs" / "eval_final"
+        eval_dir = tmp_path / "outputs" / "eval_final" / "timestamp"
         eval_dir.mkdir(parents=True)
-        assert not _eval_is_complete(output_base)
+        expected = {"seed": 142, "config_sha256": "abc"}
+        assert not _eval_is_complete(output_base, expected)
 
         (eval_dir / "Sequential_simulation.csv").write_text("done")
+        assert not _eval_is_complete(output_base, expected)
 
-        assert _eval_is_complete(output_base)
+        entrypoint._write_round_output_metadata(
+            output_base, "eval_final", {"status": "completed", **expected}
+        )
+        assert _eval_is_complete(output_base, expected)
+        assert not _eval_is_complete(output_base, {**expected, "seed": 143})
+
+    def test_completed_evaluation_is_skipped_only_for_the_same_run(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(
+            entrypoint, "_use_direct_json_config", lambda cfg: copy.deepcopy(cfg)
+        )
+        checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "actor.zip").write_text("actor")
+        runs = []
+
+        def fake_run_java(args):
+            cfg = json.loads(Path(args[-1]).read_text())
+            runs.append(cfg["simulation"]["seed"])
+            out = Path(cfg["paths"]["outputFolder"]) / "timestamp"
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "Sequential_simulation.csv").write_text("done")
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_java", fake_run_java)
+
+        config = self._make_config(tmp_path, mode="eval")
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert runs == [142]
+
+        config["simulation"]["evaluationSeed"] = 500
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert runs == [142, 500]
 
     def test_ddpg_train_disables_savelog_and_cleans_up_files(
         self, tmp_path, monkeypatch
