@@ -5,6 +5,8 @@ permissions:
 
 on:
   workflow_dispatch:
+  # The release workflow runs these smoke jobs before publishing a runtime.
+  workflow_call:
   push:
     branches:
       - main
@@ -46,7 +48,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - name: Validate JSON schemas and example configs
+      - name: Parse JSON schemas and example configs
         run: |
           python - <<'PY'
           import json
@@ -57,7 +59,7 @@ jobs:
           for path in files:
               data = json.loads(path.read_text(encoding="utf-8"))
               assert isinstance(data, dict), f"{path} must be a JSON object"
-          print(f"Validated {len(files)} JSON schema/example files.")
+          print(f"Parsed {len(files)} JSON schema/example files as objects.")
           PY
       - name: Build native Java package
         run: make build-java
