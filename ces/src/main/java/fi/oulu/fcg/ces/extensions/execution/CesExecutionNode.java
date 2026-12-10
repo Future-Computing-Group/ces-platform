@@ -557,6 +557,9 @@ public class CesExecutionNode extends LocationAwareNode {
     }
 
     protected void startExecution(Task task) {
+        // Settle shared progress at the old rate before this task changes it.
+        if (sharedCpuCapacity > 0)
+            advanceSharedCpu();
         if (executionExtension == null
                 && (availableCores <= 0 || task.getWorkingRamInMBytes() > availableWorkingMemoryMB()))
             throw new IllegalStateException("Dispatch without CPU/RAM capacity");
