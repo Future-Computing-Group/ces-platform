@@ -784,6 +784,34 @@ class TestDdpgResumeAndEval:
         assert seen[0]["infrastructure"]["topology"] == "D"
         assert seen[0]["pricing"]["model"] == "DDPG"
 
+    def test_execution_train_false_without_mode_runs_evaluation_only(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path)
+        config["execution"] = {"train": False, "iterations": 3}
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "actor.zip").write_text("actor")
+        seen = self._capture_java(monkeypatch)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert [cfg["execution"]["train"] for cfg in seen] == [False]
+
+    def test_explicit_mode_takes_precedence_over_execution_train(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="eval")
+        config["execution"]["train"] = True
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "actor.zip").write_text("actor")
+        seen = self._capture_java(monkeypatch)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert [cfg["execution"]["train"] for cfg in seen] == [False]
+
     def test_flat_legacy_config_is_still_converted(self):
         assert not entrypoint._is_structured_config(
             {"topology": "C", "pricing_model": "DDPG", "seed": 1}

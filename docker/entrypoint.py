@@ -1069,17 +1069,15 @@ def _run_json_config_mode(config: dict) -> int:
         json_config = _convert_to_json_config(config)
         print(f"Config format: legacy flat dict (converted to JSON)", flush=True)
 
-    # Extract action/mode — handle both flat and nested formats
+    # Extract action/mode (flat and nested formats). Without an
+    # explicit mode, execution.train=false selects evaluation only.
+    execution_section = (
+        config.get("execution") if isinstance(config.get("execution"), dict) else {}
+    )
+    default_action = "eval" if execution_section.get("train") is False else "both"
     action = config.get(
         "action",
-        config.get(
-            "execution_mode",
-            (
-                config.get("execution", {}).get("mode", "both")
-                if isinstance(config.get("execution"), dict)
-                else "both"
-            ),
-        ),
+        config.get("execution_mode", execution_section.get("mode", default_action)),
     )
 
     if action not in ("train", "eval", "both"):
