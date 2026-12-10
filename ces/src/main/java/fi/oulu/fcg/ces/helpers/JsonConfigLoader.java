@@ -1753,7 +1753,7 @@ public class JsonConfigLoader {
             JsonObject appObj = apps.get(i).getAsJsonObject();
             String type = appObj.get("type").getAsString();
             double rate = appObj.get("rate").getAsDouble();
-            int usagePercentage = appObj.get("usagePercentage").getAsInt();
+            double usagePercentage = appObj.get("usagePercentage").getAsDouble();
             double latency = appObj.get("latency").getAsDouble();
             long containerSizeMin = (long) (8000 * appObj.get("containerSizeMin").getAsDouble());
             long containerSizeMax = (long) (8000 * appObj.get("containerSizeMax").getAsDouble());
@@ -1768,6 +1768,8 @@ public class JsonConfigLoader {
                     containerSizeMin, containerSizeMax, requestSizeMin, requestSizeMax,
                     resultRatioMin, resultRatioMax, taskLength));
         }
+        Shares.requireHundred(SimulationParameters.applicationList.stream()
+                .mapToDouble(Application::getUsagePercentage).toArray(), "applications usagePercentage");
     }
 
     /** Validate and materialize an immutable replay trace after applications. */

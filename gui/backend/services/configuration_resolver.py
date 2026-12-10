@@ -12,6 +12,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import math
 import random
 import statistics
 from typing import Any, Mapping
@@ -383,10 +384,10 @@ def _apply_workload_calibration(config: SimConfig) -> None:
 
     CES models ``mips`` per CPU core. The offered load therefore uses the sum
     of ``mips * cores`` across the exact resolved Edge nodes. Application
-    device counts mirror ``CesTaskGenerator``: all but the final application
-    receive ``int(usagePercentage) * devices // 100`` devices (the Java loader
-    reads the percentage as an integer) and the final application receives
-    the remaining devices.
+    device counts mirror ``CesTaskGenerator``: the devices are split by the
+    usage percentages with the largest-remainder method (each application
+    gets the floor of its quota and the remaining devices go to the largest
+    fractional parts, ties to the earlier application).
     """
     calibration = config.workloadCalibration
     calibration.mode = calibration.mode.upper()
@@ -415,19 +416,20 @@ def _apply_workload_calibration(config: SimConfig) -> None:
 
     if not config.applications:
         raise ValueError("At least one application is required for load calibration")
-    remaining_devices = config.infrastructure.deviceCount
-    device_counts: dict[str, int] = {}
-    for index, application in enumerate(config.applications):
-        if index == len(config.applications) - 1:
-            count = remaining_devices
-        else:
-            count = (
-                int(application.usagePercentage) * config.infrastructure.deviceCount // 100
-            )
-            if count > remaining_devices:
-                raise ValueError("Application usage percentages over-allocate Edge devices")
-        device_counts[application.name] = count
-        remaining_devices -= count
+    shares = [float(application.usagePercentage) for application in config.applications]
+    if any(not math.isfinite(share) or share < 0 for share in shares) or abs(
+        sum(shares) - 100.0
+    ) > 1e-6:
+        raise ValueError("Application usage percentages must be non-negative and sum to 100")
+    devices = config.infrastructure.deviceCount
+    quotas = [devices * share / 100.0 for share in shares]
+    counts = [math.floor(quota) for quota in quotas]
+    order = sorted(range(len(quotas)), key=lambda i: (-(quotas[i] - counts[i]), i))
+    for index in order[: devices - sum(counts)]:
+        counts[index] += 1
+    device_counts = {
+        application.name: count for application, count in zip(config.applications, counts)
+    }
 
     def offered_mi_per_second() -> float:
         return sum(

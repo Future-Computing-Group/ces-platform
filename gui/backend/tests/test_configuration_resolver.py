@@ -314,14 +314,24 @@ def test_grid_coverage_defaults_to_edge_datacentre_coverage() -> None:
     assert len(grid) == len(get_AP_locations_hex(1100, 1100, 48))
 
 
-def test_calibration_device_counts_truncate_usage_like_the_simulator() -> None:
-    # The Java loader reads usagePercentage as an int and the task generator
-    # assigns int(usage) * devices / 100 devices to every application but the last.
+@pytest.mark.parametrize(
+    ("devices", "shares", "expected"),
+    [
+        (1000, {"a": 65.4, "b": 34.6}, {"a": 654, "b": 346}),
+        # Quotas 501.5, 200.6 and 300.9: the two remaining devices go to c, then b.
+        (1003, {"a": 50, "b": 20, "c": 30}, {"a": 501, "b": 201, "c": 301}),
+    ],
+)
+def test_calibration_device_counts_use_the_simulators_largest_remainder(
+    devices: int, shares: dict[str, float], expected: dict[str, int]
+) -> None:
+    # The task generator splits the devices between applications by their usage
+    # percentages with the largest-remainder method.
     request = _homogeneous_request(5)
-    request["device_count"] = 1000
+    request["device_count"] = devices
     request["applications"] = [
-        {"name": "a", "usagePercentage": 65.4, "taskLength": 2000},
-        {"name": "b", "usagePercentage": 34.6, "taskLength": 2000},
+        {"name": name, "usagePercentage": share, "taskLength": 2000}
+        for name, share in shares.items()
     ]
     calibration = resolve_configuration(request).java_config["workloadCalibration"]
-    assert calibration["applicationDeviceCounts"] == {"a": 650, "b": 350}
+    assert calibration["applicationDeviceCounts"] == expected

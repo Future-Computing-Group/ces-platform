@@ -1069,6 +1069,25 @@ public class JsonConfigLoaderTest {
         }
     }
 
+    private static String application(String type, String usagePercentage) {
+        return "{\"type\":\"" + type + "\",\"rate\":1.0,\"usagePercentage\":" + usagePercentage
+                + ",\"latency\":1.0,\"containerSizeMin\":0,\"containerSizeMax\":0,\"requestSizeMin\":1,"
+                + "\"requestSizeMax\":2,\"resultRatioMin\":0.1,\"resultRatioMax\":0.2,\"taskLength\":1000}";
+    }
+
+    @Test
+    public void fractionalApplicationSharesAreKept() {
+        loader.loadFromString("{\"applications\":[" + application("a", "12.5") + "," + application("b", "87.5") + "]}");
+        assertEquals(12.5, SimulationParameters.applicationList.get(0).getUsagePercentage(), 0.0);
+        assertEquals(87.5, SimulationParameters.applicationList.get(1).getUsagePercentage(), 0.0);
+        try {
+            loader.loadFromString("{\"applications\":[" + application("a", "50") + "," + application("b", "40") + "]}");
+            fail("Expected usage percentages summing to 90 to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("applications"));
+        }
+    }
+
     @Test
     public void testLoadApplications() {
         String json = "{" +

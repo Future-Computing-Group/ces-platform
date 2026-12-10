@@ -82,10 +82,10 @@ public class CesTaskGenerator extends TaskGenerator {
 		int devicesCount = devicesList.size();
 
 		// Browse all applications
+		int[] devicesPerApplication = applicationDeviceCounts(devicesCount);
 		for (int app = 0; app < SimulationParameters.applicationList.size() - 1; app++) {
 			// Get the number of devices that use the current application
-			int numberOfDevices = (int) SimulationParameters.applicationList.get(app).getUsagePercentage()
-					* devicesCount / 100;
+			int numberOfDevices = devicesPerApplication[app];
 
 			for (int i = 0; i < numberOfDevices; i++) {
 				// Pickup a random application type for every device
@@ -104,6 +104,16 @@ public class CesTaskGenerator extends TaskGenerator {
 			generateTasksForDevice(devicesList.get(j), SimulationParameters.applicationList.size() - 1);
 
 		return this.getTaskList();
+	}
+
+	/**
+	 * Splits the task-generating devices between the applications by their usage
+	 * percentages with the largest-remainder method.
+	 */
+	static int[] applicationDeviceCounts(int devicesCount) {
+		return fi.oulu.fcg.ces.helpers.Shares.largestRemainder(SimulationParameters.applicationList.stream()
+				.mapToDouble(fi.oulu.fcg.ces.core.taskgenerator.Application::getUsagePercentage).toArray(),
+				devicesCount);
 	}
 
 	protected void generateTasksForDevice(ComputingNode dev, int app) {
