@@ -1839,6 +1839,10 @@ public class JsonConfigLoader {
 		SimulationParameters.deployOrchestrators = orch.has("deployment")
 				? orch.get("deployment").getAsString().trim().toUpperCase()
 				: "EDGE";
+		if (!Set.of("CLOUD", "EDGE", "MIST").contains(SimulationParameters.deployOrchestrators)) {
+			throw new IllegalArgumentException("orchestration.deployment must be CLOUD, EDGE or MIST, got '"
+					+ SimulationParameters.deployOrchestrators + "'");
+		}
 
         if (orch.has("architectures")) {
             JsonArray archs = orch.getAsJsonArray("architectures");

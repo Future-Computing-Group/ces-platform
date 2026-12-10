@@ -166,8 +166,9 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 	 */
 	public void setAsOrchestrator(boolean isOrchestrator) {
 		this.isOrchestrator = isOrchestrator;
-		this.orchestrator = this; 
-	} 
+		if (isOrchestrator)
+			this.orchestrator = this;
+	}
 
 	/**
 	 * Sets the node that orchestrates the tasks on behalf of this one. Used only

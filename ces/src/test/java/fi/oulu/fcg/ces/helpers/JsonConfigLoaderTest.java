@@ -362,6 +362,22 @@ public class JsonConfigLoaderTest {
 		assertEquals("MIST", SimulationParameters.deployOrchestrators);
 	}
 
+	@Test
+	public void testUnknownOrchestratorDeploymentIsRejected() {
+		for (String deployment : new String[] {"EGDE", ""}) {
+			try {
+				loader.loadFromString("{\"orchestration\":{\"deployment\":\"" + deployment + "\"}}");
+				fail("deployment '" + deployment + "' was accepted");
+			} catch (IllegalArgumentException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("orchestration.deployment"));
+			}
+		}
+		for (String deployment : new String[] {"cloud", "Edge", "MIST"}) {
+			loader.loadFromString("{\"orchestration\":{\"deployment\":\"" + deployment + "\"}}");
+			assertEquals(deployment.toUpperCase(), SimulationParameters.deployOrchestrators);
+		}
+	}
+
     @Test(expected = IllegalArgumentException.class)
     public void testCloudPriceOutsideRangeFailsFast() {
 		JsonConfigLoader.load("{\"infrastructure\":{\"cloud\":{\"count\":1,\"priceAction\":1.1}}}");
