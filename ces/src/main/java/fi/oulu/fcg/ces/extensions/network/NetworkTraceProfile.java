@@ -93,6 +93,43 @@ public final class NetworkTraceProfile {
         return bandwidthSamplesBitsPerSecond[indexAt(simulationSeconds)];
     }
 
+    /** Bits a link following this trace carries over [start, end], split at sample boundaries. */
+    public double bitsBetween(double start, double end) {
+        double bits = 0.0;
+        for (double t = start; t < end; ) {
+            double next = Math.min(end, sampleEnd(t));
+            bits += bandwidthAt(t) * (next - t);
+            t = next;
+        }
+        return bits;
+    }
+
+    /** Seconds from start until a link following this trace has carried the given bits. */
+    public double secondsToServe(double start, double bits) {
+        double t = start;
+        double remaining = bits;
+        while (true) {
+            double rate = bandwidthAt(t);
+            double next = sampleEnd(t);
+            if (remaining <= rate * (next - t)) {
+                return t + remaining / rate - start;
+            }
+            remaining -= rate * (next - t);
+            t = next;
+        }
+    }
+
+    // End of the sample in force at t; HOLD_LAST holds its last sample forever.
+    private double sampleEnd(double t) {
+        long slot = Math.max(0L, (long) Math.floor(t / updateIntervalSeconds));
+        if (replayMode == ReplayMode.HOLD_LAST
+                && (long) realizedOffset + slot >= latencySamplesSeconds.length - 1L) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double end = (slot + 1) * updateIntervalSeconds;
+        return end > t ? end : end + updateIntervalSeconds;
+    }
+
     @Override
     public String toString() {
         return "NetworkTraceProfile{" + "samples=" + sampleCount()

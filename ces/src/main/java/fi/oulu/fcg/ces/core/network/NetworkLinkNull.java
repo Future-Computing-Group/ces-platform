@@ -17,10 +17,6 @@ public class NetworkLinkNull extends NetworkLink {
 		return ComputingNode.NULL;
 	}
 
-	protected double getBandwidth(double remainingTasksCount) {
-		return 0;
-	}
-
 	public double getUsedBandwidth() {
 		return 0;
 	}

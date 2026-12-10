@@ -39,6 +39,24 @@ public class NetworkTraceProfileTest {
     }
 
     @Test
+    public void capacityIsIntegratedAcrossSampleBoundaries() {
+        NetworkTraceProfile profile = new NetworkTraceProfile(
+                1.0, NetworkTraceProfile.ReplayMode.HOLD_LAST, 0,
+                new double[] {0.0, 0.0}, new double[] {10.0, 100.0});
+        assertEquals(10.0, profile.bitsBetween(0.0, 1.0), 1e-12);
+        assertEquals(55.0, profile.bitsBetween(0.5, 1.5), 1e-12);
+        assertEquals(1000.0, profile.bitsBetween(5.0, 15.0), 1e-9);
+        assertEquals(1.05, profile.secondsToServe(0.0, 15.0), 1e-12);
+        assertEquals(10.0, profile.secondsToServe(5.0, 1000.0), 1e-9);
+
+        NetworkTraceProfile loop = new NetworkTraceProfile(
+                1.0, NetworkTraceProfile.ReplayMode.LOOP, 1,
+                new double[] {0.0, 0.0}, new double[] {10.0, 100.0});
+        assertEquals(220.0, loop.bitsBetween(0.0, 4.0), 1e-12);
+        assertEquals(2.05, loop.secondsToServe(0.0, 115.0), 1e-12);
+    }
+
+    @Test
     public void rejectsUnpairedOrNonPhysicalSamples() {
         expectIllegalArgument(() -> new NetworkTraceProfile(
                     10.0, NetworkTraceProfile.ReplayMode.LOOP, 0,

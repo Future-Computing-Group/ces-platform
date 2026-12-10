@@ -228,6 +228,41 @@ public class NetworkLinkTimingTest {
         assertEquals(2.1, link.completionClock(second) - 0.9, 1e-12);
     }
 
+    private static fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile tenThenHundred() {
+        return new fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile(1.0,
+                fi.oulu.fcg.ces.extensions.network.NetworkTraceProfile.ReplayMode.HOLD_LAST, 0,
+                new double[] {0.0, 0.0}, new double[] {10.0, 100.0});
+    }
+
+    @Test
+    public void traceIntervalIsServedAtTheSampleInForceDuringIt() {
+        SimulationParameters.realisticNetworkModel = true;
+        PureEdgeSim simulation = new PureEdgeSim();
+        RecordingLink link = new RecordingLink(simulation, 1.0);
+        link.setTraceProfile(tenThenHundred());
+        DefaultTask task = new DefaultTask(1);
+        link.addTransfer(new TransferProgress(task, 15.0, TransferProgress.Type.TASK));
+        simulation.start();
+        // [0,1) carries 10 bits at 10 bit/s; the remaining 5 bits finish in [1,2).
+        assertEquals(2.0, link.completionClock, 1e-12);
+        assertEquals(2.0, task.getActualNetworkTime(), 1e-12);
+    }
+
+    @Test
+    public void fifoTransferFollowsTraceSamplesDuringService() {
+        SimulationParameters.realisticNetworkModel = true;
+        CesSimulationParameters.networkServiceDiscipline = "FIFO_TRANSFER";
+        PureEdgeSim simulation = new PureEdgeSim();
+        RecordingLink link = new RecordingLink(simulation, 1.0);
+        link.setTraceProfile(tenThenHundred());
+        DefaultTask task = new DefaultTask(1);
+        link.addTransfer(new TransferProgress(task, 15.0, TransferProgress.Type.TASK));
+        simulation.start();
+        // 10 bits at 10 bit/s, then 5 bits at 100 bit/s: 1 + 0.05 s.
+        assertEquals(1.05, link.completionClock, 1e-12);
+        assertEquals(1.05, task.getActualNetworkTime(), 1e-12);
+    }
+
     private static final class RecordingLink extends NetworkLink {
         private double completionClock = Double.NaN;
         private final java.util.Map<Integer, Double> completionClocks = new java.util.HashMap<>();

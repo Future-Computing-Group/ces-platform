@@ -89,7 +89,7 @@ public class NetworkLink extends SimEntity {
 
 	public double getLatency() {
 		return traceProfile.isEnabled()
-				? traceProfile.latencyAt(simulationManager.getSimulation().clock()) : latency;
+				? traceProfile.latencyAt(simulation.clock()) : latency;
 	}
 
 	public NetworkLink setLatency(double latency) {
@@ -118,7 +118,7 @@ public class NetworkLink extends SimEntity {
 
 	protected double currentBandwidth() {
 		return traceProfile.isEnabled()
-				? traceProfile.bandwidthAt(simulationManager.getSimulation().clock()) : bandwidth;
+				? traceProfile.bandwidthAt(simulation.clock()) : bandwidth;
 	}
 
 	/**
@@ -174,7 +174,8 @@ public class NetworkLink extends SimEntity {
 			throw new IllegalArgumentException("network progress interval must be finite and non-negative");
 		}
 		usedBandwidth = 0;
-		double allocatedBandwidth = getBandwidth(transferProgressList.size());
+		double capacity = intervalCapacity(elapsedSeconds);
+		double allocatedBandwidth = capacity / Math.max(1, transferProgressList.size());
 		boolean variable = "VARIABLE_WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline);
 		boolean weighted = variable || "WEIGHTED_FLUID".equals(CesSimulationParameters.networkServiceDiscipline);
 		double firstWeight = variable ? busyPeriodFirstFlowWeight : CesSimulationParameters.networkFirstFlowWeight;
@@ -190,15 +191,20 @@ public class NetworkLink extends SimEntity {
 			usedBandwidth += transfer.getRemainingFileSize();
 
 			transfer.setCurrentBandwidth(weighted
-					? currentBandwidth() * (transfer == weightedLeader ? firstWeight : 1.0) / totalWeight
+					? capacity * (transfer == weightedLeader ? firstWeight : 1.0) / totalWeight
 					: allocatedBandwidth);
 			updateTransfer(transfer, elapsedSeconds);
 		}
 		if (transferProgressList.isEmpty()) weightedLeader = null;
 	}
 
-	protected double getBandwidth(double remainingTasksCount) {
-		return (currentBandwidth() / (remainingTasksCount > 0 ? remainingTasksCount : 1));
+	// Mean capacity over the interval that ends now, so a trace interval is served
+	// at the samples in force during it rather than at the sample at its end.
+	private double intervalCapacity(double elapsedSeconds) {
+		if (!traceProfile.isEnabled() || elapsedSeconds <= 0.0)
+			return currentBandwidth();
+		double now = simulation.clock();
+		return traceProfile.bitsBetween(now - elapsedSeconds, now) / elapsedSeconds;
 	}
 
 	protected void updateTransfer(TransferProgress transfer, double elapsedSeconds) {
@@ -348,11 +354,14 @@ public class NetworkLink extends SimEntity {
 		if (bits < 0.0 || !Double.isFinite(bits)) {
 			throw new IllegalStateException("FIFO chunk transfer size is invalid");
 		}
-		transfer.setCurrentBandwidth(capacity);
+		// A trace may change capacity while the chunk is in service.
+		double seconds = traceProfile.isEnabled()
+				? traceProfile.secondsToServe(simulation.clock(), bits) : bits / capacity;
+		transfer.setCurrentBandwidth(seconds > 0.0 ? bits / seconds : capacity);
 		fifoChunkScheduled = true;
 		scheduled = true;
 		usedBandwidth = capacity;
-		schedule(this, bits / capacity, FINISH_FIFO_CHUNK, new ChunkService(transfer, bits));
+		schedule(this, seconds, FINISH_FIFO_CHUNK, new ChunkService(transfer, bits));
 	}
 
 	private void finishFifoChunk(ChunkService chunk) {
