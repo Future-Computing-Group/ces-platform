@@ -179,6 +179,20 @@ public class CesComputingNodesGenerator extends ComputingNodesGenerator {
 		if (batteryPowered && (initialBatteryLevel <= 0 || initialBatteryLevel > 100)) {
 			throw new IllegalArgumentException("initialBatteryLevel must be in (0, 100] for battery-powered devices");
 		}
+
+		boolean mobile = spec.has("mobility") ? spec.get("mobility").getAsBoolean() : true;
+		double speed = spec.has("speed") ? spec.get("speed").getAsDouble() : 1.1;
+		double minPause = spec.has("minPauseDuration") ? spec.get("minPauseDuration").getAsDouble() : 60;
+		double maxPause = spec.has("maxPauseDuration") ? spec.get("maxPauseDuration").getAsDouble() : 300;
+		double minMob = spec.has("minMobilityDuration") ? spec.get("minMobilityDuration").getAsDouble() : 60;
+		double maxMob = spec.has("maxMobilityDuration") ? spec.get("maxMobilityDuration").getAsDouble() : 300;
+		if (minPause < 0 || maxPause < minPause) {
+			throw new IllegalArgumentException("Device mobility must satisfy 0 <= minPauseDuration <= maxPauseDuration");
+		}
+		if (minMob < 0 || maxMob < minMob) {
+			throw new IllegalArgumentException(
+					"Device mobility must satisfy 0 <= minMobilityDuration <= maxMobilityDuration");
+		}
 		
 		try {
 			Constructor<?> dcConstructor = computingNodeClass.getConstructor(SimulationManager.class, double.class,
@@ -206,13 +220,6 @@ public class CesComputingNodesGenerator extends ComputingNodesGenerator {
 					SimulationParameters.simulationMapLength);
 			
 			computingNode.setType(SimulationParameters.TYPES.EDGE_DEVICE);
-
-			boolean mobile = spec.has("mobility") ? spec.get("mobility").getAsBoolean() : true;
-			double speed = spec.has("speed") ? spec.get("speed").getAsDouble() : 1.1;
-			double minPause = spec.has("minPauseDuration") ? spec.get("minPauseDuration").getAsDouble() : 60;
-			double maxPause = spec.has("maxPauseDuration") ? spec.get("maxPauseDuration").getAsDouble() : 300;
-			double minMob = spec.has("minMobilityDuration") ? spec.get("minMobilityDuration").getAsDouble() : 60;
-			double maxMob = spec.has("maxMobilityDuration") ? spec.get("maxMobilityDuration").getAsDouble() : 300;
 
 			Constructor<?> mobilityConstructor = mobilityModelClass.getConstructor(SimulationManager.class, Location.class);
 			MobilityModel mobilityModel = ((MobilityModel) mobilityConstructor.newInstance(simulationManager,
