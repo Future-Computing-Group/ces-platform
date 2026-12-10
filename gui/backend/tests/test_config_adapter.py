@@ -1157,3 +1157,13 @@ def test_invalid_network_energy_fails_before_execution(energy):
         ConfigAdapter.from_dict(
             {"version": "1.0", "simulation": {}, "network": {"energy": energy}}
         )
+
+
+def test_topology_server_classes_must_cover_every_server_exactly():
+    config = SimConfig()
+    servers = [(0.0, 0.0), (10.0, 0.0)]
+    with pytest.raises(ValueError, match="2 servers"):
+        ConfigAdapter.from_topology_data(
+            config, coords=servers, servers=servers, connections=[],
+            server_classes=["A", "B", "C"],
+        )

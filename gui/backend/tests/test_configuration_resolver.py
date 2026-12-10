@@ -280,3 +280,25 @@ def test_calibration_rejects_servers_without_capacity() -> None:
     config.infrastructure.nodes = [TopologyNode(id="server-0", x=0, y=0, type="SERVER")]
     with pytest.raises(ValueError, match="unresolved compute capacity"):
         _apply_workload_calibration(config)
+
+
+def test_reference_heterogeneous_counts_match_the_resolved_servers() -> None:
+    request = _homogeneous_request(50)
+    request["heterogeneous"] = True
+    config = resolve_configuration(request).java_config
+    servers = [
+        node["serverClass"] for node in config["infrastructure"]["nodes"]
+        if node["type"] == "SERVER"
+    ]
+    classes = config["infrastructure"]["serverClasses"]
+    assert len(servers) == 50
+    assert {name: servers.count(name) for name in classes} == {
+        name: spec["count"] for name, spec in classes.items()
+    }
+
+
+def test_heterogeneous_request_without_reference_specs_is_rejected() -> None:
+    request = _homogeneous_request(30)
+    request["heterogeneous"] = True
+    with pytest.raises(ValueError, match="hetero_configs"):
+        resolve_configuration(request)

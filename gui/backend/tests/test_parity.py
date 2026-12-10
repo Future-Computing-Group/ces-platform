@@ -456,10 +456,10 @@ class TestHeterogeneousServerClasses:
         assert sc["B"]["mips"] == 19048
         assert sc["C"]["idleConsumption"] == 80
 
-    def test_server_class_cycling_through_nodes(self):
+    def test_server_class_sequence_assigned_in_server_order(self):
         """
-        When server_classes=['A','B','C'] are supplied to from_topology_data,
-        server class assignment must cycle through A→B→C→A→… .
+        from_topology_data assigns one class per server, in server order;
+        a sequence of another length is rejected instead of wrapping.
         """
         coords, servers, connections = topo_gen.generate_topology(
             width=1100, length=1100, coverage=48,
@@ -473,18 +473,18 @@ class TestHeterogeneousServerClasses:
             "B": ServerSpec(cores=15, mips=19048),
             "C": ServerSpec(cores=10, mips=14286),
         }
+        sequence = ["A", "A", "B", "B", "B", "C"]
         ConfigAdapter.from_topology_data(
             config, coords=coords, servers=servers, connections=connections,
-            server_classes=["A", "B", "C"],
+            server_classes=sequence,
         )
 
-        server_classes_assigned = [
-            n.serverClass for n in _server_nodes(config)
-        ]
-        expected_cycle = ["A", "B", "C", "A", "B", "C"]
-        assert server_classes_assigned == expected_cycle, (
-            f"Expected cycling {expected_cycle}, got {server_classes_assigned}"
-        )
+        assert [n.serverClass for n in _server_nodes(config)] == sequence
+        with pytest.raises(ValueError, match="3 entries for 6 servers"):
+            ConfigAdapter.from_topology_data(
+                config, coords=coords, servers=servers, connections=connections,
+                server_classes=["A", "B", "C"],
+            )
 
     def test_homogeneous_baseline_class(self):
         """Homogeneous configs create a single 'baseline' class for all servers."""

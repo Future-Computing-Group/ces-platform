@@ -1351,8 +1351,10 @@ def _load_heter_server_configs() -> dict:
 def _load_hetero_server_specs(n_servers: int) -> dict:
     """Load heterogeneous server specs for a given server count.
 
-    Looks up ``server_specs_<n>`` in the reference config. Falls back to the
-    nearest available count if the exact key is missing.
+    Looks up ``server_specs_<n>`` in the reference config. A count without a
+    reference spec is rejected: the class counts of another size would not
+    sum to ``n_servers`` and its per-server capacity would break the
+    constant-aggregate-capacity design.
     """
     cfg = _load_heter_server_configs()
     key = f"server_specs_{n_servers}"
@@ -1360,12 +1362,14 @@ def _load_hetero_server_specs(n_servers: int) -> dict:
         return cfg[key]
     if not any(k.startswith("server_specs_") for k in cfg):
         return _fallback_heterogeneous_specs(n_servers)
-    # Fallback: nearest available server_specs_*
     available = sorted(
         int(k.split("_")[-1]) for k in cfg if k.startswith("server_specs_")
     )
-    nearest = min(available, key=lambda x: abs(x - n_servers))
-    return cfg[f"server_specs_{nearest}"]
+    raise ValueError(
+        f"No reference heterogeneous server specs for {n_servers} servers "
+        f"(available: {', '.join(map(str, available))}); pass hetero_configs "
+        "with class counts that sum to server_count"
+    )
 
 
 def _load_homo_server_spec(n_servers: int) -> dict:
@@ -2797,6 +2801,12 @@ class ConfigAdapter:
 
         # Build ordered list of server coords in iteration order so that we can
         # assign sequential server indices reliably.
+        if server_classes is not None and len(server_classes) != n_servers:
+            raise ValueError(
+                f"Server class sequence has {len(server_classes)} entries for "
+                f"{n_servers} servers"
+            )
+
         server_set = set(servers)
         server_order: List[Tuple[float, float]] = [c for c in coords if c in server_set]
         server_rank: Dict[Tuple[float, float], int] = {
@@ -2804,8 +2814,6 @@ class ConfigAdapter:
         }
 
         coord_to_id: Dict[Tuple[float, float], str] = {}
-        server_class_idx = 0
-
         for i, coord in enumerate(coords):
             is_server = coord in server_set
             node_type = "SERVER" if is_server else "AP"
@@ -2815,12 +2823,7 @@ class ConfigAdapter:
                 node_id = f"server-{s_idx}"
 
                 # Assign server class
-                server_class = None
-                if server_classes:
-                    server_class = server_classes[
-                        server_class_idx % len(server_classes)
-                    ]
-                server_class_idx += 1 if is_server else 0
+                server_class = server_classes[s_idx] if server_classes else None
 
                 # --- topology-aware cluster / head logic ---
                 if topology in ("C", "CENTRALIZED"):
