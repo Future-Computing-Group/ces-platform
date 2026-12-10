@@ -369,6 +369,32 @@ def test_evaluation_seed_is_explicit_and_defaults_to_common_offset():
     assert explicit_json["simulation"]["evaluationSeed"] == 900
 
 
+@pytest.mark.parametrize(
+    "request_fields,valid",
+    [
+        ({}, False),
+        ({"evaluation_seed": 191}, False),
+        ({"evaluation_seed": 192}, True),
+        ({"execution_mode": "eval"}, True),
+        ({"pricing_model": "Lyapunov"}, True),
+        ({"iterations": 100}, True),
+    ],
+)
+def test_ddpg_evaluation_seed_must_lie_outside_training_seeds(request_fields, valid):
+    # 150 training rounds use seeds 42..191; the default evaluation seed is 142.
+    request = {
+        "seed": 42,
+        "iterations": 150,
+        "execution_mode": "both",
+        "pricing_model": "DDPG",
+        **request_fields,
+    }
+    ok, message = ConfigAdapter.validate(request)
+    assert ok is valid, message
+    if not valid:
+        assert "training seeds" in message
+
+
 def test_device_classes_parsing():
     """Test parsing of edge device classes in JSON format."""
     data = {

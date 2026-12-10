@@ -988,6 +988,64 @@ class TestDdpgResumeAndEval:
         )
         assert [(stage, seed) for stage, _, seed in seen] == [("train_round_003", 44)]
 
+    @pytest.mark.parametrize("evaluation_seed", [None, 142, 42])
+    def test_evaluation_seed_inside_training_seeds_is_refused(
+        self, tmp_path, monkeypatch, evaluation_seed
+    ):
+        # 150 rounds train on seeds 42..191; the default evaluation seed is 142.
+        config = self._make_config(tmp_path, mode="both", iterations=150)
+        if evaluation_seed is not None:
+            config["simulation"]["evaluationSeed"] = evaluation_seed
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(
+            entrypoint,
+            "_run_json_stage",
+            lambda *args, **kwargs: pytest.fail("no stage should run"),
+        )
+
+        assert entrypoint._run_json_config_mode(config) == 2
+
+    def test_training_and_evaluation_seeds_are_recorded(self, tmp_path, monkeypatch):
+        config = self._make_config(tmp_path, mode="both", iterations=2)
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+        seen = []
+        training_stage = self._fake_training_stage(tmp_path, seen)
+
+        def fake_run_json_stage(*args, **kwargs):
+            if kwargs["stage_dir"] == "eval_final":
+                return 0
+            return training_stage(*args, **kwargs)
+
+        monkeypatch.setattr(entrypoint, "_run_json_stage", fake_run_json_stage)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        outputs = tmp_path / "outputs"
+        round_meta = json.loads(
+            (outputs / "train_round_002" / "round_metadata.json").read_text()
+        )
+        eval_meta = json.loads((outputs / "eval_final" / "round_metadata.json").read_text())
+        for meta in (round_meta, eval_meta):
+            assert meta["training_seed_range"] == [42, 43]
+            assert meta["evaluation_seed"] == 142
+
+    def test_eval_only_refuses_a_model_trained_on_the_evaluation_seed(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="eval")
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        self._write_ddpg_state(tmp_path / "models", "checkpoint")
+        self._seal_ddpg_state(
+            tmp_path / "models" / "checkpoint",
+            round_no=150,
+            training_seed_range=[42, 191],
+        )
+        monkeypatch.setattr(
+            entrypoint, "_run_java", lambda args: pytest.fail("Java should not run")
+        )
+
+        assert entrypoint._run_json_config_mode(config) == 2
+
     def test_ddpg_training_schedule_is_configurable_and_recorded(
         self, tmp_path, monkeypatch
     ):

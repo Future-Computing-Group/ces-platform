@@ -2455,6 +2455,24 @@ class ConfigAdapter:
                 and parsed.simulation.evaluationSeed < 0
             ):
                 return False, "Evaluation seed must be non-negative"
+            if pricing_model == DDPG and str(parsed.execution.mode).strip().lower() in (
+                "train",
+                "both",
+            ):
+                # The container trains round r with seed + r - 1.
+                first_seed = parsed.simulation.seed
+                last_seed = first_seed + max(1, int(parsed.execution.iterations)) - 1
+                eval_seed = (
+                    parsed.simulation.evaluationSeed
+                    if parsed.simulation.evaluationSeed is not None
+                    else first_seed + 100
+                )
+                if first_seed <= eval_seed <= last_seed:
+                    return (
+                        False,
+                        f"Evaluation seed {eval_seed} is one of the DDPG training seeds "
+                        f"{first_seed}..{last_seed}; set evaluation_seed outside this range",
+                    )
             if cloud.count < 0:
                 return False, "Cloud count must be non-negative"
             if min(cloud.cores, cloud.mips, cloud.ram, cloud.storage) <= 0:

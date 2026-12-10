@@ -1154,6 +1154,24 @@ def _is_structured_config(config: dict) -> bool:
     )
 
 
+def _evaluation_seed_is_a_training_seed(eval_seed: int, seed_range) -> bool:
+    """Print a configuration error and return True if eval_seed is in seed_range."""
+    if not (
+        isinstance(seed_range, list)
+        and len(seed_range) == 2
+        and seed_range[0] <= eval_seed <= seed_range[1]
+    ):
+        return False
+    print(
+        f"CES configuration error: evaluation seed {eval_seed} is one of the DDPG "
+        f"training seeds {seed_range[0]}..{seed_range[1]} (seed + round - 1); set "
+        "simulation.evaluationSeed outside this range.",
+        file=sys.stderr,
+        flush=True,
+    )
+    return True
+
+
 def _run_json_config_mode(config: dict) -> int:
     """
     Run simulation using JSON config mode.
@@ -1249,6 +1267,19 @@ def _run_json_config_mode(config: dict) -> int:
         training_rounds = max(1, int(raw_iterations))
     except Exception:
         training_rounds = 1
+
+    simulation_config = (
+        json_config.get("simulation")
+        if isinstance(json_config.get("simulation"), dict)
+        else {}
+    )
+    eval_seed = int(simulation_config.get("evaluationSeed", seed + 100))
+    # Training round r uses seed + r - 1; the evaluation seed must lie outside.
+    training_seed_range = None
+    if action in ("train", "both") and is_rl:
+        training_seed_range = [seed, seed + training_rounds - 1]
+        if _evaluation_seed_is_a_training_seed(eval_seed, training_seed_range):
+            return 2
 
     # Training rounds (DDPG only): iterations controls number of sequential training rounds.
     if action in ("train", "both") and is_rl:
@@ -1448,6 +1479,8 @@ def _run_json_config_mode(config: dict) -> int:
                     "stage_label": stage_label,
                     "seed": round_seed,
                     "config_sha256": config_sha256,
+                    "training_seed_range": training_seed_range,
+                    "evaluation_seed": eval_seed,
                     "warmup_rounds": warmup_rounds,
                     "random_decision_steps": round_random_decision_steps,
                     "save_training_logs": save_training_logs,
@@ -1608,8 +1641,6 @@ def _run_json_config_mode(config: dict) -> int:
 
     # Evaluation run
     if action in ("eval", "both"):
-        simulation_config = json_config.get("simulation", {})
-        eval_seed = int(simulation_config.get("evaluationSeed", seed + 100))
 
         # For DDPG "both" mode: training saves actor/critic to train_round_N/.
         # The eval stage must load models from the LAST training round, not from
@@ -1652,6 +1683,15 @@ def _run_json_config_mode(config: dict) -> int:
                         flush=True,
                     )
                     return 1
+
+            if training_seed_range is None:
+                # Eval-only: use the training seeds recorded with the model.
+                recorded = _read_checkpoint_metadata(
+                    Path(_append_stage_dir(model_base, model_src).rstrip("/"))
+                ).get("training_seed_range")
+                training_seed_range = recorded if isinstance(recorded, list) else None
+                if _evaluation_seed_is_a_training_seed(eval_seed, training_seed_range):
+                    return 2
 
             # Ensure evaluation is deterministic by disabling random warmup steps
             if isinstance(json_config.get("pricing", {}).get("ddpg"), dict):
@@ -1703,6 +1743,8 @@ def _run_json_config_mode(config: dict) -> int:
                     **eval_identity,
                     "status": "completed",
                     "stage_dir": "eval_final",
+                    "evaluation_seed": eval_seed,
+                    "training_seed_range": training_seed_range,
                     "pricing_model": pricing,
                     "entrypoint_version": ENTRYPOINT_VERSION,
                     "updated_utc": _time.strftime(
