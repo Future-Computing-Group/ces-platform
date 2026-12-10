@@ -76,6 +76,27 @@ public class ArgumentParserTest {
     }
 
     @Test
+    public void configWithoutApplicationsOrOrchestrationArraysFailsAtParse() throws IOException {
+        String withoutApplications = RUNNABLE.substring(0, RUNNABLE.indexOf("\"applications\""))
+                + RUNNABLE.substring(RUNNABLE.indexOf("\"orchestration\""));
+        String[][] cases = {
+                {withoutApplications, "applications"},
+                {RUNNABLE.replace("\"architectures\": [\"EDGE_ONLY\"], ", ""), "orchestration.architectures"},
+                {RUNNABLE.replace(", \"algorithms\": [\"CENTRALIZED\"]", ""), "orchestration.algorithms"},
+        };
+        for (String[] c : cases) {
+            Path config = files.newFile().toPath();
+            Files.writeString(config, c[0]);
+            try {
+                new ArgumentParser().parseArguments(new String[]{"--config", config.toString()});
+                fail("Expected a configuration without " + c[1] + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
+            }
+        }
+    }
+
+    @Test
     public void helpDoesNotRequireAConfig() {
         assertFalse(new ArgumentParser().parseArguments(new String[]{"--help"}));
     }

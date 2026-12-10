@@ -209,10 +209,6 @@ public class JsonConfigLoader {
         // Infrastructure parameters
         if (config.has("infrastructure")) {
             applyInfrastructureConfig(config.getAsJsonObject("infrastructure"));
-        } else {
-            // Defaults as fallback
-            if (SimulationParameters.orchestrationAlgorithms == null) SimulationParameters.orchestrationAlgorithms = new String[]{"CENTRALIZED"};
-            if (SimulationParameters.orchestrationArchitectures == null) SimulationParameters.orchestrationArchitectures = new String[]{"EDGE_ONLY"};
         }
 
         // Placement is validated after map and infrastructure so cross-field
@@ -246,7 +242,6 @@ public class JsonConfigLoader {
             applications = config.getAsJsonArray("applications");
             applyApplicationsConfig(applications);
         } else {
-            // Ensure applicationList is NOT null even if not in JSON
             SimulationParameters.applicationList = new java.util.ArrayList<>();
         }
 
@@ -344,6 +339,15 @@ public class JsonConfigLoader {
         if (SimulationParameters.batchSize < 1) {
             throw new IllegalArgumentException(
                     "simulation.batchSize is required: the number of tasks scheduled per batch (>= 1)");
+        }
+        if (SimulationParameters.applicationList == null || SimulationParameters.applicationList.isEmpty()) {
+            throw new IllegalArgumentException("applications is required: at least one application");
+        }
+        if (SimulationParameters.orchestrationArchitectures == null) {
+            throw new IllegalArgumentException("orchestration.architectures is required");
+        }
+        if (SimulationParameters.orchestrationAlgorithms == null) {
+            throw new IllegalArgumentException("orchestration.algorithms is required");
         }
     }
 
@@ -1663,6 +1667,9 @@ public class JsonConfigLoader {
      * Apply applications configuration.
      */
     private void applyApplicationsConfig(JsonArray apps) {
+        if (apps.isEmpty()) {
+            throw new IllegalArgumentException("applications must list at least one application");
+        }
         SimulationParameters.applicationList = new java.util.ArrayList<>();
         for (int i = 0; i < apps.size(); i++) {
             JsonObject appObj = apps.get(i).getAsJsonObject();
@@ -1942,21 +1949,22 @@ public class JsonConfigLoader {
 		}
 
         if (orch.has("architectures")) {
-            JsonArray archs = orch.getAsJsonArray("architectures");
-            String[] archArray = new String[archs.size()];
-            for (int i = 0; i < archs.size(); i++) {
-                archArray[i] = archs.get(i).getAsString();
-            }
-            SimulationParameters.orchestrationArchitectures = archArray;
+            SimulationParameters.orchestrationArchitectures = nonEmptyStrings(orch, "architectures");
         }
-
         if (orch.has("algorithms")) {
-            JsonArray algs = orch.getAsJsonArray("algorithms");
-            String[] algArray = new String[algs.size()];
-            for (int i = 0; i < algs.size(); i++) {
-                algArray[i] = algs.get(i).getAsString();
-            }
-            SimulationParameters.orchestrationAlgorithms = algArray;
+            SimulationParameters.orchestrationAlgorithms = nonEmptyStrings(orch, "algorithms");
         }
+    }
+
+    private static String[] nonEmptyStrings(JsonObject orch, String key) {
+        JsonArray values = orch.getAsJsonArray(key);
+        if (values.isEmpty()) {
+            throw new IllegalArgumentException("orchestration." + key + " must list at least one value");
+        }
+        String[] result = new String[values.size()];
+        for (int i = 0; i < values.size(); i++) {
+            result[i] = values.get(i).getAsString();
+        }
+        return result;
     }
 }

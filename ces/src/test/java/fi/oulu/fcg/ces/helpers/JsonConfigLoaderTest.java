@@ -186,6 +186,25 @@ public class JsonConfigLoaderTest {
         }
     }
 
+    @Test
+    public void emptyApplicationAndOrchestrationArraysAreRejected() {
+        String[][] cases = {
+                {"{\"applications\":[]}", "applications"},
+                {"{\"orchestration\":{\"architectures\":[],\"algorithms\":[\"CENTRALIZED\"]}}",
+                        "orchestration.architectures"},
+                {"{\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[]}}",
+                        "orchestration.algorithms"},
+        };
+        for (String[] c : cases) {
+            try {
+                loader.loadFromString(c[0]);
+                fail("Expected an empty " + c[1] + " array to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
+            }
+        }
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testRejectNegativeTaskDrainBound() {
         loader.loadFromString("{\"simulation\":{\"maxTaskDrainSeconds\":-1}}");
@@ -1054,6 +1073,9 @@ public class JsonConfigLoaderTest {
     @Rule
     public TemporaryFolder modelFolder = new TemporaryFolder();
 
+    private static final String ORCHESTRATION =
+            "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"CENTRALIZED\"]},";
+
     @Test
     public void eachAcceptedPricingTokenBuildsItsAgentClass() throws Exception {
         String[][] cases = {
@@ -1068,7 +1090,7 @@ public class JsonConfigLoaderTest {
         String previousModelFolder = CesSimulationParameters.modelFolder;
         try {
             for (String[] c : cases) {
-                loader.loadFromString(c[0]);
+                loader.loadFromString(c[0].replaceFirst("\\{", "{" + ORCHESTRATION));
                 CesSimulationParameters.train = true;
                 CesSimulationParameters.modelFolder = modelFolder.getRoot().getPath();
                 SimulationParameters.saveLog = false;
@@ -1102,7 +1124,7 @@ public class JsonConfigLoaderTest {
 
     @Test
     public void singleProviderLoadProportionalUsesConfiguredMinimumPrice() {
-        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+        loader.loadFromString("{" + ORCHESTRATION + "\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
                 + "\"greedy\":{\"minimumPrice\":0.0}}}");
         boolean previousTrain = CesSimulationParameters.train;
         String previousModelFolder = CesSimulationParameters.modelFolder;

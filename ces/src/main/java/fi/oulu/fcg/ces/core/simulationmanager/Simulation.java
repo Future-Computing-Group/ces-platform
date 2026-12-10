@@ -153,29 +153,8 @@ public class Simulation extends SimulationAbstract {
 					SimulationParameters.orchestrationAlgorithms[0]);
 		}
 
-		// Ensure these are NOT null when using JSON config, otherwise loadScenarios()
-		// will NPE
-		if (SimulationParameters.orchestrationAlgorithms == null) {
-			SimulationParameters.orchestrationAlgorithms = new String[] { "CENTRALIZED" };
-		}
-		if (SimulationParameters.orchestrationArchitectures == null) {
-			SimulationParameters.orchestrationArchitectures = new String[] { "EDGE_ONLY" };
-		}
 		if (SimulationParameters.edgeDevicesIncrementationStepSize <= 0) {
 			SimulationParameters.edgeDevicesIncrementationStepSize = 1;
-		}
-
-		// Ensure applicationList is NOT null/empty when using JSON config, 
-		// otherwise CesTaskGenerator will NPE
-		if (SimulationParameters.applicationList == null || SimulationParameters.applicationList.isEmpty()) {
-			SimulationParameters.applicationList = new ArrayList<>();
-			// Add the default CES application.
-			// type, rate, usagePercentage, latency, containerSizeMin, containerSizeMax, 
-			// requestSizeMin, requestSizeMax, resultRatioMin, resultRatioMax, taskLength
-			SimulationParameters.applicationList.add(new fi.oulu.fcg.ces.core.taskgenerator.Application(
-				"App1", 1.0, 100, 0.5, 0, 0, 8000 * 100, 8000 * 1000, 0.2, 0.8, 2000
-			));
-			SimLog.println("WARNING: No applications provided in configuration. Using default application: App1");
 		}
 
 		// Save the simulation starting time.
