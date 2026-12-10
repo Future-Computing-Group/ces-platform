@@ -49,14 +49,14 @@ public final class WorkerLifecycleLedger {
                 + (boundedOverlap ? ",JointDispatchApplicability,JointDispatchNormalizedDistance" : ""));
         for (Task task : tasks) {
             if (task.getWorkerLifecycleTiming() != null) {
-                rows.add(row(task, revised, structured, dispatch, returns, overlap));
+                rows.add(row(task, revised, structured, dispatch, returns, overlap, boundedOverlap));
             }
         }
         return rows;
     }
 
     private String row(Task task, boolean revisedSchema, boolean structured, boolean dispatch,
-            boolean returns, boolean overlapColumns) {
+            boolean returns, boolean overlapColumns, boolean applicabilityColumns) {
         var timing = task.getWorkerLifecycleTiming();
         // Reservation spans admission through verified release. Completed intervals
         // stay blank in the worker ledger when the release has yet to occur.
@@ -102,7 +102,8 @@ public final class WorkerLifecycleLedger {
         if(overlapColumns) {
             var o=timing.overlapTiming();
             cells.addAll(o==null?java.util.Collections.nCopies(6,""):List.of(o.category(),Integer.toString(o.sample()),number.apply(o.receiptOffset()),number.apply(o.preparation()),number.apply(o.startOffset()),number.apply(o.commandReceived())));
-            if(o!=null&&!o.applicability().equals("STRICT")) cells.addAll(List.of(o.applicability(),number.apply(o.normalizedDistance())));
+            // STRICT and untracked rows leave the applicability cells blank.
+            if(applicabilityColumns) cells.addAll(o==null||o.applicability().equals("STRICT")?java.util.Collections.nCopies(2,""):List.of(o.applicability(),number.apply(o.normalizedDistance())));
         }
         return cells.stream().map(csvCell).collect(Collectors.joining(","));
     }

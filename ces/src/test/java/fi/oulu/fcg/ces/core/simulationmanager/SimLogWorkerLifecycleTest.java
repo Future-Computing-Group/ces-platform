@@ -150,4 +150,21 @@ public class SimLogWorkerLifecycleTest {
         assertEquals("0.5", row.get(header.indexOf("JointDispatchNormalizedDistance")));
     }
 
+    @Test public void mixedApplicabilityRowsKeepTheHeaderColumnCount() {
+        var timing = new WorkerLifecycleTiming("RELEASED", 0, 1, 1.1, 2, 2.1, WorkerControlTiming.empty());
+        var bounded = new DefaultTask(1);
+        bounded.setWorkerLifecycleTiming(timing.withOverlap(
+                new WorkerOverlapTiming("joint-0", 3, .1, .2, .3, 1.2, "NEAREST_REGION", .5)));
+        var strict = new DefaultTask(2);
+        strict.setWorkerLifecycleTiming(timing.withOverlap(
+                new WorkerOverlapTiming("joint-1", 4, .1, .2, .3, 1.2)));
+        var legacy = new DefaultTask(3);
+        legacy.setWorkerLifecycleTiming(timing);
+        var rows = ledger.rows(List.of(bounded, strict, legacy));
+        var header = cells(rows.get(0));
+        for (String row : rows.subList(1, rows.size())) assertEquals(header.size(), cells(row).size());
+        var strictRow = cells(rows.get(2));
+        assertEquals("", strictRow.get(header.indexOf("JointDispatchApplicability")));
+        assertEquals("", strictRow.get(header.indexOf("JointDispatchNormalizedDistance")));
+    }
 }
