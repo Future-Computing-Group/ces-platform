@@ -9,6 +9,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import fi.oulu.fcg.ces.CesSimulationParameters;
+import fi.oulu.fcg.ces.agents.greedy.LoadProportionalPricingAgent;
 import fi.oulu.fcg.ces.agents.stackelberg.StackelbergPricingAgent;
 import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
@@ -19,6 +20,7 @@ import fi.oulu.fcg.ces.core.taskgenerator.Task;
 import fi.oulu.fcg.ces.economics.ProviderEconomics;
 import fi.oulu.fcg.ces.helpers.PriceLogger;
 import fi.oulu.fcg.ces.helpers.PricingSlotAccounting;
+import fi.oulu.fcg.ces.providers.ProviderConfiguration;
 
 public class CesComputingNodePricingLifecycleTest {
     private double previousMaxTaskDrainSeconds;
@@ -321,6 +323,21 @@ public class CesComputingNodePricingLifecycleTest {
         context.node.accountThrough(41.0);
     }
 
+    @Test
+    public void providerLoadProportionalPricesAdmittedDemandOfPreviousSlot() {
+        TestContext context = newTestContext();
+        context.node.prepareProviderLoadProportional();
+        context.node.setPrice(0.0f);
+        // Slot capacity is 1000 MI/s * 5 s = 5000 MI; 4000 MI admitted gives utilisation 0.8.
+        context.node.addTaskArrivalInSlot(newTask(31, 4000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        // 0.8 is above the 0.75 high threshold, so the next price is the maximum.
+        assertEquals(1.0f, context.node.getPrice(), 1e-6f);
+    }
+
     private CesTask newTask(int id, double lengthMi) {
         CesTask task = new CesTask(id);
         task.setLength(lengthMi);
@@ -352,6 +369,16 @@ public class CesComputingNodePricingLifecycleTest {
             this.previousStateValues = decisionState;
             this.queueScale = stateQueueScale;
             this.pricingSteps = 1;
+        }
+
+        private void prepareProviderLoadProportional() {
+            this.providerConfiguration = new ProviderConfiguration("provider-a", "Provider A",
+                    ProviderConfiguration.ControlTopology.CENTRALIZED,
+                    ProviderConfiguration.PricingModel.LOAD_PROPORTIONAL,
+                    0.5f, 0.25f, 0.75f, 0.0f, 1.0f, CesSimulationParameters.providerEconomics);
+            prepareAccounting(null, 100.0);
+            this.agent = new LoadProportionalPricingAgent(this.getName(), 2, 0.0f, 1.0f,
+                    null, 0.25f, 0.75f);
         }
 
         private void prepareInitialDecision(RecordingStackelbergPricingAgent pricingAgent) {

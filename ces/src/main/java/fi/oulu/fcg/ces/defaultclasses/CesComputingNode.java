@@ -979,6 +979,11 @@ public class CesComputingNode extends CesExecutionNode {
 		// Observe the new state at the beginning of a new slot
 		float[] newStateValues = getNewStateValues();
 		INDArray newState = this.agent instanceof DdpgPricingAgent ? getNewState(newStateValues) : null;
+		// Capacity-normalized signals read the admitted MI of the slot that just
+		// ended, so they must be computed before its counters are reset.
+		float[] pricingSignals = this.providerConfiguration != null
+				&& this.agent instanceof LoadProportionalPricingAgent
+						? getCapacityNormalizedPricingSignals() : newStateValues;
 
 		double accountingEnd = Math.min(this.simulationManager.getSimulation().clock(),
 				SimulationParameters.simulationDuration);
@@ -996,9 +1001,6 @@ public class CesComputingNode extends CesExecutionNode {
 					? agent.act(newState) // then get the new price by inputting the state into actor network
 					: agent.act(); // otherwise get a price that is uniformly sampled from the price range.
 		} else {
-			float[] pricingSignals = this.providerConfiguration != null
-					&& this.agent instanceof LoadProportionalPricingAgent
-							? getCapacityNormalizedPricingSignals() : newStateValues;
 			newPrice = agent.act(pricingSignals);
 		}
 		this.setPrice(newPrice); // Set the decision as the current price
