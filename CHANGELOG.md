@@ -2,6 +2,12 @@
 
 This file records user-facing CES software releases in `ces-platform`.
 
+## [Unreleased]
+
+### Fixed
+
+- Pricing model selection: `STANDARD_STACKELBERG` and unrecognised `pricing.model` tokens (for example a typo such as `LYAPUNOVV`) no longer fall back silently to a DDPG agent. They are now rejected at configuration time by the Java loader, the CLI (`-SS`/`--standard-stackelberg` removed), the container entrypoint and the backend `ConfigRequest`. Outputs of valid configurations are unchanged.
+
 ## [v1.0.0]
 
 ### Added

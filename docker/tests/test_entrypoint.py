@@ -760,3 +760,45 @@ def test_entrypoint_fails_before_java_for_invalid_config(source, tmp_path):
     assert result.returncode == 2
     assert "CES configuration error:" in result.stderr
     assert "CES_FINISHED_2" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("DDPG", "DDPG"),
+        ("Stackelberg", "Stackelberg"),
+        ("LYAPUNOV", "Lyapunov"),
+        ("Greedy", "Load-Proportional"),
+        ("LOAD_PROPORTIONAL", "Load-Proportional"),
+        ("Fixed", "Fixed"),
+        ("FIXED_PRICE", "Fixed"),
+    ],
+)
+def test_accepted_pricing_models_are_canonicalized(raw, expected):
+    assert entrypoint._canonicalize_pricing_model(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["STANDARD_STACKELBERG", "Standard Stackelberg", "LYAPUNOVV", "Stakelberg"])
+def test_unknown_pricing_models_are_rejected(raw):
+    with pytest.raises(ValueError, match="pricing model"):
+        entrypoint._canonicalize_pricing_model(raw)
+
+
+def test_entrypoint_fails_before_java_for_unknown_pricing_model():
+    import subprocess
+
+    env = os.environ.copy()
+    env.pop("CES_CONFIG_FILE", None)
+    env["CES_CONFIG_JSON"] = json.dumps({"pricing": {"model": "STANDARD_STACKELBERG"}})
+
+    result = subprocess.run(
+        [sys.executable, entrypoint.__file__],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 2
+    assert "CES configuration error:" in result.stderr
+    assert "STANDARD_STACKELBERG" in result.stderr
+    assert "CES_FINISHED_2" in result.stdout

@@ -144,7 +144,6 @@ public class JsonConfigLoader {
         CesSimulationParameters.useStackelberg = false;
         CesSimulationParameters.useLoadProportional = false;
         CesSimulationParameters.useLyapunov = false;
-        CesSimulationParameters.useStandardStackelberg = false;
         CesSimulationParameters.useFixedPrice = false;
         SimulationParameters.loadPatternIntervals = null;
         SimulationParameters.loadPatternMultipliers = null;
@@ -1282,7 +1281,6 @@ public class JsonConfigLoader {
         CesSimulationParameters.useStackelberg = false;
         CesSimulationParameters.useLoadProportional = false;
         CesSimulationParameters.useLyapunov = false;
-        CesSimulationParameters.useStandardStackelberg = false;
         CesSimulationParameters.useFixedPrice = false;
 
         // Get the model type
@@ -1310,9 +1308,6 @@ public class JsonConfigLoader {
                     applyStackelbergConfig(pricing.getAsJsonObject("stackelberg"));
                 }
                 break;
-            case "STANDARD_STACKELBERG":
-                CesSimulationParameters.useStandardStackelberg = true;
-                break;
             case "LOAD_PROPORTIONAL":
             case "GREEDY":
                 CesSimulationParameters.useLoadProportional = true;
@@ -1327,12 +1322,14 @@ public class JsonConfigLoader {
                 }
                 break;
             case "DDPG":
-            default:
                 // DDPG is the default, no flag needed
                 if (pricing.has("ddpg")) {
                     applyDdpgConfig(pricing.getAsJsonObject("ddpg"));
                 }
                 break;
+            default:
+                throw new IllegalArgumentException("Unknown pricing.model '" + pricing.get("model").getAsString()
+                        + "'; expected one of DDPG, STACKELBERG, LYAPUNOV, LOAD_PROPORTIONAL (GREEDY), FIXED");
         }
     }
 

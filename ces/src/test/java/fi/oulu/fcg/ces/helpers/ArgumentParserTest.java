@@ -59,4 +59,40 @@ public class ArgumentParserTest {
     public void helpDoesNotRequireAConfig() {
         assertFalse(new ArgumentParser().parseArguments(new String[]{"--help"}));
     }
+
+    @Test
+    public void eachCliPricingFlagSelectsExactlyOneModel() throws IOException {
+        Path config = files.newFile("pricing-flags.json").toPath();
+        Files.writeString(config, "{}");
+        String[][] cases = {
+                {"--stackelberg", "STACKELBERG"},
+                {"--lyapunov", "LYAPUNOV"},
+                {"--greedy", "LOAD_PROPORTIONAL"},
+                {"--fixed-price", "FIXED"},
+        };
+        for (String[] c : cases) {
+            String[] args = c[0].equals("--fixed-price")
+                    ? new String[]{"--config", config.toString(), c[0], "0.3"}
+                    : new String[]{"--config", config.toString(), c[0]};
+            assertTrue(new ArgumentParser().parseArguments(args));
+            assertEquals(c[0], c[1].equals("STACKELBERG"), CesSimulationParameters.useStackelberg);
+            assertEquals(c[0], c[1].equals("LYAPUNOV"), CesSimulationParameters.useLyapunov);
+            assertEquals(c[0], c[1].equals("LOAD_PROPORTIONAL"), CesSimulationParameters.useLoadProportional);
+            assertEquals(c[0], c[1].equals("FIXED"), CesSimulationParameters.useFixedPrice);
+        }
+    }
+
+    @Test
+    public void standardStackelbergFlagIsRejected() throws IOException {
+        Path config = files.newFile("standard-stackelberg.json").toPath();
+        Files.writeString(config, "{}");
+        for (String option : new String[]{"-SS", "--standard-stackelberg"}) {
+            try {
+                new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), option});
+                fail("Expected the option to be rejected: " + option);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(option));
+            }
+        }
+    }
 }

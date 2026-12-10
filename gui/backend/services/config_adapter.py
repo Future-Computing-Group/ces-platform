@@ -17,7 +17,6 @@ from services.pricing_model import (
     STACKELBERG,
     LOAD_PROPORTIONAL,
     LYAPUNOV,
-    STANDARD_STACKELBERG,
     FIXED,
     canonicalize_pricing_model,
     java_pricing_model_token,
@@ -2343,7 +2342,6 @@ class ConfigAdapter:
                 LOAD_PROPORTIONAL,
                 LYAPUNOV,
                 FIXED,
-                STANDARD_STACKELBERG,
             ]
             if pricing_model not in valid_models:
                 return (

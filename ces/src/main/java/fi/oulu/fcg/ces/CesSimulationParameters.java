@@ -90,11 +90,6 @@ public class CesSimulationParameters {
 	 */
 	public static boolean useLoadProportional = false;
 
-	/**
-	 * Whether to use the Standard Stackelberg pricing agent.
-	 */
-	public static boolean useStandardStackelberg = false;
-
 	/** Whether to use the constant-price experimental control. */
 	public static boolean useFixedPrice = false;
 

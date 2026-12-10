@@ -874,7 +874,10 @@ class ConfigRequest(BaseModel):
     @field_validator("pricing_model")
     @classmethod
     def normalize_pricing_model(cls, v: str) -> str:
-        return canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+        canonical = canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+        if canonical not in PUBLIC_PRICING_MODELS:
+            raise ValueError(f"Invalid pricing model: {v!r}. Must be one of: {PUBLIC_PRICING_MODELS}")
+        return canonical
 
     pretrained_model_remote_path: Optional[str] = None
 

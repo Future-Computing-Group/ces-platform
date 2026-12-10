@@ -4,8 +4,21 @@ import fi.oulu.fcg.ces.CesSimulationParameters;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import fi.oulu.fcg.ces.agents.ddpg.DdpgPricingAgent;
+import fi.oulu.fcg.ces.agents.fixed.FixedPricingAgent;
+import fi.oulu.fcg.ces.agents.greedy.LoadProportionalPricingAgent;
+import fi.oulu.fcg.ces.agents.lyapunov.LyapunovPricingAgent;
+import fi.oulu.fcg.ces.agents.stackelberg.StackelbergPricingAgent;
+import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
+import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
+import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
+import fi.oulu.fcg.ces.core.simulationmanager.SimLog;
+import fi.oulu.fcg.ces.defaultclasses.CesComputingNode;
+import fi.oulu.fcg.ces.defaultclasses.CesSimulationManager;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.*;
 
@@ -874,5 +887,59 @@ public class JsonConfigLoaderTest {
         assertTrue(CesSimulationParameters.useStackelberg);
         assertFalse(CesSimulationParameters.useLoadProportional);
         assertFalse(CesSimulationParameters.useLyapunov);
+    }
+
+    @Rule
+    public TemporaryFolder modelFolder = new TemporaryFolder();
+
+    @Test
+    public void eachAcceptedPricingTokenBuildsItsAgentClass() throws Exception {
+        String[][] cases = {
+                {"{\"pricing\":{\"model\":\"DDPG\"}}", DdpgPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"STACKELBERG\"}}", StackelbergPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"LYAPUNOV\"}}", LyapunovPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"}}", LoadProportionalPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"GREEDY\"}}", LoadProportionalPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}", FixedPricingAgent.class.getName()},
+        };
+        boolean previousTrain = CesSimulationParameters.train;
+        String previousModelFolder = CesSimulationParameters.modelFolder;
+        try {
+            for (String[] c : cases) {
+                loader.loadFromString(c[0]);
+                CesSimulationParameters.train = true;
+                CesSimulationParameters.modelFolder = modelFolder.getRoot().getPath();
+                SimulationParameters.saveLog = false;
+                assertEquals(c[0], c[1], new AgentProbeNode().buildAgentClass().getName());
+            }
+        } finally {
+            CesSimulationParameters.train = previousTrain;
+            CesSimulationParameters.modelFolder = previousModelFolder;
+        }
+    }
+
+    @Test
+    public void unknownPricingTokensAreRejectedAtParse() {
+        for (String token : new String[] {"STANDARD_STACKELBERG", "Standard Stackelberg", "LYAPUNOVV", "Stakelberg"}) {
+            try {
+                loader.loadFromString("{\"pricing\":{\"model\":\"" + token + "\"}}");
+                fail("Expected pricing.model to be rejected: " + token);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("pricing.model"));
+            }
+        }
+    }
+
+    private static final class AgentProbeNode extends CesComputingNode {
+        private AgentProbeNode() {
+            super(new CesSimulationManager(new SimLog("agent-probe", true), new PureEdgeSim(), 1, 1,
+                    new Scenario(1, 0, 0)), 1000.0, 1, 1000.0, 1000.0, 0, true);
+            setEnergyModel(new EnergyModelComputingNode(100.0, 50.0));
+        }
+
+        private Class<?> buildAgentClass() {
+            initializeAgent();
+            return this.agent.getClass();
+        }
     }
 }

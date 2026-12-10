@@ -80,7 +80,6 @@ public class Main {
 		// Loading Nd4j class here avoids the NoAvailableBackendException when running
 		// simulations in parallel. Only needed for RL (DDPG).
 		boolean isDdpgMode = !CesSimulationParameters.useStackelberg
-				&& !CesSimulationParameters.useStandardStackelberg
 				&& !CesSimulationParameters.useLoadProportional
 				&& !CesSimulationParameters.useLyapunov
 				&& !CesSimulationParameters.useFixedPrice;
@@ -100,7 +99,6 @@ public class Main {
 			}
 		} else {
 			String nonRlModel = CesSimulationParameters.useStackelberg ? "Stackelberg"
-					: CesSimulationParameters.useStandardStackelberg ? "Standard Stackelberg"
 					: CesSimulationParameters.useLoadProportional ? "Load-Proportional"
 					: CesSimulationParameters.useLyapunov ? "Lyapunov"
 					: CesSimulationParameters.useFixedPrice ? "Fixed" : "Non-RL";

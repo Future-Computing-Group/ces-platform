@@ -42,22 +42,28 @@ def _get_ddpg(config: dict, key: str, default=None):
     return config.get(f"ddpg_{key}", default)
 
 
+_PRICING_MODELS = {
+    "DDPG": "DDPG",
+    "STACKELBERG": "Stackelberg",
+    "LYAPUNOV": "Lyapunov",
+    "GREEDY": "Load-Proportional",
+    "LOADPROPORTIONAL": "Load-Proportional",
+    "FIXED": "Fixed",
+    "FIXEDPRICE": "Fixed",
+}
+
+
 def _canonicalize_pricing_model(value, default="DDPG"):
     raw = str(value or "").strip()
     if not raw:
         return default
     token = raw.upper().replace(" ", "").replace("_", "").replace("-", "")
-    if token == "GREEDY" or token == "LOADPROPORTIONAL":
-        return "Load-Proportional"
-    if token == "STACKELBERG":
-        return "Stackelberg"
-    if token == "STANDARDSTACKELBERG":
-        return "STANDARD_STACKELBERG"
-    if token == "LYAPUNOV":
-        return "Lyapunov"
-    if token == "DDPG":
-        return "DDPG"
-    return raw
+    if token not in _PRICING_MODELS:
+        raise ValueError(
+            f"Unknown pricing model {raw!r}; expected one of "
+            "DDPG, Stackelberg, Lyapunov, Load-Proportional (Greedy), Fixed."
+        )
+    return _PRICING_MODELS[token]
 
 
 def _java_pricing_model_token(value, default="DDPG"):
@@ -1072,7 +1078,6 @@ def _run_json_config_mode(config: dict) -> int:
         "LOAD_PROPORTIONAL",
         "LYAPUNOV",
         "STACKELBERG",
-        "STANDARD_STACKELBERG",
     ) and action in ("train", "both"):
         print(
             f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True
@@ -1539,6 +1544,9 @@ def main() -> None:
             config = json.loads(config_json)
         if not isinstance(config, dict):
             raise ValueError("CES configuration must be a JSON object.")
+        pricing_section = config.get("pricing") if isinstance(config.get("pricing"), dict) else {}
+        for pricing_value in (config.get("pricing_model"), pricing_section.get("model")):
+            _canonicalize_pricing_model(pricing_value)
     except (OSError, ValueError) as exc:
         print(f"CES configuration error: {exc}", file=sys.stderr, flush=True)
         exit_code = 2

@@ -703,6 +703,12 @@ def test_validation_logic():
     assert is_valid is False
     assert "pricing model" in msg
 
+    # Standard Stackelberg has no agent of its own and is not a valid model
+    no_agent_pricing = {**valid_data, "pricing_model": "STANDARD_STACKELBERG"}
+    is_valid, msg = ConfigAdapter.validate(no_agent_pricing)
+    assert is_valid is False
+    assert "pricing model" in msg
+
 
 def test_ddpg_validation_defaults_match_java_baseline():
     """Validation defaults should not drift from the Java/config-adapter DDPG baseline."""

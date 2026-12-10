@@ -46,6 +46,10 @@ public class ArgumentParser {
          */
         public boolean parseArguments(String[] args) {
                 try {
+                        // The removed -SS flag would otherwise parse as a repeated -S (Stackelberg).
+                        if (java.util.Arrays.asList(args).contains("-SS")) {
+                                throw new ParseException("Unrecognized option: -SS (Standard Stackelberg was removed)");
+                        }
                         CommandLine cmd = parser.parse(options, args);
                         if (!cmd.getArgList().isEmpty()) {
                                 throw new ParseException("Unexpected arguments: " + cmd.getArgList());
@@ -214,12 +218,6 @@ public class ArgumentParser {
                                                 .desc("Use the Load-Proportional pricing agent.")
                                                 .build());
                 pricingModels.addOption(
-                                Option.builder("SS")
-                                                .longOpt("standard-stackelberg")
-                                                .hasArg(false)
-                                                .desc("Use the Standard Stackelberg pricing agent.")
-                                                .build());
-                pricingModels.addOption(
                                 Option.builder("L")
                                                 .longOpt("lyapunov")
                                                 .hasArg(false)
@@ -352,13 +350,11 @@ public class ArgumentParser {
                 }
 
                 if (cmd.hasOption("stackelberg") || cmd.hasOption("fixed-price")
-                                || cmd.hasOption("greedy") || cmd.hasOption("lyapunov")
-                                || cmd.hasOption("standard-stackelberg")) {
+                                || cmd.hasOption("greedy") || cmd.hasOption("lyapunov")) {
                         CesSimulationParameters.useStackelberg = cmd.hasOption("stackelberg");
                         CesSimulationParameters.useFixedPrice = cmd.hasOption("fixed-price");
                         CesSimulationParameters.useLoadProportional = cmd.hasOption("greedy");
                         CesSimulationParameters.useLyapunov = cmd.hasOption("lyapunov");
-                        CesSimulationParameters.useStandardStackelberg = cmd.hasOption("standard-stackelberg");
                 }
                 if (cmd.hasOption("fixed-price")) {
                         float fixedPrice = Float.parseFloat(cmd.getOptionValue("fixed-price"));
