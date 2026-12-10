@@ -1041,6 +1041,17 @@ def _run_json_stage(
             pass
 
 
+def _is_structured_config(config: dict) -> bool:
+    """
+    Return True for a structured simulator configuration (it has `version` or a
+    `simulation` section), which is used as-is; flat legacy dictionaries are
+    converted by _convert_to_json_config.
+    """
+    return isinstance(config, dict) and (
+        "version" in config or isinstance(config.get("simulation"), dict)
+    )
+
+
 def _run_json_config_mode(config: dict) -> int:
     """
     Run simulation using JSON config mode.
@@ -1049,15 +1060,7 @@ def _run_json_config_mode(config: dict) -> int:
     Detects whether the config is a proper JSON config (from ConfigAdapter)
     or a legacy flat dict, and handles each appropriately.
     """
-    # Detect if this is a proper JSON config (has 'version' and nested 'pricing' dict)
-    is_proper_json = (
-        isinstance(config, dict)
-        and ("version" in config or "simulation" in config)
-        and isinstance(config.get("pricing"), dict)
-        and "model" in config["pricing"]
-    )
-
-    if is_proper_json:
+    if _is_structured_config(config):
         json_config = _use_direct_json_config(config)
         print(
             f"Config format: proper JSON (version={config.get('version')})", flush=True

@@ -251,9 +251,7 @@ class TestPricingModelEndToEnd:
         """A legacy Greedy config must flow through to Java as Load-Proportional."""
         config = self._make_proper_config("Greedy")
 
-        # This is what _run_json_config_mode does internally:
-        is_proper = "version" in config and isinstance(config.get("pricing"), dict)
-        assert is_proper, "Config should be detected as proper JSON"
+        assert entrypoint._is_structured_config(config)
 
         result = _use_direct_json_config(config)
         assert (
@@ -757,6 +755,39 @@ class TestDdpgResumeAndEval:
 
         assert entrypoint._run_json_config_mode(config) == 0
         assert started == ["train_round_003", "train_round_004"]
+
+    def _capture_java(self, monkeypatch):
+        seen = []
+
+        def fake_run_java(args):
+            seen.append(json.loads(Path(args[-1]).read_text()))
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_java", fake_run_java)
+        return seen
+
+    def test_structured_config_without_pricing_model_is_used_directly(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="eval")
+        del config["pricing"]["model"]
+        config["simulation"]["duration"] = 5
+        config["infrastructure"]["topology"] = "D"
+        monkeypatch.setattr(entrypoint, "CONTAINER_DATA_ROOT", str(tmp_path))
+        checkpoint = tmp_path / "ces_models" / "checkpoint" / "server-0"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "actor.zip").write_text("actor")
+        seen = self._capture_java(monkeypatch)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert seen[0]["simulation"]["duration"] == 5
+        assert seen[0]["infrastructure"]["topology"] == "D"
+        assert seen[0]["pricing"]["model"] == "DDPG"
+
+    def test_flat_legacy_config_is_still_converted(self):
+        assert not entrypoint._is_structured_config(
+            {"topology": "C", "pricing_model": "DDPG", "seed": 1}
+        )
 
     def _fake_training_stage(self, tmp_path, seen):
         def fake_run_json_stage(
