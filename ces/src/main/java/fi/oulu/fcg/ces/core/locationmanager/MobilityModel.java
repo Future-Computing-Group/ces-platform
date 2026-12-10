@@ -72,9 +72,18 @@ public abstract class MobilityModel {
 	protected abstract Location getNextLocation(Location location);
 
 	public Location updateLocation(double time) {
-		if (time <= SimulationParameters.simulationDuration)
-			currentLocation = path.get((int) time * 1000);
+		if (!path.isEmpty())
+			currentLocation = path.get(stepAt(time));
 		return currentLocation;
+	}
+
+	/**
+	 * Index of the path step in force at the given time: steps are taken every
+	 * update interval, and the last step holds after the simulation horizon.
+	 */
+	protected int stepAt(double time) {
+		int step = (int) Math.floor(time / SimulationParameters.updateInterval + 1e-9);
+		return Math.max(0, Math.min(step, path.size() - 1));
 	}
 
 	public Location getCurrentLocation() {
@@ -136,10 +145,13 @@ public abstract class MobilityModel {
 	}
 
 	public double distanceTo(ComputingNode device2) {
-		return Math.abs(Math.sqrt(Math
-				.pow((getCurrentLocation().getXPos() - device2.getMobilityModel().getCurrentLocation().getXPos()), 2)
-				+ Math.pow((getCurrentLocation().getYPos() - device2.getMobilityModel().getCurrentLocation().getYPos()),
-						2)));
+		return distance(getCurrentLocation(), device2);
+	}
+
+	private static double distance(Location from, ComputingNode node) {
+		Location to = node.getMobilityModel().getCurrentLocation();
+		return Math.abs(Math.sqrt(Math.pow((from.getXPos() - to.getXPos()), 2)
+				+ Math.pow((from.getYPos() - to.getYPos()), 2)));
 	}
 
 	public SimulationManager getSimulationManager() {
@@ -152,32 +164,31 @@ public abstract class MobilityModel {
 
 	public void generatePath() {
 
-		closestEdgeDataCenter = getDataCenter();
+		closestEdgeDataCenter = getDataCenter(getCurrentLocation());
 
 		if (!isMobile())
 			return;
 		Location newLocation = getCurrentLocation();
 
-		// Working around the double imprecision
-		int interval = (int) (SimulationParameters.updateInterval * 1000);
-		int simulationTime = (int) (SimulationParameters.simulationDuration * 1000);
+		// Both maps are keyed by step index; the epsilon absorbs double imprecision
+		int steps = (int) Math.floor(SimulationParameters.simulationDuration / SimulationParameters.updateInterval + 1e-9);
 
-		for (int i = 0; i <= simulationTime; i = i + interval) {
+		for (int i = 0; i <= steps; i++) {
 			path.put(i, newLocation);
+			datacentersMap.put(i, getDataCenter(newLocation));
 			newLocation = getNextLocation(newLocation);
-			datacentersMap.put(i, getDataCenter());
 		}
 
 	}
 
-	protected ComputingNode getDataCenter() {
+	protected ComputingNode getDataCenter(Location from) {
 		List<ComputingNode> list = getSimulationManager().getDataCentersManager().getComputingNodesGenerator()
 				.getEdgeOnlyList();
 		double range = SimulationParameters.edgeDataCentersRange;
 		ComputingNode closestDC = ComputingNode.NULL;
 		for (int i = 0; i < list.size(); i++) {
-			if (list.get(i).isPeripheral() && distanceTo(list.get(i)) <= range) {
-				range = distanceTo(list.get(i));
+			if (list.get(i).isPeripheral() && distance(from, list.get(i)) <= range) {
+				range = distance(from, list.get(i));
 				closestDC = list.get(i);
 			}
 		}
@@ -185,8 +196,8 @@ public abstract class MobilityModel {
 	}
 
 	public ComputingNode getClosestEdgeDataCenter() {
-		return (isMobile && getSimulationManager().getSimulation().clock() <= SimulationParameters.simulationDuration)
-				? datacentersMap.get((int) (getSimulationManager().getSimulation().clock() * 1000))
+		return (isMobile && !datacentersMap.isEmpty())
+				? datacentersMap.get(stepAt(getSimulationManager().getSimulation().clock()))
 				: closestEdgeDataCenter;
 	}
 

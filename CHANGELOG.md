@@ -22,6 +22,7 @@ This file records user-facing CES software releases in `ces-platform`.
 - Text log: the share of tasks not sent because their device died is now printed as a percentage (it printed the fraction followed by `%`), and the share of dead battery-powered devices prints 0 instead of `NaN` when no device has a battery. Text log only; CSV outputs are unchanged.
 - Provider accounting seed: the `Seed` column of the provider CSV (`*_providers.csv`) is now empty for runs without `simulation.seed`. Previously it recorded `0`, which is indistinguishable from a run seeded with 0 although the unseeded run draws a fresh random stream. Outputs change only for unseeded runs.
 - Carbon intensity provenance: the aggregate CSV now ends with a `Carbon intensity source` column holding `carbon.sourceLabel` (or its default). Previously the label was loaded but written to no output, so direct Java runs lost the provenance of their carbon intensities. Adds a column; existing columns and values are unchanged.
+- Mobility lookups: the mobility path and the closest edge data centre are now keyed by update step (`floor(time / updateInterval)`), so lookups at any simulation time resolve for any `simulation.updateInterval`, and the last step holds after the horizon. Previously a non-integer interval failed (1.5 s with a null location, 0.1 s with a null access point), and the closest edge data centre was computed from the device's initial position at every step, so mobile devices never handed over to a nearer edge node. Outputs of runs with mobile devices change.
 
 ## [v1.0.0]
 
