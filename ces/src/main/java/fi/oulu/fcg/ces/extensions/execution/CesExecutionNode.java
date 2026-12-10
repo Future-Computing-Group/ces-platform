@@ -265,10 +265,19 @@ public class CesExecutionNode extends LocationAwareNode {
         }
     }
 
+    // Only tasks holding CPU work draw active power, bounded by the CPU quota.
+    @Override
+    protected double activeCoreFraction() {
+        if (!(sharedCpuCapacity > 0))
+            return super.activeCoreFraction();
+        return Math.min(remainingCpu.size(), sharedCpuCapacity) / numberOfCPUCores;
+    }
+
     private void sharedCpuFinished(Event event) {
         if (((Long) event.getData()).longValue() != cpuEpoch)
             return;
         advanceSharedCpu();
+        meterEnergy();
         java.util.List<Task> completed = new java.util.ArrayList<>();
         remainingCpu.forEach((task, remaining) -> {
             if (remaining <= 1e-10)
@@ -276,7 +285,6 @@ public class CesExecutionNode extends LocationAwareNode {
         });
         for (Task task : completed) {
             remainingCpu.remove(task);
-            meterEnergy();
             removeCpuUtilization(task);
             releasedSharedCpu.add(task);
             double runtimeWait = task.getRuntimeOverheadSeconds();
