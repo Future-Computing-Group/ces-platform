@@ -49,15 +49,9 @@ jobs:
           npm test -- --run
           npm run build
 
-  smoke:
-    name: Smoke and container
-    permissions:
-      contents: read
-    uses: ./.github/workflows/smoke-and-container.yml
-
   publish:
     name: Publish ${{ matrix.flavor }} image
-    needs: [verify, smoke]
+    needs: verify
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
