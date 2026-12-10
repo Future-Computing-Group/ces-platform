@@ -84,9 +84,10 @@ public class CesNetworkModel extends DefaultNetworkModel {
 					Task.NetworkPhase.ORCHESTRATOR_TO_DESTINATION, simulation.clock());
 			CesTask task = (CesTask) transfer.getTask();
 			
-			// in case the task was sent from device to the intermediate offloading destination
-				if (transfer.getCurrentVertex() == task.getIntermediateOffloadingDestination()) {
-				updateEdgeDevicesRemainingEnergy(transfer, task.getEdgeDevice(),
+			// in case the task was sent to the intermediate offloading destination; the
+			// sender is the first vertex of the path (the orchestrator), not the device
+			if (transfer.getCurrentVertex() == task.getIntermediateOffloadingDestination()) {
+				updateEdgeDevicesRemainingEnergy(transfer, transfer.getVertexList().get(0),
 						task.getIntermediateOffloadingDestination());
 			}
 			

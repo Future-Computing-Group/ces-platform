@@ -264,9 +264,10 @@ public class DefaultNetworkModel extends NetworkModel {
 		}
 		// If it is a task (or offloading request) that is sent to the destination
 		else if (transfer.getTransferType() == TransferProgress.Type.TASK) {
-			// in case this node is the destination
-				if (transfer.getCurrentVertex() == transfer.getTask().getOffloadingDestination()) {
-				updateEdgeDevicesRemainingEnergy(transfer, transfer.getTask().getEdgeDevice(),
+			// in case this node is the destination; the task leg is sent by the first
+			// vertex of the path (the orchestrator), not by the device
+			if (transfer.getCurrentVertex() == transfer.getTask().getOffloadingDestination()) {
+				updateEdgeDevicesRemainingEnergy(transfer, transfer.getVertexList().get(0),
 						transfer.getTask().getOffloadingDestination());
 			}
 
