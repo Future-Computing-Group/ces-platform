@@ -86,6 +86,9 @@ public class StackelbergPricingAgent extends PricingAgent {
     /** Smallest price spread treated as price variation */
     private static final double PRICE_SPREAD_EPSILON = 1e-6;
 
+    /** Smallest demand spread (MI) treated as demand variation */
+    private static final double DEMAND_SPREAD_EPSILON = 1e-6;
+
     /** Minimum price floor */
     private static final float MIN_PRICE_FLOOR = 0.0f;
 
@@ -97,6 +100,13 @@ public class StackelbergPricingAgent extends PricingAgent {
 
     /** History of cluster-wide queue length observations (MI) */
     private final Deque<Double> queueHistory;
+
+    /**
+     * Whether the window cannot reveal the price response: every price is the same,
+     * or every demand is the same (for example zero demand above the choke price).
+     * The next price is then a seeded exploration draw.
+     */
+    private boolean priceResponseUnobservable;
 
     /** Current estimated demand intercept coefficient β₀ */
     private double estBeta0;
@@ -266,6 +276,9 @@ public class StackelbergPricingAgent extends PricingAgent {
         if (priceHistory.size() < MIN_OBSERVATIONS) {
             return coldStartPrice();
         }
+        if (priceResponseUnobservable) {
+            return explorationPrice();
+        }
 
         double a_q = getQueueDependentIntercept(avgQueueTasks);
         double b = getPriceElasticity();
@@ -340,14 +353,10 @@ public class StackelbergPricingAgent extends PricingAgent {
             return;
         }
 
-        double minP = Double.MAX_VALUE;
-        double maxP = -Double.MAX_VALUE;
-        for (double p : priceHistory) {
-            if (p < minP) minP = p;
-            if (p > maxP) maxP = p;
-        }
-        if (maxP - minP < PRICE_SPREAD_EPSILON) {
-            return; // collinearity guard – keep previous estimates
+        priceResponseUnobservable = spread(priceHistory) < PRICE_SPREAD_EPSILON
+                || spread(demandHistory) < DEMAND_SPREAD_EPSILON;
+        if (priceResponseUnobservable) {
+            return; // keep previous estimates and re-explore
         }
 
         double[] y = new double[n];
@@ -394,6 +403,16 @@ public class StackelbergPricingAgent extends PricingAgent {
             this.estBeta1 = beta[1];
             this.estBeta2 = beta[2];
         }
+    }
+
+    private static double spread(Deque<Double> values) {
+        double min = Double.MAX_VALUE;
+        double max = -Double.MAX_VALUE;
+        for (double v : values) {
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+        }
+        return max - min;
     }
 
     /** a(q) = β₀ + β₁·q, floored at MIN_INTERCEPT. q is in whatever unit was recorded. */
@@ -455,15 +474,27 @@ public class StackelbergPricingAgent extends PricingAgent {
      */
     private float coldStartPrice() {
         int step = priceHistory.size();
-        double pHigh = maxPrice;
-        double pLow = Math.min(pHigh, Math.max(minPrice, (float) marginalCost));
-        if (pHigh - pLow < PRICE_SPREAD_EPSILON) {
-            pLow = minPrice;
-        }
-
+        double pLow = explorationLow();
         double fraction = (MIN_OBSERVATIONS > 1) ? (double) step / (MIN_OBSERVATIONS - 1) : 0.5;
-        double price = pLow + fraction * (pHigh - pLow);
+        double price = pLow + fraction * (maxPrice - pLow);
         return (float) Math.max(minPrice, Math.min(maxPrice, price));
+    }
+
+    /**
+     * Re-exploration price used when the window cannot reveal the price response:
+     * a uniform draw over the cold-start range from the agent's seeded
+     * random stream, so runs with the same seed stay reproducible.
+     */
+    private float explorationPrice() {
+        double pLow = explorationLow();
+        double price = pLow + this.random.nextDouble() * (maxPrice - pLow);
+        return (float) Math.max(minPrice, Math.min(maxPrice, price));
+    }
+
+    /** Lower end of the exploration range: max(minPrice, k), or minPrice when k reaches maxPrice. */
+    private double explorationLow() {
+        double pLow = Math.min(maxPrice, Math.max(minPrice, (float) marginalCost));
+        return maxPrice - pLow < PRICE_SPREAD_EPSILON ? minPrice : pLow;
     }
 
     private static double determinant3x3(double[][] M) {

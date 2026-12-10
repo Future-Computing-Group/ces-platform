@@ -124,10 +124,9 @@ public class StackelbergPricingAgentTest {
             agent.recordObservation(0.5, 10.0, 2.0);
         }
 
-        // No price variation: the default estimates a0 / b0 = maxPrice give
-        // p* = (maxPrice + k) / 2 = 0.5.
+        // No price variation: the agent re-explores with a draw from [max(minPrice, k), maxPrice].
         float price = agent.act(new float[] {2.0f, 1.0f});
-        assertEquals(0.5f, price, 0.0001f);
+        assertTrue("re-exploration price " + price + " must lie in [0.1, 1.0]", price >= 0.1f && price <= 1.0f);
     }
 
     @Test
@@ -137,9 +136,10 @@ public class StackelbergPricingAgentTest {
         // Set maxPrice high so we can observe the exact fallback price without clipping
         StackelbergPricingAgent agent = new StackelbergPricingAgent("server-0", 2, 0.1f, 20000.0f, null);
 
-        // Record collinear observations to trigger OLS failure (no price variation)
+        // Demand that rises with price is a degenerate fit: the default estimates are kept.
         for (int i = 0; i < 15; i++) {
-            agent.recordObservation(0.5, 10.0, 2.0);
+            double p = 0.2 + (i % 5) * 0.1;
+            agent.recordObservation(p, 10.0 + 5.0 * p, 2.0);
         }
 
         float price = agent.act(new float[] {2.0f, 1.0f});
@@ -175,16 +175,13 @@ public class StackelbergPricingAgentTest {
         StackelbergPricingAgent.configure(1000.0, false, 1.0f, 1.0f, 100, 0.0);
         StackelbergPricingAgent agentCluster = new StackelbergPricingAgent("server-head", 2, 0.01f, 5.0f, null);
 
-        // Record collinear observations to bypass cold start
-        for (int i = 0; i < 15; i++) {
-            agentCluster.recordObservation(0.5, 10.0, 2.0);
+        // capacity is already cluster-total MIPS, so clusterSize is not multiplied again:
+        // mu = 1000.0 * 5 s.
+        try {
+            assertEquals(5000.0, (double) readField(agentCluster, "serviceRate"), 1e-9);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
-
-        float price = agentCluster.act(new float[] {10.0f, 1.0f});
-        // capacity is already cluster-total MIPS, so clusterSize is not multiplied again.
-        // defaultIntercept = 0.7 * 1000.0 * 5s = 3500.0 and b0 = 3500.0 / maxPrice,
-        // so price = maxPrice / 2 = 2.5f independently of the cluster size.
-        assertEquals(2.5f, price, 0.0001f);
     }
 
     @Test
@@ -377,6 +374,50 @@ public class StackelbergPricingAgentTest {
         assertEquals(0.6f, agent.act(new float[] {0.0f, 0.0f}), 1e-5f);
     }
 
+    @Test
+    public void priceLeavesBoundOnceInelasticDemandBecomesElastic() {
+        StackelbergPricingAgent.configure(5000.0, false, 1.0f, 1.0f, 1, 0.31, 5.0, 0.0);
+        StackelbergPricingAgent agent = new StackelbergPricingAgent("server-0", 2, 0.0f, 1.0f, null);
+        Random noise = new Random(3);
+        for (int slot = 0; slot < 80; slot++) {
+            float price = agent.act(new float[] {0.0f, 0.0f});
+            agent.recordObservation(price, 15000.0 + 500.0 * noise.nextGaussian(), 0.0);
+        }
+        int servedSlots = 0;
+        for (int slot = 80; slot < 200; slot++) {
+            float price = agent.act(new float[] {0.0f, 0.0f});
+            double demand = elasticDemand(price, noise);
+            if (demand > 0.0) {
+                servedSlots++;
+            }
+            agent.recordObservation(price, demand, 0.0);
+        }
+        assertTrue("elastic demand must be served in most of the final 120 slots, served " + servedSlots,
+                servedSlots > 60);
+    }
+
+    @Test
+    public void reExplorationIsDeterministicForTheAgentSeed() {
+        float[] first = constantPriceTrajectory();
+        float[] second = constantPriceTrajectory();
+        for (int i = 0; i < first.length; i++) {
+            assertEquals(first[i], second[i], 0.0f);
+        }
+    }
+
+    private static float[] constantPriceTrajectory() {
+        StackelbergPricingAgent.configure(1000.0, false, 1.0f, 1.0f, 1, 0.0, 5.0, 0.0);
+        StackelbergPricingAgent agent = new StackelbergPricingAgent("server-0", 2, 0.1f, 1.0f, null);
+        for (int i = 0; i < 15; i++) {
+            agent.recordObservation(0.5, 10.0, 2.0);
+        }
+        float[] prices = new float[5];
+        for (int i = 0; i < prices.length; i++) {
+            prices[i] = agent.act(new float[] {2.0f, 1.0f});
+        }
+        return prices;
+    }
+
     private static Object readField(Object target, String name) throws Exception {
         Field f = StackelbergPricingAgent.class.getDeclaredField(name);
         f.setAccessible(true);
@@ -409,17 +450,20 @@ public class StackelbergPricingAgentTest {
     public void testExtremeInputEdgeCases() {
         StackelbergPricingAgent agent = new StackelbergPricingAgent("server-0", 2, 0.01f, 2.0f, null);
 
-        // Record observations to bypass cold start
+        // D = 50 - 0.5 q - 10 p, as in testOnlineEstimationAndAdaptation
         for (int i = 0; i < 15; i++) {
-            agent.recordObservation(0.5, 10.0, 2.0);
+            double p = 0.2 + (i % 5) * 0.1;
+            double q = 1.0 + (i % 3) * 2.0;
+            agent.recordObservation(p, 50.0 - 0.5 * q - 10.0 * p, q);
         }
 
-        // gamma = 0 and the default estimates have no queue term: p* = maxPrice / 2.
+        // A huge queue drives a(q) below its floor 0.1, so p* = 0.1 / (2 b) is below minPrice.
         float priceHuge = agent.act(new float[] {1000000.0f, 1.0f});
-        assertEquals(1.0f, priceHuge, 0.0001f);
+        assertEquals(0.01f, priceHuge, 0.0001f);
 
+        // An empty queue gives a(0) = 50, p* = 50 / (2 * 10) = 2.5, clipped to maxPrice.
         float priceZero = agent.act(new float[] {0.0f, 0.0f});
-        assertTrue("Zero workload price must be positive and valid", priceZero >= 0.01f && priceZero <= 2.0f);
+        assertEquals(2.0f, priceZero, 0.0001f);
     }
 
     @Test
