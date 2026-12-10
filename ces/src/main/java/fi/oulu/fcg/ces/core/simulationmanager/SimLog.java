@@ -1198,7 +1198,8 @@ public class SimLog {
 			double share = totalSuccessful > 0
 					? (double) value.successfulTasks / totalSuccessful : 0.0;
 			double netProfit = value.revenue - value.totalCost();
-			rows.add("1," + CesSimulationParameters.seed + "," + providerId + "," + name + ","
+			rows.add("1," + (CesSimulationParameters.useSeed ? Long.toString(CesSimulationParameters.seed) : "")
+					+ "," + providerId + "," + name + ","
 					+ topology + "," + pricing + "," + value.admittedTasks + ","
 					+ value.successfulTasks + "," + value.failedTasks + ","
 					+ value.rightCensoredTasks + "," + accountingDecimalFormat.format(share) + ","
