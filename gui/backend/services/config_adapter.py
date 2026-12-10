@@ -2202,6 +2202,7 @@ class ConfigAdapter:
                 "mode": config.execution.mode,
                 "train": config.execution.train,
                 "iterations": config.execution.iterations,
+                "forcedDestinationTier": config.execution.forcedDestinationTier,
             },
             "paths": {
                 "outputFolder": config.paths.outputFolder,

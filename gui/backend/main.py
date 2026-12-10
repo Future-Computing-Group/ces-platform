@@ -764,6 +764,8 @@ class ResourceValidateRequest(BaseModel):
 
 
 class ConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     topology: str
     server_count: int
     heterogeneous: bool = False
@@ -775,6 +777,8 @@ class ConfigRequest(BaseModel):
     sim_batch_size: int = 100
     execution_mode: str = "both"
     pricing_model: str = "Fixed"
+    forced_destination_tier: Literal["AUTO", "DEVICE", "EDGE", "CLOUD"] = "AUTO"
+    task_trace: Optional[Dict[str, Any]] = None
 
     device_count: int = 50
     ddpg_config: Optional[DdpgConfig] = None

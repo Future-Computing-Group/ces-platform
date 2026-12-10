@@ -1167,3 +1167,12 @@ def test_topology_server_classes_must_cover_every_server_exactly():
             config, coords=servers, servers=servers, connections=[],
             server_classes=["A", "B", "C"],
         )
+
+
+def test_forced_destination_tier_reaches_java_configuration():
+    config = ConfigAdapter.from_dict({"forced_destination_tier": "CLOUD"})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["execution"]["forcedDestinationTier"] == "CLOUD"
+
+    resolved = ConfigAdapter.from_dict(java)
+    assert resolved.execution.forcedDestinationTier == "CLOUD"

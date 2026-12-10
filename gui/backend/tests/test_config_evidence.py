@@ -175,3 +175,45 @@ def test_fractional_mips_survives_generate_endpoint() -> None:
     assert response.status_code == 200
     baseline = response.json()["config"]["infrastructure"]["serverClasses"]["baseline"]
     assert baseline["mips"] == 13333.333333333334
+
+
+def test_forced_tier_and_task_trace_reach_the_resolved_configuration() -> None:
+    trace = {
+        "schema": "ces-task-trace/v1",
+        "traceId": "replay",
+        "split": "pilot",
+        "generatedAt": "2026-08-13T00:00:00Z",
+        "seed": 1,
+        "durationSeconds": 300.0,
+        "deviceCount": 50,
+        "tasksSha256": "a" * 64,
+        "taskCount": 0,
+        "generation": {},
+        "tasks": [],
+    }
+    payload = _payload()
+    payload.update({"forced_destination_tier": "CLOUD", "task_trace": trace})
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 200, response.text
+    config = response.json()["config"]
+    assert config["execution"]["forcedDestinationTier"] == "CLOUD"
+    assert config["taskTrace"]["traceId"] == "replay"
+
+
+def test_unknown_request_keys_are_rejected() -> None:
+    payload = _payload()
+    payload["forced_destinaton_tier"] = "CLOUD"
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "forced_destinaton_tier" in response.text
+
+
+def test_invalid_forced_destination_tier_is_rejected() -> None:
+    payload = _payload()
+    payload["forced_destination_tier"] = "MOON"
+
+    assert client.post("/api/config/generate", json=payload).status_code == 422
