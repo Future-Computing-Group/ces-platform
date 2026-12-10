@@ -312,3 +312,16 @@ def test_grid_coverage_defaults_to_edge_datacentre_coverage() -> None:
     nodes = resolve_configuration(request).java_config["infrastructure"]["nodes"]
     grid = [node for node in nodes if node["type"] in {"AP", "SERVER"}]
     assert len(grid) == len(get_AP_locations_hex(1100, 1100, 48))
+
+
+def test_calibration_device_counts_truncate_usage_like_the_simulator() -> None:
+    # The Java loader reads usagePercentage as an int and the task generator
+    # assigns int(usage) * devices / 100 devices to every application but the last.
+    request = _homogeneous_request(5)
+    request["device_count"] = 1000
+    request["applications"] = [
+        {"name": "a", "usagePercentage": 65.4, "taskLength": 2000},
+        {"name": "b", "usagePercentage": 34.6, "taskLength": 2000},
+    ]
+    calibration = resolve_configuration(request).java_config["workloadCalibration"]
+    assert calibration["applicationDeviceCounts"] == {"a": 650, "b": 350}

@@ -384,8 +384,9 @@ def _apply_workload_calibration(config: SimConfig) -> None:
     CES models ``mips`` per CPU core. The offered load therefore uses the sum
     of ``mips * cores`` across the exact resolved Edge nodes. Application
     device counts mirror ``CesTaskGenerator``: all but the final application
-    receive the integer-truncated configured share and the final application
-    receives the remaining devices.
+    receive ``int(usagePercentage) * devices // 100`` devices (the Java loader
+    reads the percentage as an integer) and the final application receives
+    the remaining devices.
     """
     calibration = config.workloadCalibration
     calibration.mode = calibration.mode.upper()
@@ -420,7 +421,9 @@ def _apply_workload_calibration(config: SimConfig) -> None:
         if index == len(config.applications) - 1:
             count = remaining_devices
         else:
-            count = int(application.usagePercentage * config.infrastructure.deviceCount / 100)
+            count = (
+                int(application.usagePercentage) * config.infrastructure.deviceCount // 100
+            )
             if count > remaining_devices:
                 raise ValueError("Application usage percentages over-allocate Edge devices")
         device_counts[application.name] = count
