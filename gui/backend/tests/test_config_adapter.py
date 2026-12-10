@@ -385,6 +385,99 @@ def test_device_classes_parsing():
     assert config.infrastructure.deviceClasses["tablet"].mobility is True
 
 
+_SENSOR_CLASS = {
+    "percentage": 100,
+    "cores": 2,
+    "mips": 1200,
+    "ram": 1024,
+    "storage": 8000,
+    "battery": True,
+    "batteryCapacity": 10,
+    "idleConsumption": 0.5,
+    "maxConsumption": 2.5,
+    "mobility": False,
+    "speed": 0,
+}
+
+
+def test_frontend_device_classes_replace_defaults_in_java_json():
+    """A custom device mix replaces the four default classes instead of joining them."""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    response = TestClient(app).post(
+        "/api/config/generate",
+        json={
+            "topology": "C",
+            "server_count": 6,
+            "seed": 42,
+            "device_classes": {"sensor": dict(_SENSOR_CLASS)},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    device_classes = response.json()["config"]["infrastructure"]["deviceClasses"]
+    assert set(device_classes) == {"sensor"}
+    assert device_classes["sensor"]["percentage"] == 100
+    assert device_classes["sensor"]["mips"] == 1200
+
+
+@pytest.mark.parametrize("key", ["device_classes", "deviceClasses"])
+def test_legacy_device_classes_replace_defaults(key):
+    config = ConfigAdapter.from_dict({key: {"sensor": dict(_SENSOR_CLASS)}})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert set(java["infrastructure"]["deviceClasses"]) == {"sensor"}
+
+
+def test_json_device_classes_replace_defaults():
+    config = ConfigAdapter.from_dict(
+        {
+            "version": "1.0",
+            "simulation": {},
+            "infrastructure": {"deviceClasses": {"sensor": dict(_SENSOR_CLASS)}},
+        }
+    )
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert set(java["infrastructure"]["deviceClasses"]) == {"sensor"}
+
+
+@pytest.mark.parametrize(
+    "percentages",
+    [[50, 40], [33.5, 66.5], [True, 99]],
+    ids=["sum-not-100", "fractional", "boolean"],
+)
+@pytest.mark.parametrize("json_format", [False, True])
+def test_device_class_percentages_must_be_integers_summing_to_100(
+    percentages, json_format
+):
+    classes = {
+        f"class{i}": {**_SENSOR_CLASS, "percentage": pct}
+        for i, pct in enumerate(percentages)
+    }
+    data = (
+        {"version": "1.0", "simulation": {}, "infrastructure": {"deviceClasses": classes}}
+        if json_format
+        else {"device_classes": classes}
+    )
+    with pytest.raises(ValueError, match="device class percentage"):
+        ConfigAdapter.from_dict(data)
+
+
+def test_integral_float_device_class_percentages_are_emitted_as_integers():
+    classes = {
+        "a": {**_SENSOR_CLASS, "percentage": 30.0},
+        "b": {**_SENSOR_CLASS, "percentage": 70.0},
+    }
+    java = json.loads(
+        ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict({"device_classes": classes}))
+    )
+    assert [c["percentage"] for c in java["infrastructure"]["deviceClasses"].values()] == [30, 70]
+    assert all(
+        type(c["percentage"]) is int
+        for c in java["infrastructure"]["deviceClasses"].values()
+    )
+
+
 @pytest.mark.parametrize("heterogeneous", [False, True])
 def test_50_server_reference_profile_has_exact_six_million_mips(heterogeneous):
     config = ConfigAdapter.from_dict(

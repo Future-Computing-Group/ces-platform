@@ -90,6 +90,7 @@ def test_generated_config_preserves_frontend_scenario_sections() -> None:
     assert response.status_code == 200
     config = response.json()["config"]
     assert config["network"]["wan"] == {"bandwidth": 321.0, "latency": 0.123}
+    assert set(config["infrastructure"]["deviceClasses"]) == {"sensor"}
     assert config["infrastructure"]["deviceClasses"]["sensor"]["mips"] == 1200
     assert config["applications"][0]["name"] == "SLO workload"
     assert config["applications"][0]["taskLength"] == 4000
@@ -118,6 +119,31 @@ def test_invalid_device_mix_fails_before_topology_generation() -> None:
 
     assert response.status_code == 422
     assert "device class percentages must sum to 100" in response.text
+
+
+def test_fractional_device_mix_is_rejected_as_invalid_request() -> None:
+    sensor = {
+        "cores": 2,
+        "mips": 1200,
+        "ram": 1024,
+        "storage": 8000,
+        "battery": True,
+        "batteryCapacity": 10,
+        "idleConsumption": 0.5,
+        "maxConsumption": 2.5,
+        "mobility": False,
+        "speed": 0,
+    }
+    payload = _payload()
+    payload["device_classes"] = {
+        "sensor": {**sensor, "percentage": 33.5},
+        "phone": {**sensor, "percentage": 66.5},
+    }
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "percentage" in response.text
 
 
 def test_seeded_topology_does_not_mutate_global_random_state() -> None:

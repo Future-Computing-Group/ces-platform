@@ -726,10 +726,12 @@ class TestEndToEndTopologyParity:
         dc = config.infrastructure.deviceClasses
 
         # Four default classes from the legacy setup
-        assert "smartphone_high" in dc
-        assert "smartphone_low" in dc
-        assert "tablet" in dc
-        assert "laptop" in dc
+        assert {name: spec.percentage for name, spec in dc.items()} == {
+            "smartphone_high": 30,
+            "smartphone_low": 40,
+            "tablet": 20,
+            "laptop": 10,
+        }
 
         # Key legacy specs
         assert dc["smartphone_high"].mips == 6000

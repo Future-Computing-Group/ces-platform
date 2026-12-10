@@ -1436,6 +1436,37 @@ class ConfigAdapter:
         return CloudRegion(accessVariability=variability, **value)
 
     @staticmethod
+    def _parse_device_classes(data: dict[str, Any]) -> dict[str, DeviceSpec]:
+        """Parse a device mix that replaces the default device classes.
+
+        The Java generator creates ``deviceCount * percentage / 100`` devices
+        per class with integer arithmetic, so percentages must be integers
+        that sum to 100.
+        """
+        classes: dict[str, DeviceSpec] = {}
+        for cls_name, cls_data in data.items():
+            spec = DeviceSpec(**cls_data)
+            percentage = spec.percentage
+            if (
+                isinstance(percentage, bool)
+                or not isinstance(percentage, (int, float))
+                or not 0 <= percentage <= 100
+                or percentage != int(percentage)
+            ):
+                raise ValueError(
+                    f"device class percentage for {cls_name!r} must be an "
+                    f"integer in [0, 100]; received {percentage!r}"
+                )
+            spec.percentage = int(percentage)
+            classes[cls_name] = spec
+        total = sum(spec.percentage for spec in classes.values())
+        if total != 100:
+            raise ValueError(
+                f"device class percentages must sum to 100; received {total}"
+            )
+        return classes
+
+    @staticmethod
     def _parse_topology_link(data: dict[str, Any]) -> TopologyLink:
         value = dict(data)
         variability = ConfigAdapter._parse_variability(value.pop("variability", None))
@@ -1573,10 +1604,9 @@ class ConfigAdapter:
                     )
 
             if "deviceClasses" in infra:
-                for cls_name, cls_data in infra["deviceClasses"].items():
-                    config.infrastructure.deviceClasses[cls_name] = DeviceSpec(
-                        **cls_data
-                    )
+                config.infrastructure.deviceClasses = (
+                    ConfigAdapter._parse_device_classes(infra["deviceClasses"])
+                )
 
             if "nodes" in infra:
                 for node_data in infra["nodes"]:
@@ -1806,12 +1836,11 @@ class ConfigAdapter:
                     ConfigAdapter._parse_topology_link(link_data)
                 )
 
-        if "device_classes" in data:
-            for cls_name, cls_data in data["device_classes"].items():
-                config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
-        elif "deviceClasses" in data:
-            for cls_name, cls_data in data["deviceClasses"].items():
-                config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
+        device_classes = data.get("device_classes", data.get("deviceClasses"))
+        if device_classes is not None:
+            config.infrastructure.deviceClasses = ConfigAdapter._parse_device_classes(
+                device_classes
+            )
 
         # Server classes from hetero_configs or homo_config
         if data.get("heterogeneous") and data.get("hetero_configs"):

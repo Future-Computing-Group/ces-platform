@@ -428,7 +428,7 @@ class NetworkLinkConfig(BaseModel):
 
 
 class DeviceClassConfig(BaseModel):
-    percentage: float
+    percentage: int
     cores: int
     mips: int
     ram: int
@@ -442,7 +442,7 @@ class DeviceClassConfig(BaseModel):
 
     @field_validator("percentage")
     @classmethod
-    def normalized_percentage(cls, value: float) -> float:
+    def normalized_percentage(cls, value: int) -> int:
         if not 0 <= value <= 100:
             raise ValueError("device class percentage must be in [0, 100]")
         return value
@@ -958,9 +958,9 @@ class ConfigRequest(BaseModel):
             raise ValueError("carbon SLOs require carbon accounting to be enabled")
         if self.device_classes:
             total = sum(spec.percentage for spec in self.device_classes.values())
-            if abs(total - 100.0) > 1e-6:
+            if total != 100:
                 raise ValueError(
-                    f"device class percentages must sum to 100; received {total:g}"
+                    f"device class percentages must sum to 100; received {total}"
                 )
         if self.applications:
             usage_total = sum(
