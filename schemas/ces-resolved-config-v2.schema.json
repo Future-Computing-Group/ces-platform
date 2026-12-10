@@ -114,7 +114,9 @@
     "network": {
       "type": "object",
       "properties": {
-        "energy": { "$ref": "ces-scenario-v2.schema.json#/$defs/networkEnergy" }
+        "energy": { "$ref": "ces-scenario-v2.schema.json#/$defs/networkEnergy" },
+        "applicationTransportOverhead": { "$ref": "ces-scenario-v2.schema.json#/$defs/applicationTransportOverhead" },
+        "transportProtocol": { "$ref": "ces-scenario-v2.schema.json#/$defs/transportProtocol" }
       },
       "additionalProperties": {
         "$ref": "ces-scenario-v2.schema.json#/$defs/networkLink"
