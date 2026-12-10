@@ -186,6 +186,47 @@ public class SimLog {
 		return (Double.isNaN(value) || Double.isInfinite(value)) ? 0.0 : value;
 	}
 
+	/**
+	 * Outcome counts read from the terminal status of the registered tasks. A task
+	 * that has not reached a terminal state is not a success: at the end of a run it
+	 * is right-censored, as in the task ledger.
+	 */
+	record TaskOutcomes(long successful, long successfulCloud, long successfulEdge, long successfulMist,
+			long rightCensored) {
+	}
+
+	/**
+	 * @param arrivedBy only non-terminal tasks generated at or before this time are
+	 *                  counted as right-censored
+	 */
+	TaskOutcomes taskOutcomes(double arrivedBy) {
+		long successful = 0, cloud = 0, edge = 0, mist = 0, rightCensored = 0;
+		for (Task task : validationTasks.values()) {
+			if (!Double.isFinite(task.getTerminalTime())) {
+				if (task.getTime() <= arrivedBy)
+					rightCensored++;
+				continue;
+			}
+			if (task.getStatus() != Task.Status.SUCCESS)
+				continue;
+			successful++;
+			ComputingNode destination = task.getOffloadingDestination();
+			SimulationParameters.TYPES type = destination == null ? null : destination.getType();
+			if (type == SimulationParameters.TYPES.CLOUD)
+				cloud++;
+			else if (type == SimulationParameters.TYPES.EDGE_DATACENTER)
+				edge++;
+			else if (type == SimulationParameters.TYPES.EDGE_DEVICE)
+				mist++;
+		}
+		return new TaskOutcomes(successful, cloud, edge, mist, rightCensored);
+	}
+
+	/** Percentage of sent tasks that reached a terminal success. */
+	double successRatePercent() {
+		return safeDivide(taskOutcomes(Double.POSITIVE_INFINITY).successful() * 100.0, tasksSent);
+	}
+
 	// Network utilization
 	protected Double totalLanUsage = 0.0;
 	protected Double totalManUsage = 0.0;
@@ -227,7 +268,7 @@ public class SimLog {
 					+ "Dead devices count,Average remaining power (Wh),Average remaining power (%), First edge device death time (s),Total Profit,Average User Utility,Active UE Population,"
 					+ "Decision policy,Deadline feasibility enabled,Completion safety margin,Carbon accounting enabled,Operational carbon (gCO2e),Cloud operational carbon (gCO2e),Edge operational carbon (gCO2e),Device operational carbon (gCO2e),"
 					+ "Operational carbon rate (gCO2e/hour),Carbon metered horizon (s),Carbon-rate SLO target (gCO2e/hour),Carbon-rate SLO met,"
-					+ "Success rate (%),Success-rate SLO target (%),Success-rate SLO met,Carbon accounting boundary,Processed simulation events");
+					+ "Success rate (%),Success-rate SLO target (%),Success-rate SLO met,Carbon accounting boundary,Processed simulation events,Right-censored tasks");
 		}
 	}
 
@@ -427,6 +468,7 @@ public class SimLog {
 
 		// Compute per-tier energy (computing nodes only, no network)
 		double[] tierEnergy = calculatePerTierEnergy();
+		TaskOutcomes outcomes = taskOutcomes(simTime);
 
 		// Full JSON format with all metrics for worker
 		// We prepend a newline to ensure it starts at the beginning of a line even if a
@@ -442,6 +484,7 @@ public class SimLog {
 						+ "\"tasks_cloud\": %d, \"tasks_cloud_ok\": %d, "
 						+ "\"tasks_edge\": %d, \"tasks_edge_ok\": %d, "
 						+ "\"tasks_mist\": %d, \"tasks_mist_ok\": %d, "
+						+ "\"tasks_successful\": %d, \"tasks_right_censored\": %d, "
 						+ "\"execution_delay\": %.4f, \"waiting_time\": %.4f, "
 						+ "\"energy_wh\": %.4f, \"energy_cloud_wh\": %.4f, "
 						+ "\"energy_edge_wh\": %.4f, \"energy_mist_wh\": %.4f, "
@@ -464,9 +507,10 @@ public class SimLog {
 				tasksFailedMobility, tasksFailedRessourcesUnavailable,
 				tasksFailedBeacauseDeviceDead, notGeneratedBecDeviceDead,
 				offloadedTasksCount, executedTasksCount,
-				tasksExecutedOnCloud, tasksExecutedOnCloud - tasksFailedCloud,
-				tasksExecutedOnEdge, tasksExecutedOnEdge - tasksFailedEdge,
-				tasksExecutedOnMist, tasksExecutedOnMist - tasksFailedMist,
+				tasksExecutedOnCloud, outcomes.successfulCloud(),
+				tasksExecutedOnEdge, outcomes.successfulEdge(),
+				tasksExecutedOnMist, outcomes.successfulMist(),
+				outcomes.successful(), outcomes.rightCensored(),
 				totalExecutionTime, totalWaitingTime,
 				energyWh, tierEnergy[0], tierEnergy[1], tierEnergy[2],
 				avgCpuUsage, avgCpuUsageEdge,
@@ -612,6 +656,7 @@ public class SimLog {
 						20)
 				+ " %% (" + tasksSent + " among " + generatedTasksCount + " generated tasks)");
 
+		TaskOutcomes outcomes = taskOutcomes(Double.POSITIVE_INFINITY);
 		print("-------------------------------------All values below are based on the sent tasks-------------------------------------");
 		print("Total tasks execution time                                              :"
 				+ padLeftSpaces(decimalFormat.format(totalExecutionTime), 20) + " seconds");
@@ -622,8 +667,10 @@ public class SimLog {
 		print("Average task waiting time                                               :"
 				+ padLeftSpaces(decimalFormat.format(safeDivide(totalWaitingTime, executedTasksCount)), 20) + " seconds");
 		print("Tasks successfully executed                                             :"
-				+ padLeftSpaces("" + decimalFormat.format(safeDivide((double) (tasksSent - tasksFailed) * 100, tasksSent)), 20)
-				+ " %% (" + (tasksSent - tasksFailed) + " among " + tasksSent + " sent tasks)");
+				+ padLeftSpaces("" + decimalFormat.format(safeDivide((double) outcomes.successful() * 100, tasksSent)), 20)
+				+ " %% (" + outcomes.successful() + " among " + tasksSent + " sent tasks)");
+		print("Tasks right-censored (not terminal when the run stopped)                :"
+				+ padLeftSpaces("" + outcomes.rightCensored(), 20) + " tasks");
 
 		print("Tasks failures");
 		print("                              Not executed due to resource unavailablity:"
@@ -641,24 +688,24 @@ public class SimLog {
 
 		print("Tasks executed on each level                                            :" + "Cloud= "
 				+ padLeftSpaces("" + tasksExecutedOnCloud, 13) + " tasks (where "
-				+ (tasksExecutedOnCloud - tasksFailedCloud) + " were successfully executed )");
+				+ outcomes.successfulCloud() + " were successfully executed )");
 		print("                                                                         " + " Edge="
 				+ padLeftSpaces("" + tasksExecutedOnEdge, 14) + " tasks (where "
-				+ (tasksExecutedOnEdge - tasksFailedEdge) + " were successfully executed )");
+				+ outcomes.successfulEdge() + " were successfully executed )");
 		print("                                                                         " + " Mist="
 				+ padLeftSpaces("" + tasksExecutedOnMist, 14) + " tasks (where "
-				+ (tasksExecutedOnMist - tasksFailedMist) + " were successfully executed )");
+				+ outcomes.successfulMist() + " were successfully executed )");
 
 		resultsList.add(currentOrchArchitecture + "," + currentOrchAlgorithm + "," + currentEdgeDevicesCount + ","
 				+ decimalFormat.format(totalExecutionTime) + ","
 				+ decimalFormat.format(safeDivide(totalExecutionTime, executedTasksCount)) + ","
 				+ decimalFormat.format(totalWaitingTime) + ","
 				+ decimalFormat.format(safeDivide(totalWaitingTime, executedTasksCount)) + "," + generatedTasksCount + ","
-				+ (tasksSent - tasksFailed) + "," + tasksFailedRessourcesUnavailable + "," + tasksFailedLatency + ","
+				+ outcomes.successful() + "," + tasksFailedRessourcesUnavailable + "," + tasksFailedLatency + ","
 				+ tasksFailedBeacauseDeviceDead + "," + tasksFailedMobility + "," + notGeneratedBecDeviceDead + ","
-				+ tasksExecutedOnCloud + "," + (tasksExecutedOnCloud - tasksFailedCloud) + "," + tasksExecutedOnEdge
-				+ "," + (tasksExecutedOnEdge - tasksFailedEdge) + "," + tasksExecutedOnMist + ","
-				+ (tasksExecutedOnMist - tasksFailedMist) + ",");
+				+ tasksExecutedOnCloud + "," + outcomes.successfulCloud() + "," + tasksExecutedOnEdge
+				+ "," + outcomes.successfulEdge() + "," + tasksExecutedOnMist + ","
+				+ outcomes.successfulMist() + ",");
 	}
 
 	public void printNetworkRelatedResults() {
@@ -805,7 +852,7 @@ public class SimLog {
 				simulationManager.getSimulation().clock());
 		double carbonRate = OperationalCarbonAccounting.rateGco2PerHour(
 				operationalCarbon, carbonMeteredHorizonSeconds);
-		double successRate = safeDivide((tasksSent - tasksFailed) * 100.0, tasksSent);
+		double successRate = successRatePercent();
 		boolean successSloMet = successRate / 100.0 + 1e-12 >= CesSimulationParameters.minSuccessRate;
 		boolean carbonRateSloMet = carbonRate <= CesSimulationParameters.maxOperationalCarbonRateGco2PerHour;
 		String carbonRateTarget = Double.isFinite(CesSimulationParameters.maxOperationalCarbonRateGco2PerHour)
@@ -900,7 +947,8 @@ public class SimLog {
 				+ decimalFormat.format(successRate) + ","
 				+ decimalFormat.format(CesSimulationParameters.minSuccessRate * 100.0) + ","
 				+ successSloMet + ",COMPUTE_AND_DEVICE_OPERATIONAL_NETWORK_EXCLUDED,"
-				+ simulationManager.getSimulation().getProcessedEventsCount());
+				+ simulationManager.getSimulation().getProcessedEventsCount() + ","
+				+ taskOutcomes(Double.POSITIVE_INFINITY).rightCensored());
 	}
 
 	private double calculateOperationalCarbon(List<ComputingNode> nodes, boolean facility) {
