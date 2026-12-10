@@ -1122,6 +1122,7 @@ public class JsonConfigLoader {
         if (infra.has("deviceClasses")) {
             deviceClasses = infra.getAsJsonObject("deviceClasses");
         }
+        validateNodeClasses();
         if (infra.has("cloud")) {
             cloudConfig = infra.getAsJsonObject("cloud");
             int cloudCount = cloudConfig.has("count") ? cloudConfig.get("count").getAsInt() : 0;
@@ -1141,6 +1142,65 @@ public class JsonConfigLoader {
                 CesSimulationParameters.cloudPrice = cloudPrice;
             }
         }
+    }
+
+    /**
+     * Server classes describe the whole Edge fleet: each class has a count, explicit
+     * SERVER nodes of a class do not exceed its count, and the counts plus the SERVER
+     * nodes without a class equal serverCount. Device class percentages sum to 100.
+     */
+    private static void validateNodeClasses() {
+        java.util.Map<String, Integer> explicit = new java.util.HashMap<>();
+        int unclassedServers = 0;
+        for (int index = 0; nodes != null && index < nodes.size(); index++) {
+            JsonObject node = nodes.get(index).getAsJsonObject();
+            boolean server = node.has("type") && "SERVER".equalsIgnoreCase(node.get("type").getAsString());
+            if (!node.has("serverClass") || node.get("serverClass").isJsonNull()) {
+                unclassedServers += server ? 1 : 0;
+                continue;
+            }
+            String className = node.get("serverClass").getAsString();
+            if (serverClasses == null || !serverClasses.has(className)) {
+                throw new IllegalArgumentException("infrastructure.nodes[" + index + "].serverClass '" + className
+                        + "' is not defined in infrastructure.serverClasses");
+            }
+            if (server) {
+                explicit.merge(className, 1, Integer::sum);
+            }
+        }
+        if (serverClasses != null && serverClasses.size() > 0) {
+            int total = unclassedServers;
+            for (String className : serverClasses.keySet()) {
+                JsonObject spec = serverClasses.getAsJsonObject(className);
+                if (!spec.has("count") || spec.get("count").getAsInt() < 0) {
+                    throw new IllegalArgumentException("infrastructure.serverClasses." + className
+                            + ".count is required (a non-negative number of servers)");
+                }
+                int count = spec.get("count").getAsInt();
+                if (explicit.getOrDefault(className, 0) > count) {
+                    throw new IllegalArgumentException("infrastructure.serverClasses." + className + ".count ("
+                            + count + ") is below the SERVER nodes of that class");
+                }
+                total += count;
+            }
+            if (total != SimulationParameters.numberOfEdgeDataCenters) {
+                throw new IllegalArgumentException("infrastructure.serverClasses counts plus SERVER nodes without a "
+                        + "class (" + total + ") must equal infrastructure.serverCount ("
+                        + SimulationParameters.numberOfEdgeDataCenters + ")");
+            }
+        }
+        if (deviceClasses != null) {
+            Shares.requireHundred(deviceClassPercentages(deviceClasses),
+                    "infrastructure.deviceClasses");
+        }
+    }
+
+    /** Device class percentages in declaration order; a class without one is 100%. */
+    public static double[] deviceClassPercentages(JsonObject classes) {
+        return classes.keySet().stream().mapToDouble(name -> {
+            JsonObject spec = classes.getAsJsonObject(name);
+            return spec.has("percentage") ? spec.get("percentage").getAsDouble() : 100.0;
+        }).toArray();
     }
 
     /** Validates the canonical placement contract used by GUI, API, and CLI. */

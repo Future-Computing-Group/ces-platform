@@ -438,7 +438,7 @@ public class JsonConfigLoaderTest {
                 "    \"deviceCount\": 1500," +
                 "    \"heterogeneous\": true," +
                 "    \"serverClasses\": {" +
-                "      \"TypeA\": { \"cores\": 16, \"mips\": 30000 }" +
+                "      \"TypeA\": { \"count\": 29, \"cores\": 16, \"mips\": 30000 }" +
                 "    }," +
                 "    \"nodes\": [ { \"id\": \"s1\", \"type\": \"SERVER\" } ]," +
                 "    \"links\": [ { \"source\": \"s1\", \"target\": \"ap1\" } ]" +
@@ -486,6 +486,87 @@ public class JsonConfigLoaderTest {
                 fail("Expected the topology to be rejected: " + json);
             } catch (IllegalArgumentException e) {
                 assertTrue(e.getMessage(), e.getMessage().contains("infrastructure.topology"));
+            }
+        }
+    }
+
+    /** Loads the configuration and generates its nodes for a scenario with the given device count. */
+    private java.util.List<fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode> generate(String json, int devices) {
+        loader.loadFromString(json);
+        CesSimulationManager manager = new CesSimulationManager(new SimLog("generator-probe", false),
+                new PureEdgeSim(), 1, 1, new Scenario(devices, 0, 0));
+        fi.oulu.fcg.ces.core.datacentersmanager.DataCentersManager centers =
+                new fi.oulu.fcg.ces.core.datacentersmanager.DataCentersManager(manager,
+                        fi.oulu.fcg.ces.core.locationmanager.DefaultMobilityModel.class, CesComputingNode.class,
+                        fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator.class,
+                        fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator.class);
+        return centers.getComputingNodesGenerator().getAllNodesList();
+    }
+
+    private static java.util.Map<Double, Long> mipsCounts(
+            java.util.List<fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode> nodes, String type) {
+        return nodes.stream().filter(n -> n.getType().name().equals(type)).collect(
+                java.util.stream.Collectors.groupingBy(
+                        fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode::getMipsPerCore,
+                        java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+    }
+
+    @Test
+    public void serverClassCountsDescribeTheWholeFleetIncludingExplicitNodes() {
+        String json = "{" + ORCHESTRATION + "\"infrastructure\":{\"serverCount\":4,"
+                + "\"serverClasses\":{\"A\":{\"count\":2,\"mips\":1000,\"cores\":1},"
+                + "\"B\":{\"count\":2,\"mips\":2000,\"cores\":1}},"
+                + "\"nodes\":[{\"id\":\"a0\",\"type\":\"SERVER\",\"x\":1,\"y\":1,\"serverClass\":\"A\"},"
+                + "{\"id\":\"b0\",\"type\":\"SERVER\",\"x\":2,\"y\":2,\"serverClass\":\"B\"}]}}";
+        assertEquals(java.util.Map.of(1000.0, 2L, 2000.0, 2L), mipsCounts(generate(json, 0), "EDGE_DATACENTER"));
+    }
+
+    @Test
+    public void deviceClassRemaindersGoToTheLargestFractions() {
+        String json = "{" + ORCHESTRATION + "\"infrastructure\":{\"deviceClasses\":{"
+                + "\"a\":{\"percentage\":20,\"mips\":100,\"mobility\":false},"
+                + "\"b\":{\"percentage\":30,\"mips\":200,\"mobility\":false},"
+                + "\"c\":{\"percentage\":50,\"mips\":300,\"mobility\":false}}}}";
+        // 7 devices: shares 1.4, 2.1 and 3.5, so the remaining device goes to c.
+        assertEquals(java.util.Map.of(100.0, 1L, 200.0, 2L, 300.0, 4L),
+                mipsCounts(generate(json, 7), "EDGE_DEVICE"));
+    }
+
+    @Test
+    public void shippedExamplesLoadAsRunnableConfigurations() throws java.io.IOException {
+        java.nio.file.Path examples = java.nio.file.Path.of("..", "examples");
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(examples)) {
+            java.util.List<java.nio.file.Path> configs = files.filter(p -> p.toString().endsWith(".json")).toList();
+            assertFalse(configs.isEmpty());
+            for (java.nio.file.Path config : configs) {
+                loader.loadFromFile(config.toString());
+                JsonConfigLoader.requireRunnable();
+            }
+        }
+    }
+
+    @Test
+    public void inconsistentServerAndDeviceClassesAreRejected() {
+        String[][] cases = {
+                {"{\"infrastructure\":{\"serverCount\":1,\"serverClasses\":{\"A\":{\"count\":1}},"
+                        + "\"nodes\":[{\"id\":\"s\",\"type\":\"SERVER\",\"serverClass\":\"Typo\"}]}}",
+                        "serverClass"},
+                {"{\"infrastructure\":{\"serverCount\":5,\"serverClasses\":{\"A\":{\"count\":2},"
+                        + "\"B\":{\"count\":2}}}}", "serverClasses"},
+                {"{\"infrastructure\":{\"serverCount\":5,\"serverClasses\":{\"A\":{\"mips\":1000}}}}",
+                        "serverClasses"},
+                {"{\"infrastructure\":{\"serverCount\":1,\"serverClasses\":{\"A\":{\"count\":1}},"
+                        + "\"nodes\":[{\"id\":\"s\",\"type\":\"SERVER\",\"serverClass\":\"A\"},"
+                        + "{\"id\":\"t\",\"type\":\"SERVER\",\"serverClass\":\"A\"}]}}", "serverClasses"},
+                {"{\"infrastructure\":{\"deviceClasses\":{\"a\":{\"percentage\":60},"
+                        + "\"b\":{\"percentage\":60}}}}", "deviceClasses"},
+        };
+        for (String[] c : cases) {
+            try {
+                loader.loadFromString(c[0]);
+                fail("Expected the classes to be rejected: " + c[0]);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
             }
         }
     }
@@ -1037,9 +1118,9 @@ public class JsonConfigLoaderTest {
                 "    \"deviceCount\": 2000," +
                 "    \"heterogeneous\": true," +
                 "    \"serverClasses\": {" +
-                "      \"TypeA\": { \"cores\": 20, \"mips\": 23809 }," +
-                "      \"TypeB\": { \"cores\": 15, \"mips\": 19048 }," +
-                "      \"TypeC\": { \"cores\": 10, \"mips\": 14286 }" +
+                "      \"TypeA\": { \"count\": 30, \"cores\": 20, \"mips\": 23809 }," +
+                "      \"TypeB\": { \"count\": 40, \"cores\": 15, \"mips\": 19048 }," +
+                "      \"TypeC\": { \"count\": 30, \"cores\": 10, \"mips\": 14286 }" +
                 "    }" +
                 "  }," +
                 "  \"pricing\": {" +

@@ -97,23 +97,16 @@ public class CesComputingNodesGenerator extends ComputingNodesGenerator {
             
 			int totalDeviceCount = getSimulationManager().getScenario().getDevicesCount();
 			JsonObject deviceClasses = JsonConfigLoader.getDeviceClasses();
-            
+			// Largest-remainder allocation of the device count by class percentage.
+			int[] counts = fi.oulu.fcg.ces.helpers.Shares.largestRemainder(
+					JsonConfigLoader.deviceClassPercentages(deviceClasses), totalDeviceCount);
+			int classIndex = 0;
 			for (String className : deviceClasses.keySet()) {
 				JsonObject spec = deviceClasses.getAsJsonObject(className);
-				int percentage = spec.has("percentage") ? spec.get("percentage").getAsInt() : 100;
-				int count = totalDeviceCount * percentage / 100;
-                
-				for (int i = 0; i < count; i++) {
-					if (mistOnlyList.size() < totalDeviceCount) {
-						insertEdgeDevice(createDeviceFromSpec(spec));
-					}
+				for (int i = 0; i < counts[classIndex]; i++) {
+					insertEdgeDevice(createDeviceFromSpec(spec));
 				}
-			}
-            
-			// Fill remaining if rounding errors
-			while (mistOnlyList.size() < totalDeviceCount) {
-				String firstClass = deviceClasses.keySet().iterator().next();
-				insertEdgeDevice(createDeviceFromSpec(deviceClasses.getAsJsonObject(firstClass)));
+				classIndex++;
 			}
 		} else {
 			getSimulationManager().getSimulationLogger()
@@ -456,11 +449,21 @@ public class CesComputingNodesGenerator extends ComputingNodesGenerator {
 			getSimulationManager().getSimulationLogger()
 					.println(getClass().getSimpleName() + " - Generating heterogeneous servers from JSON classes...");
 			
-			int generatedCount = 0;
+			// The loader guarantees that the class counts describe the whole fleet, so each
+			// class generates its count minus the SERVER nodes of that class already listed.
+			java.util.Map<String, Integer> listed = new java.util.HashMap<>();
+			JsonArray nodes = JsonConfigLoader.getNodes();
+			for (int index = 0; nodes != null && index < nodes.size(); index++) {
+				com.google.gson.JsonObject node = nodes.get(index).getAsJsonObject();
+				if (node.has("type") && "SERVER".equalsIgnoreCase(node.get("type").getAsString())
+						&& node.has("serverClass") && !node.get("serverClass").isJsonNull()) {
+					listed.merge(node.get("serverClass").getAsString(), 1, Integer::sum);
+				}
+			}
 
 			for (String className : serverClasses.keySet()) {
 				com.google.gson.JsonObject spec = serverClasses.getAsJsonObject(className);
-				int count = spec.has("count") ? spec.get("count").getAsInt() : 0;
+				int count = spec.get("count").getAsInt() - listed.getOrDefault(className, 0);
 				if (count <= 0) continue;
 
 				double mips = spec.has("mips") ? spec.get("mips").getAsDouble() : 5000;
@@ -475,17 +478,9 @@ public class CesComputingNodesGenerator extends ComputingNodesGenerator {
 						.println(getClass().getSimpleName() + " - Class " + className + ": generating " + count + " nodes (" + cores + " cores, " + mips + " MIPS)");
 
 				for (int j = 0; j < count; j++) {
-					if (generatedCount >= countToGenerate) break;
 					createAndAddDefaultNode(mips, cores, storage, ram, idleCons, maxCons, className + "-" + j,
 							spec);
-					generatedCount++;
 				}
-				if (generatedCount >= countToGenerate) break;
-			}
-			
-			// If we still need more nodes (e.g. serverCount > sum of class counts), fill with baseline
-			if (generatedCount < countToGenerate) {
-				generateBaselineNodes(countToGenerate - generatedCount);
 			}
 		} else {
 			getSimulationManager().getSimulationLogger()
