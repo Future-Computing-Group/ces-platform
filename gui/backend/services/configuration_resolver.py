@@ -406,21 +406,6 @@ def _apply_workload_calibration(config: SimConfig) -> None:
             server_class = config.infrastructure.serverClasses[node.serverClass]
             mips = server_class.mips
             cores = server_class.cores
-        elif mips is None or cores is None:
-            # Materialize the Java generator's legacy homogeneous defaults in
-            # the canonical document instead of leaving capacity implicit.
-            node.mips = 5_000.0
-            node.cores = 8
-            node.ram = node.ram if node.ram is not None else 16_384
-            node.storage = node.storage if node.storage is not None else 100_000
-            node.idleConsumption = (
-                node.idleConsumption if node.idleConsumption is not None else 50.0
-            )
-            node.maxConsumption = (
-                node.maxConsumption if node.maxConsumption is not None else 200.0
-            )
-            mips = node.mips
-            cores = node.cores
         if mips is None or cores is None or mips <= 0 or cores <= 0:
             raise ValueError(f"Edge server {node.id!r} has unresolved compute capacity")
         edge_capacity += float(mips) * int(cores)
@@ -521,6 +506,6 @@ def _server_class_sequence(
             random.Random(seed).shuffle(classes)
             return classes
 
-    if data.get("homo_config"):
+    if "baseline" in config.infrastructure.serverClasses:
         return ["baseline"] * server_count
     return None

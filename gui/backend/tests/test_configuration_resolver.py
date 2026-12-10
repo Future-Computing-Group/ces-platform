@@ -1,3 +1,5 @@
+import pytest
+
 from services.configuration_resolver import resolve_configuration
 
 
@@ -246,3 +248,35 @@ def test_symmetric_heterogeneity_rejects_unpaired_class_counts() -> None:
         assert "even count" in str(error)
     else:
         raise AssertionError("Unpaired class counts must fail before simulation")
+
+
+def _homogeneous_request(server_count: int) -> dict:
+    return {
+        "topology": "C",
+        "server_count": server_count,
+        "heterogeneous": False,
+        "device_count": 100,
+        "seed": 7,
+    }
+
+
+def test_homogeneous_request_without_homo_config_uses_reference_capacity() -> None:
+    # Constant aggregate capacity: 20 x 15 x 20000 = 50 x 9 x 13333.3 MI/s.
+    for server_count in (20, 50):
+        config = resolve_configuration(_homogeneous_request(server_count)).java_config
+        servers = [
+            node for node in config["infrastructure"]["nodes"] if node["type"] == "SERVER"
+        ]
+        assert len(servers) == server_count
+        assert {node["serverClass"] for node in servers} == {"baseline"}
+        assert config["workloadCalibration"]["edgeCapacityMiPerSecond"] == pytest.approx(6e6)
+
+
+def test_calibration_rejects_servers_without_capacity() -> None:
+    from services.config_adapter import SimConfig, TopologyNode
+    from services.configuration_resolver import _apply_workload_calibration
+
+    config = SimConfig()
+    config.infrastructure.nodes = [TopologyNode(id="server-0", x=0, y=0, type="SERVER")]
+    with pytest.raises(ValueError, match="unresolved compute capacity"):
+        _apply_workload_calibration(config)
