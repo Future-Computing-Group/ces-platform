@@ -59,3 +59,18 @@ def test_stored_secrets_are_redacted_from_experiment_responses():
         assert "hunter2" not in response.text
         assert "tok-123" not in response.text
         assert '"topology":"C"' in response.text.replace(" ", "")
+
+
+def test_direct_start_binds_to_localhost():
+    import ast
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    hosts = [
+        keyword.value.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "run"
+        for keyword in node.keywords
+        if keyword.arg == "host"
+    ]
+    assert hosts == ["127.0.0.1"]
