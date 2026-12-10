@@ -232,6 +232,8 @@ def test_cli_preserves_sources_and_never_overwrites(
     assert report["scheduler"] == scheduler
     for name, digest in report["artifactSha256"].items():
         assert hashlib.sha256((target / name).read_bytes()).hexdigest() == digest
+    # The staged fixture comes from campaign_fixtures, so its source is pinned too.
+    assert "source/campaign_fixtures.py" in report["artifactSha256"]
     original = (target / "report.json").read_bytes()
     result = subprocess.run(command, capture_output=True, text=True, timeout=10)
     assert result.returncode != 0

@@ -171,6 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "server_timing/separated_local_executor.py",
         "run_local_multicore_experiment.py",
         "application_payloads.py",
+        "campaign_fixtures.py",
     ):
         content = (ROOT / "tools" / name).read_bytes()
         (source / Path(name).name).write_bytes(content)
