@@ -664,13 +664,7 @@ public class CesExecutionNode extends LocationAwareNode {
     protected double executionDuration(Task task) {
         String workload = task.getValidationWorkload();
         int scale = task.getValidationScale();
-        ServiceTimeProfile profile = serviceTimeProfiles.get(new ProfileKey(workload, scale));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey(workload, 0));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey("*", scale));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey("*", 0));
+        ServiceTimeProfile profile = matchingProfile(serviceTimeProfiles, task);
         double base = task.getLength() / mipsPerCore;
         double duration = profile == null ? base
                 : profile.duration(workload, scale, getName(), task.getId(), base);
@@ -690,15 +684,43 @@ public class CesExecutionNode extends LocationAwareNode {
     double processCpuDemand(Task task, double fallbackSeconds) {
         String workload = task.getValidationWorkload();
         int scale = task.getValidationScale();
-        ServiceTimeProfile profile = processCpuTimeProfiles.get(new ProfileKey(workload, scale));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey(workload, 0));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey("*", scale));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey("*", 0));
+        ServiceTimeProfile profile = matchingProfile(processCpuTimeProfiles, task);
         return profile == null ? fallbackSeconds
                 : profile.duration(workload, scale, getName(), task.getId(), fallbackSeconds);
+    }
+
+    // Exact workload/scale first, then the workload, scale and global wildcards.
+    private static ServiceTimeProfile matchingProfile(java.util.Map<ProfileKey, ServiceTimeProfile> profiles,
+            Task task) {
+        String workload = task.getValidationWorkload();
+        int scale = task.getValidationScale();
+        ServiceTimeProfile profile = profiles.get(new ProfileKey(workload, scale));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey(workload, 0));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey("*", scale));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey("*", 0));
+        return profile;
+    }
+
+    /**
+     * Calibration digests of the service, process CPU, non-CPU delay and worker
+     * turnover profiles that apply to a task, blank where none applies or the
+     * profile mode carries no digest.
+     */
+    public List<String> executionProfileHashes(Task task) {
+        ServiceTimeProfile service = matchingProfile(serviceTimeProfiles, task);
+        ServiceTimeProfile processCpu = matchingProfile(processCpuTimeProfiles, task);
+        NonCpuDelayProfile delay = matchingDelayProfile(task);
+        boolean turnover = workerTurnoverDelayProfile != null
+                && workerTurnoverDelayProfile.workload().equals(task.getValidationWorkload())
+                && workerTurnoverDelayProfile.scale() == task.getValidationScale();
+        return java.util.Arrays.asList(
+                service == null || service.calibrationSha256() == null ? "" : service.calibrationSha256(),
+                processCpu == null || processCpu.calibrationSha256() == null ? "" : processCpu.calibrationSha256(),
+                delay == null ? "" : delay.calibrationSha256(),
+                turnover ? workerTurnoverDelayProfile.calibrationSha256() : "");
     }
 
     public double getMipsPerCore() {

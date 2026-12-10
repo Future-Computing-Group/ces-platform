@@ -167,4 +167,13 @@ public class SimLogWorkerLifecycleTest {
         assertEquals("", strictRow.get(header.indexOf("JointDispatchApplicability")));
         assertEquals("", strictRow.get(header.indexOf("JointDispatchNormalizedDistance")));
     }
+
+    @Test public void resourceLedgerRowsCarryTheExecutionProfileHashColumns() throws Exception {
+        var header = header("RESOURCE_LEDGER_HEADER");
+        var row = cells(call(new SimLog("resource-ledger", false), "resourceLedgerRow", new DefaultTask(1)));
+        assertEquals(header.size(), row.size());
+        for (String column : List.of("ServiceProfileSha256", "ProcessCpuProfileSha256",
+                "NonCpuDelayProfileSha256", "WorkerTurnoverProfileSha256"))
+            assertEquals("", row.get(header.indexOf(column)));
+    }
 }

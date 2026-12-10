@@ -20,6 +20,7 @@
  **/
 package fi.oulu.fcg.ces.core.simulationmanager;
 
+import fi.oulu.fcg.ces.extensions.execution.CesExecutionNode;
 import fi.oulu.fcg.ces.extensions.lifecycle.WorkerLifecycleLedger;
 
 import java.io.BufferedWriter;
@@ -100,7 +101,8 @@ public class SimLog {
 			+ "WorkingRamReservationBytes,SwapReservationBytes,MajorFaults,MinorFaults,ObservedSwapBytes,"
 			+ "InputBytes,OutputBytes,StartupOverheadSeconds,RuntimeOverheadSeconds,"
 			+ "ActiveWorkersAtArrival,QueueDepthAtArrival,ActiveWorkersAtDispatch,QueuedAtArrival,LogicalWorkerSlot,"
-			+ "RecentQueuePressure";
+			+ "RecentQueuePressure,ServiceProfileSha256,ProcessCpuProfileSha256,NonCpuDelayProfileSha256,"
+			+ "WorkerTurnoverProfileSha256";
 	private static final String TASK_LEDGER_HEADER = "SchemaVersion,TraceId,TraceSplit,TraceTasksSha256,"
 			+ "OrchestrationArchitecture,OrchestrationAlgorithm,DeviceCount,TaskId,ApplicationId,Application,"
 			+ "Workload,Scale,OriginDeviceIndex,GenerationSeconds,RequestBytes,ResultBytes,ContainerBytes,"
@@ -1064,31 +1066,36 @@ public class SimLog {
 		File file = new File(path);
 		List<String> rows = new ArrayList<>();
 		if (!file.exists()) rows.add(RESOURCE_LEDGER_HEADER);
-		for (Task task : validationTasks.values()) {
-			double service = task.hasExecutionFinish() && task.hasExecutionStart()
-					? task.getActualCpuTime() : Double.NaN;
-			double resourceWait = task.getResourceWaitSeconds();
-			double demand = task.getProcessCpuDemandSeconds();
-			double cpu = task.hasExecutionFinish() && Double.isFinite(demand) ? demand
-					: (Double.isFinite(service) ? Math.max(0.0, service - resourceWait) : Double.NaN);
-			List<String> cells = List.of("2", SimulationParameters.taskTraceId,
-					SimulationParameters.taskTraceSplit, SimulationParameters.taskTraceTasksSha256,
-					Integer.toString(task.getId()), "SIMULATED", number(cpu), number(resourceWait),
-					number(task.getWorkingRamMiB() * 1048576.0),
-					number(task.getResidentRamReservationMiB() * 1048576.0),
-					number(task.getSwapReservationMiB() * 1048576.0), "", "", "",
-					number(task.getFileSizeInBits() / 8.0), number(task.getOutputSizeInBits() / 8.0),
-					number(task.getStartupOverheadSeconds()), number(task.getRuntimeOverheadSeconds()),
-					Integer.toString(task.getActiveWorkersAtArrival()),
-					Integer.toString(task.getQueueDepthAtArrival()),
-					Integer.toString(task.getActiveWorkersAtDispatch()), task.wasResourceQueued() ? "1" : "0",
-                    task.getWorkerLifecycleTiming() != null && task.getWorkerLifecycleTiming().slot() >= 0
-                            ? Integer.toString(task.getWorkerLifecycleTiming().slot()) : "",
-					number(task.getRecentQueuePressure()));
-			rows.add(cells.stream().map(this::csvCell).collect(Collectors.joining(",")));
-		}
+		for (Task task : validationTasks.values())
+			rows.add(resourceLedgerRow(task));
 		writeFile(path, rows);
 		resourceLedgerWritten = true;
+	}
+
+	private String resourceLedgerRow(Task task) {
+		double service = task.hasExecutionFinish() && task.hasExecutionStart()
+				? task.getActualCpuTime() : Double.NaN;
+		double resourceWait = task.getResourceWaitSeconds();
+		double demand = task.getProcessCpuDemandSeconds();
+		double cpu = task.hasExecutionFinish() && Double.isFinite(demand) ? demand
+				: (Double.isFinite(service) ? Math.max(0.0, service - resourceWait) : Double.NaN);
+		List<String> cells = new ArrayList<>(List.of("3", SimulationParameters.taskTraceId,
+				SimulationParameters.taskTraceSplit, SimulationParameters.taskTraceTasksSha256,
+				Integer.toString(task.getId()), "SIMULATED", number(cpu), number(resourceWait),
+				number(task.getWorkingRamMiB() * 1048576.0),
+				number(task.getResidentRamReservationMiB() * 1048576.0),
+				number(task.getSwapReservationMiB() * 1048576.0), "", "", "",
+				number(task.getFileSizeInBits() / 8.0), number(task.getOutputSizeInBits() / 8.0),
+				number(task.getStartupOverheadSeconds()), number(task.getRuntimeOverheadSeconds()),
+				Integer.toString(task.getActiveWorkersAtArrival()),
+				Integer.toString(task.getQueueDepthAtArrival()),
+				Integer.toString(task.getActiveWorkersAtDispatch()), task.wasResourceQueued() ? "1" : "0",
+                    task.getWorkerLifecycleTiming() != null && task.getWorkerLifecycleTiming().slot() >= 0
+                            ? Integer.toString(task.getWorkerLifecycleTiming().slot()) : "",
+				number(task.getRecentQueuePressure())));
+		cells.addAll(task.getOffloadingDestination() instanceof CesExecutionNode node
+				? node.executionProfileHashes(task) : java.util.Collections.nCopies(4, ""));
+		return cells.stream().map(this::csvCell).collect(Collectors.joining(","));
 	}
 
 	private String taskLedgerRow(Task task) {

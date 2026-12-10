@@ -20,6 +20,7 @@ public final class ServiceTimeProfile {
     private final long seed;
     private final boolean absolute;
     private final Map<Integer, Double> taskSeconds;
+    private final String calibrationSha256;
 
     public ServiceTimeProfile(String workload, double[] multipliers, long seed) {
         this(workload, null, multipliers, seed);
@@ -31,11 +32,12 @@ public final class ServiceTimeProfile {
 
     private ServiceTimeProfile(String workload, Integer scale, double[] values,
             long seed, boolean absolute) {
-        this(workload, scale, values, seed, absolute, null);
+        this(workload, scale, values, seed, absolute, null, null);
     }
 
     private ServiceTimeProfile(String workload, Integer scale, double[] values,
-            long seed, boolean absolute, Map<Integer, Double> taskSeconds) {
+            long seed, boolean absolute, Map<Integer, Double> taskSeconds,
+            String calibrationSha256) {
         if (workload == null || workload.isBlank() || values == null
                 || values.length == 0 || values.length > 100_000) {
             throw new IllegalArgumentException("Service profile requires a workload and 1..100000 samples");
@@ -54,6 +56,7 @@ public final class ServiceTimeProfile {
         this.seed = seed;
         this.absolute = absolute;
         this.taskSeconds = taskSeconds == null ? null : Map.copyOf(taskSeconds);
+        this.calibrationSha256 = calibrationSha256;
     }
 
     public static ServiceTimeProfile fromJson(JsonObject profile) {
@@ -163,12 +166,14 @@ public final class ServiceTimeProfile {
             validated[index] = seconds;
         }
         return new ServiceTimeProfile(profile.get("workload").getAsString(), scale,
-                validated, 0, true, values);
+                validated, 0, true, values, profile.get("calibrationSha256").getAsString());
     }
 
     public String workload() { return workload; }
     public Integer scale() { return scale; }
     public String key() { return workload + "/" + (scale == null ? "*" : scale); }
+    /** Calibration digest of a TRACE_ABSOLUTE profile; null for the other modes. */
+    public String calibrationSha256() { return calibrationSha256; }
 
     public double multiplier(String taskWorkload, int taskScale, String nodeName, int taskId) {
         if (absolute) throw new IllegalStateException("Absolute service profile has no multiplier");
