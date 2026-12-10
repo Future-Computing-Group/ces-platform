@@ -45,6 +45,8 @@ class CanonicalHttpServer(ThreadingHTTPServer):
         control_cpus: tuple[int, ...] | None = None,
         response_slots: int = 8,
         max_bytes: int = 2097152,
+        task_ram_mib: float = 128.0,
+        ram_mib: float | None = None,
     ) -> None:
         if not token or len(token) < 16:
             raise ValueError("A nontrivial authentication token is required")
@@ -56,8 +58,17 @@ class CanonicalHttpServer(ThreadingHTTPServer):
             worker_cpu=None,
             control_cpus=list(control_cpus) if control_cpus else None,
         )
+        # Requests reach the collector only inside a response slot, so the
+        # slots bound the outstanding requests.
         self.backend = CanonicalCollector(
-            workload, scale, workers, worker_cpus=worker_cpus, control_cpus=control_cpus
+            workload,
+            scale,
+            workers,
+            worker_cpus=worker_cpus,
+            control_cpus=control_cpus,
+            ram_mib=ram_mib,
+            task_ram_mib=task_ram_mib,
+            max_outstanding=response_slots,
         )
         self.token, self.workload, self.scale, self.workers = (
             token,
@@ -360,7 +371,21 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="comma-separated Linux CPU IDs for control threads (defaults to 2,3 when --worker-cpus is set)",
     )
-    ap.add_argument("--response-slots", type=int, default=8)
+    ap.add_argument(
+        "--response-slots",
+        type=int,
+        default=8,
+        help="concurrent HTTP responses, which also bound outstanding collector requests (at least --workers)",
+    )
+    ap.add_argument(
+        "--task-ram-mib", type=float, default=128.0, help="RAM credit per task"
+    )
+    ap.add_argument(
+        "--ram-mib",
+        type=float,
+        default=None,
+        help="RAM credit budget (default: --workers times --task-ram-mib)",
+    )
     a = ap.parse_args(argv)
     if a.worker_cpus is None and a.control_cpus is not None:
         ap.error("--control-cpus requires --worker-cpus")
@@ -379,6 +404,8 @@ def main(argv: list[str] | None = None) -> None:
         worker_cpus=wc,
         control_cpus=cc,
         response_slots=a.response_slots,
+        task_ram_mib=a.task_ram_mib,
+        ram_mib=a.ram_mib,
     )
     print(
         json.dumps(
