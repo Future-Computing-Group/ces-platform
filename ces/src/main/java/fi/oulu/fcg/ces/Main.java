@@ -37,6 +37,69 @@ public class Main {
 		System.exit(0);
 	}
 
+	/**
+	 * Describes the resolved pricing arm, its parameters, the run mode and any
+	 * environment overrides that change the simulation components.
+	 */
+	static String runBanner(java.util.Map<String, String> env) {
+		StringBuilder out = new StringBuilder();
+		boolean ddpg = true;
+		if (CesSimulationParameters.useStackelberg) {
+			ddpg = false;
+			line(out, "Simulation uses the Myopic Stackelberg pricing agent");
+			line(out, "stackelbergGamma: " + CesSimulationParameters.stackelbergGamma);
+		} else if (CesSimulationParameters.useLyapunov) {
+			ddpg = false;
+			line(out, "Simulation uses the Lyapunov pricing agent");
+			line(out, "lyapunovV: " + CesSimulationParameters.lyapunovV);
+			line(out, "lyapunovKernelBandwidth: " + CesSimulationParameters.lyapunovKernelBandwidth);
+			line(out, "lyapunovMinObservations: " + CesSimulationParameters.lyapunovMinObservations);
+			line(out, "lyapunovCeilingFactor: " + CesSimulationParameters.lyapunovCeilingFactor);
+			line(out, "lyapunovWindowSize: " + CesSimulationParameters.lyapunovWindowSize);
+		} else if (CesSimulationParameters.useLoadProportional) {
+			ddpg = false;
+			line(out, "Simulation uses the Load-Proportional pricing agent");
+			line(out, "lowThreshold: " + CesSimulationParameters.greedyLowThreshold);
+			line(out, "highThreshold: " + CesSimulationParameters.greedyHighThreshold);
+		} else if (CesSimulationParameters.useFixedPrice) {
+			ddpg = false;
+			line(out, "Simulation uses the Fixed pricing agent");
+			line(out, "fixedPrice: " + CesSimulationParameters.fixedPrice);
+		}
+
+		if (!ddpg) {
+			line(out, "Server configuration: "
+					+ (CesSimulationParameters.heterogeneousConfig ? "HETEROGENEOUS" : "HOMOGENEOUS"));
+			line(out, "Simulation is run in the " + (CesSimulationParameters.train ? "training" : "evaluation")
+					+ " mode");
+		} else if (CesSimulationParameters.train) {
+			line(out, "Simulation is run in the training mode with the following hyperparameter values:");
+			line(out, "randomDecisionSteps: " + CesSimulationParameters.randomDecisionSteps);
+			line(out, "replayBufferSize: " + CesSimulationParameters.replayBufferSize);
+			line(out, "batchSize: " + CesSimulationParameters.batchSize);
+			line(out, "discountFactor: " + CesSimulationParameters.discountFactor);
+			line(out, "learningRateActor: " + CesSimulationParameters.learningRateActor);
+			line(out, "learningRateCritic: " + CesSimulationParameters.learningRateCritic);
+			line(out, "tau: " + CesSimulationParameters.tau);
+			line(out, "modelUpdates: " + CesSimulationParameters.modelUpdates);
+			line(out, "noiseSD: " + CesSimulationParameters.noiseSD);
+			line(out, "noiseDecay: " + CesSimulationParameters.noiseDecay);
+		} else {
+			line(out, "Simulation is run in the evaluation mode");
+		}
+
+		for (String key : new String[] {"CES_RQ3B", "CES_RQ3C", "CES_RQ3C_NATIVE_ORCHESTRATOR"}) {
+			if (env.get(key) != null) {
+				line(out, "Environment override " + key + "=" + env.get(key));
+			}
+		}
+		return out.toString();
+	}
+
+	private static void line(StringBuilder out, String text) {
+		out.append(text).append(System.lineSeparator());
+	}
+
 	private static void start() {
 		if (CesSimulationParameters.useSeed) {
 			System.out.println(
@@ -44,38 +107,7 @@ public class Main {
 			System.out.println();
 		}
 
-		if (CesSimulationParameters.useStackelberg) {
-			System.out.println("Simulation uses the Myopic Stackelberg pricing agent");
-			if (CesSimulationParameters.heterogeneousConfig) {
-				System.out.println("Server configuration: HETEROGENEOUS (capacity-differentiated costs)");
-			} else {
-				System.out.println("Server configuration: HOMOGENEOUS");
-			}
-		} else if (CesSimulationParameters.useLoadProportional) {
-			System.out.println("Simulation uses the Load-Proportional pricing agent");
-			System.out.println("lowThreshold: " + CesSimulationParameters.greedyLowThreshold);
-			System.out.println("highThreshold: " + CesSimulationParameters.greedyHighThreshold);
-			if (CesSimulationParameters.heterogeneousConfig) {
-				System.out.println("Server configuration: HETEROGENEOUS");
-			} else {
-				System.out.println("Server configuration: HOMOGENEOUS");
-			}
-		} else if (CesSimulationParameters.train) {
-			System.out.println("Simulation is run in the training mode with the following hyperparameter values:");
-			System.out.println("randomDecisionSteps: " + CesSimulationParameters.randomDecisionSteps);
-			System.out.println("replayBufferSize: " + CesSimulationParameters.replayBufferSize);
-			System.out.println("batchSize: " + CesSimulationParameters.batchSize);
-			System.out.println("discountFactor: " + CesSimulationParameters.discountFactor);
-			System.out.println("learningRateActor: " + CesSimulationParameters.learningRateActor);
-			System.out.println("learningRateCritic: " + CesSimulationParameters.learningRateCritic);
-			System.out.println("tau: " + CesSimulationParameters.tau);
-			System.out.println("modelUpdates: " + CesSimulationParameters.modelUpdates);
-			System.out.println("noiseSD: " + CesSimulationParameters.noiseSD);
-			System.out.println("noiseDecay: " + CesSimulationParameters.noiseDecay);
-		} else {
-			System.out.println("Simulation is run in the evaluation mode");
-		}
-		System.out.println();
+		System.out.println(runBanner(System.getenv()));
 
 		// Loading Nd4j class here avoids the NoAvailableBackendException when running
 		// simulations in parallel. Only needed for RL (DDPG).

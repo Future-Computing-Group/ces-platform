@@ -7,6 +7,7 @@ This file records user-facing CES software releases in `ces-platform`.
 ### Fixed
 
 - Pricing model selection: `STANDARD_STACKELBERG` and unrecognised `pricing.model` tokens (for example a typo such as `LYAPUNOVV`) no longer fall back silently to a DDPG agent. They are now rejected at configuration time by the Java loader, the CLI (`-SS`/`--standard-stackelberg` removed), the container entrypoint and the backend `ConfigRequest`. Outputs of valid configurations are unchanged.
+- Run banner: the simulator now prints the resolved pricing arm with its own parameters and the run mode (Lyapunov and Fixed runs in training mode previously printed DDPG hyperparameters), and echoes the `CES_RQ3B`, `CES_RQ3C` and `CES_RQ3C_NATIVE_ORCHESTRATOR` environment overrides when set. Standard output only; result files are unchanged.
 
 ## [v1.0.0]
 
