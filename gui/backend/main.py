@@ -879,6 +879,17 @@ class ConfigRequest(BaseModel):
         pattern=r"^[0-9a-f]{64}$",
     )
 
+    @field_validator("apptainer_registry_username", "apptainer_registry_password")
+    @classmethod
+    def reject_inline_registry_credentials(cls, value: Optional[str]) -> None:
+        # Rejected here so a credential is never persisted with the experiment.
+        if value:
+            raise ValueError(
+                "inline Apptainer registry credentials are not accepted; "
+                "configure apptainer_authfile on the target instead"
+            )
+        return None
+
     @field_validator("load_pattern")
     @classmethod
     def validate_load_pattern(cls, v: str) -> str:
@@ -2488,9 +2499,29 @@ async def get_batch_metrics(ids: str = ""):
     return {"status": "success", "data": result}
 
 
+_SECRET_KEY_MARKERS = ("password", "secret", "token", "credential")
+
+
+def _redact_secrets(value: Any) -> Any:
+    """Return a copy with values under secret-like keys replaced by a marker."""
+    if isinstance(value, dict):
+        return {
+            key: "<redacted>"
+            if any(marker in str(key).lower() for marker in _SECRET_KEY_MARKERS)
+            else _redact_secrets(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_secrets(item) for item in value]
+    return value
+
+
 @app.get("/api/queue")
 async def list_experiments():
-    return await queue_manager.get_all_experiments()
+    return [
+        {**experiment, "config": _redact_secrets(experiment.get("config"))}
+        for experiment in await queue_manager.get_all_experiments()
+    ]
 
 
 @app.get("/api/queue/active")
@@ -2585,6 +2616,7 @@ async def get_experiment(exp_id: str):
     if not experiment:
         raise HTTPException(status_code=404, detail="Experiment not found")
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     artifacts_dir = os.path.join(
         os.path.dirname(__file__), "data", "simulations", exp_id
@@ -2653,6 +2685,7 @@ async def get_experiment_snapshot(exp_id: str):
         raise HTTPException(status_code=404, detail="Experiment not found")
 
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     artifacts_dir = os.path.join(
         os.path.dirname(__file__), "data", "simulations", exp_id
@@ -2795,6 +2828,7 @@ async def download_experiment_diagnostics(exp_id: str, request: Request):
                 },
             )
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     try:
         logs = await metrics_streamer.get_logs_for_experiment(exp_id, limit=10000)
