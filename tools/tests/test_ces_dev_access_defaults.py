@@ -88,3 +88,28 @@ def test_rq_worker_command_uses_selected_redis_without_printing_credentials(monk
     assert redis_url in command
     assert "secret" not in " ".join(display_command)
     assert "queue.internal:6380/2" in display_command
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--image", "ces-sim:named", "start"],
+        ["start", "--image", "ces-sim:named"],
+    ],
+)
+def test_start_runs_jobs_on_the_named_image(monkeypatch, argv):
+    monkeypatch.setenv("CES_DOCKER_IMAGE", "ces-sim:inherited")
+    args = ces_dev.parser().parse_args(argv)
+    assert args.image == "ces-sim:named"
+
+    seen: dict[str, str] = {}
+
+    def stop_after_environment(environment):
+        seen.update(environment)
+        raise RuntimeError("stop before starting services")
+
+    monkeypatch.setattr(ces_dev, "docker_image_present", lambda image: True)
+    monkeypatch.setattr(ces_dev, "start_redis", stop_after_environment)
+
+    assert ces_dev.start(args) == 1
+    assert seen["CES_DOCKER_IMAGE"] == "ces-sim:named"
