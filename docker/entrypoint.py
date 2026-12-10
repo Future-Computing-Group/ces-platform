@@ -388,6 +388,32 @@ def _last_numeric_value_in_first_csv_column(csv_path: Path):
     return last_value
 
 
+def _config_digest(json_config: dict) -> str:
+    """
+    SHA-256 of the configuration that determines a trained agent.
+
+    Run-control keys (paths, execution mode, train flag, round count) and the
+    evaluation seed are excluded, so a training run, its resumption with more
+    rounds and its evaluation share one digest.
+    """
+    identity = deepcopy(json_config)
+    for key in ("paths", "action", "execution_mode", "iterations", "train"):
+        identity.pop(key, None)
+    if isinstance(identity.get("execution"), dict):
+        for key in ("mode", "train", "iterations"):
+            identity["execution"].pop(key, None)
+    if isinstance(identity.get("simulation"), dict):
+        identity["simulation"].pop("evaluationSeed", None)
+    payload = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _metadata_matches(metadata: dict, expected_metadata: dict | None) -> bool:
+    if not expected_metadata:
+        return True
+    return all(metadata.get(key) == value for key, value in expected_metadata.items())
+
+
 def _round_completion_evidence(output_base: str, stage_dir: str) -> dict:
     """
     Collect output evidence for one training round.
@@ -432,6 +458,7 @@ def _round_is_complete(
     *,
     expected_terminal_sim_time_s: float = 3600.0,
     expected_price_logs: int = 0,
+    expected_metadata: dict | None = None,
 ) -> bool:
     """
     Return True if a training round has already been completed.
@@ -442,10 +469,25 @@ def _round_is_complete(
     If expected_price_logs is positive, price logs must also exist and reach the
     terminal simulation time. This lets logless training rounds resume correctly
     while keeping strict checks for stages that intentionally save price logs.
+    With expected_metadata (for example the round seed and configuration digest),
+    the round's round_metadata.json must record the same values.
     """
     evidence = _round_completion_evidence(output_base, stage_dir)
     if not evidence["output_exists"]:
         return False
+    if expected_metadata:
+        try:
+            recorded = json.loads(
+                _round_output_metadata_path(output_base, stage_dir).read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, ValueError):
+            return False
+        if not isinstance(recorded, dict) or not _metadata_matches(
+            recorded, expected_metadata
+        ):
+            return False
     if evidence["sequential_csv_count"] <= 0:
         return False
     if expected_price_logs <= 0:
@@ -463,8 +505,15 @@ def _last_contiguous_completed_round(
     *,
     expected_terminal_sim_time_s: float,
     expected_price_logs: int,
+    base_seed: int | None = None,
+    config_sha256: str | None = None,
 ) -> int:
-    """Return the highest contiguous completed round from round 1."""
+    """
+    Return the highest contiguous completed round from round 1.
+
+    With base_seed and config_sha256, a round counts only if its metadata records
+    the seed base_seed + round - 1 and the same configuration digest.
+    """
     last_complete = 0
     for round_no in range(1, training_rounds + 1):
         stage_dir = f"train_round_{round_no:03d}"
@@ -474,11 +523,20 @@ def _last_contiguous_completed_round(
             stage_dir,
             expected_terminal_sim_time_s=expected_terminal_sim_time_s,
             expected_price_logs=expected_price_logs,
+            expected_metadata=_round_identity(base_seed, round_no, config_sha256),
         ):
             last_complete = round_no
             continue
         break
     return last_complete
+
+
+def _round_identity(
+    base_seed: int | None, round_no: int, config_sha256: str | None
+) -> dict | None:
+    if base_seed is None or config_sha256 is None:
+        return None
+    return {"seed": base_seed + round_no - 1, "config_sha256": config_sha256}
 
 
 def _checkpoint_metadata_path(checkpoint_dir: Path) -> Path:
@@ -632,10 +690,14 @@ def _checkpoint_state_digest(records: list[dict]) -> str:
 
 
 def _validate_checkpoint_manifest(
-    checkpoint_dir: Path, expected_round: int | None = None
+    checkpoint_dir: Path,
+    expected_round: int | None = None,
+    expected_metadata: dict | None = None,
 ) -> bool:
     metadata = _read_checkpoint_metadata(checkpoint_dir)
     if metadata.get("status") != "completed" or not metadata.get("generation_id"):
+        return False
+    if not _metadata_matches(metadata, expected_metadata):
         return False
     if expected_round is not None:
         try:
@@ -674,6 +736,7 @@ def _checkpoint_state_is_complete(
     *,
     require_manifest: bool = False,
     expected_round: int | None = None,
+    expected_metadata: dict | None = None,
 ) -> bool:
     evidence = _ddpg_checkpoint_evidence(checkpoint_dir)
     structurally_complete = (
@@ -685,7 +748,9 @@ def _checkpoint_state_is_complete(
     metadata_exists = _checkpoint_metadata_path(checkpoint_dir).is_file()
     if require_manifest or metadata_exists:
         return _validate_checkpoint_manifest(
-            checkpoint_dir, expected_round=expected_round
+            checkpoint_dir,
+            expected_round=expected_round,
+            expected_metadata=expected_metadata,
         )
     return True
 
@@ -697,6 +762,8 @@ def _restore_checkpoint_for_preceding_round(
     *,
     expected_terminal_sim_time_s: float,
     expected_price_logs: int,
+    base_seed: int | None = None,
+    config_sha256: str | None = None,
 ) -> bool:
     """
     Restore checkpoint to the model state of the round immediately before resume.
@@ -714,11 +781,13 @@ def _restore_checkpoint_for_preceding_round(
         _append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/")
     )
     required_stage_dir = f"train_round_{preceding_round:03d}"
+    expected_metadata = _round_identity(base_seed, preceding_round, config_sha256)
 
     if _checkpoint_state_is_complete(
         checkpoint_last_complete_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: restoring checkpoint from checkpoint_last_complete "
@@ -735,12 +804,14 @@ def _restore_checkpoint_for_preceding_round(
         round_snapshot_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ) and _round_is_complete(
         model_base,
         output_base,
         required_stage_dir,
         expected_terminal_sim_time_s=expected_terminal_sim_time_s,
         expected_price_logs=expected_price_logs,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: restoring checkpoint from {required_stage_dir} snapshot.",
@@ -753,6 +824,7 @@ def _restore_checkpoint_for_preceding_round(
         checkpoint_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: using existing checkpoint metadata (round {preceding_round}).",
@@ -1134,6 +1206,8 @@ def _run_json_config_mode(config: dict) -> int:
         default="DDPG",
     )
 
+    config_sha256 = _config_digest(json_config)
+
     # Determine pricing model from the final JSON config
     pricing = json_config.get("pricing", {}).get("model", "DDPG")
     pricing_upper = pricing.upper()
@@ -1213,6 +1287,8 @@ def _run_json_config_mode(config: dict) -> int:
             training_rounds,
             expected_terminal_sim_time_s=expected_terminal_sim_time_s,
             expected_price_logs=expected_price_logs,
+            base_seed=seed,
+            config_sha256=config_sha256,
         )
         first_incomplete_round = last_contiguous_complete + 1
         print(
@@ -1248,6 +1324,8 @@ def _run_json_config_mode(config: dict) -> int:
                 first_incomplete_round - 1,
                 expected_terminal_sim_time_s=expected_terminal_sim_time_s,
                 expected_price_logs=expected_price_logs,
+                base_seed=seed,
+                config_sha256=config_sha256,
             ):
                 return 1
 
@@ -1361,6 +1439,7 @@ def _run_json_config_mode(config: dict) -> int:
                     "stage_dir": stage_dir,
                     "stage_label": stage_label,
                     "seed": round_seed,
+                    "config_sha256": config_sha256,
                     "warmup_rounds": warmup_rounds,
                     "random_decision_steps": round_random_decision_steps,
                     "save_training_logs": save_training_logs,

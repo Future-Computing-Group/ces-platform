@@ -329,12 +329,13 @@ class TestDdpgResumeAndEval:
         ):
             (state_dir / name).write_text(name)
 
-    def _seal_ddpg_state(self, checkpoint_dir, round_no=1):
+    def _seal_ddpg_state(self, checkpoint_dir, round_no=1, **extra):
         checkpoint_dir = Path(checkpoint_dir)
         records = entrypoint._checkpoint_state_file_records(checkpoint_dir)
         entrypoint._write_checkpoint_metadata(
             checkpoint_dir,
             {
+                **extra,
                 "schema_version": "2.0",
                 "status": "completed",
                 "generation_id": f"test-generation-{round_no}",
@@ -732,10 +733,21 @@ class TestDdpgResumeAndEval:
         monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
         monkeypatch.setenv("CES_RESUME_START_ROUND", "3")
 
+        digest = entrypoint._config_digest(config)
         self._write_ddpg_state(tmp_path / "models", "checkpoint")
-        self._seal_ddpg_state(tmp_path / "models" / "checkpoint", round_no=2)
+        self._seal_ddpg_state(
+            tmp_path / "models" / "checkpoint",
+            round_no=2,
+            seed=43,
+            config_sha256=digest,
+        )
 
         for round_no in (1, 2):
+            entrypoint._write_round_output_metadata(
+                str(tmp_path / "outputs") + "/",
+                f"train_round_{round_no:03d}",
+                {"seed": 41 + round_no, "config_sha256": digest},
+            )
             base = (
                 tmp_path
                 / "outputs"
@@ -888,6 +900,56 @@ class TestDdpgResumeAndEval:
             str(tmp_path / "outputs") + "/",
             "train_round_001",
         )
+
+    def test_resume_does_not_count_rounds_of_another_configuration(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+        seen = []
+        monkeypatch.setattr(
+            entrypoint, "_run_json_stage", self._fake_training_stage(tmp_path, seen)
+        )
+        first = self._make_config(tmp_path, mode="train", iterations=2)
+        assert entrypoint._run_json_config_mode(first) == 0
+        assert [stage for stage, _, _ in seen] == ["train_round_001", "train_round_002"]
+
+        for change in (
+            lambda cfg: cfg["simulation"].update(seed=43),
+            lambda cfg: cfg["pricing"]["ddpg"].update(batchSize=32),
+        ):
+            seen.clear()
+            other = self._make_config(tmp_path, mode="train", iterations=2)
+            change(other)
+            assert entrypoint._run_json_config_mode(other) == 0
+            assert [stage for stage, _, _ in seen] == [
+                "train_round_001",
+                "train_round_002",
+            ]
+
+    def test_resume_skips_rounds_of_the_same_configuration(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+        seen = []
+        monkeypatch.setattr(
+            entrypoint, "_run_json_stage", self._fake_training_stage(tmp_path, seen)
+        )
+        assert (
+            entrypoint._run_json_config_mode(
+                self._make_config(tmp_path, mode="train", iterations=2)
+            )
+            == 0
+        )
+        seen.clear()
+        assert (
+            entrypoint._run_json_config_mode(
+                self._make_config(tmp_path, mode="train", iterations=3)
+            )
+            == 0
+        )
+        assert [(stage, seed) for stage, _, seed in seen] == [("train_round_003", 44)]
 
     def test_ddpg_training_schedule_is_configurable_and_recorded(
         self, tmp_path, monkeypatch
