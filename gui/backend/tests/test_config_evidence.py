@@ -1,3 +1,4 @@
+import pytest
 import random
 
 from fastapi.testclient import TestClient
@@ -227,3 +228,22 @@ def test_unknown_load_pattern_request_is_rejected() -> None:
 
     assert response.status_code == 422
     assert "bursty" in response.text
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("topology", "X"),
+        ("execution_mode", "training"),
+        ("link_strategy", "ring"),
+        ("placement_strategy", "hub"),
+    ],
+)
+def test_unknown_enumerated_request_values_are_rejected(field: str, value: str) -> None:
+    payload = _payload()
+    payload[field] = value
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert field in response.text

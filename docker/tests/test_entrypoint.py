@@ -419,6 +419,19 @@ class TestDdpgResumeAndEval:
         assert _model_dir_has_actor(dst)
         assert (dst / "server-0" / "actor.zip").read_text() == "new"
 
+    @pytest.mark.parametrize("model", ["DDPG", "FIXED"])
+    def test_unknown_execution_mode_fails_before_java(
+        self, tmp_path, monkeypatch, capsys, model
+    ):
+        config = self._make_config(tmp_path, model=model, mode="training")
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(
+            entrypoint, "_run_java", lambda args: pytest.fail("Java should not run")
+        )
+
+        assert entrypoint._run_json_config_mode(config) == 2
+        assert "'training'" in capsys.readouterr().err
+
     def test_ddpg_eval_fails_before_java_when_no_actor_exists(
         self, tmp_path, monkeypatch
     ):

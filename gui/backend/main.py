@@ -767,7 +767,7 @@ class ResourceValidateRequest(BaseModel):
 class ConfigRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    topology: str
+    topology: Literal["C", "H", "D", "CENTRALIZED", "HYBRID", "DECENTRALIZED"]
     server_count: int
     heterogeneous: bool = False
     iterations: int = 1
@@ -776,7 +776,7 @@ class ConfigRequest(BaseModel):
     update_interval: float = 1.0
     wait_for_all_tasks: bool = True
     sim_batch_size: int = 100
-    execution_mode: str = "both"
+    execution_mode: Literal["train", "eval", "both"] = "both"
     pricing_model: str = "Fixed"
     forced_destination_tier: Literal["AUTO", "DEVICE", "EDGE", "CLOUD"] = "AUTO"
     task_trace: Optional[Dict[str, Any]] = None
@@ -819,8 +819,8 @@ class ConfigRequest(BaseModel):
     remote_dir: str = "/tmp/ces_jobs"
     hetero_configs: Optional[Dict[str, HeteroConfig]] = None
     homo_config: Optional[HomoConfig] = None
-    link_strategy: str = "tree"
-    placement_strategy: str = "degree"
+    link_strategy: Literal["tree", "mesh"] = "tree"
+    placement_strategy: Literal["degree", "random"] = "degree"
     target_name: Optional[str] = None
     target_access_method: str = "ssh"
     backend_target: Optional[Dict[str, Any]] = None

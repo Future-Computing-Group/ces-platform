@@ -1044,6 +1044,15 @@ def _run_json_config_mode(config: dict) -> int:
         ),
     )
 
+    if action not in ("train", "eval", "both"):
+        print(
+            f"CES configuration error: execution mode must be train, eval or both, "
+            f"got {action!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+
     # Extract seed — handle both flat and nested formats
     seed = int(
         config.get(
