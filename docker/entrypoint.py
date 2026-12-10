@@ -30,16 +30,30 @@ def _get(config: dict, *keys, default=None):
     return default
 
 
-def _get_ddpg(config: dict, key: str, default=None):
-    ddpg = config.get("ddpg_config") or {}
-    # Try camelCase then snake_case
-    camel = "".join(
-        w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_"))
-    )
-    for k in (key, camel, key.replace("_", "")):
-        if k in ddpg and ddpg[k] is not None:
-            return ddpg[k]
-    return config.get(f"ddpg_{key}", default)
+# Simulator DDPG keys (camelCase) and their flat legacy spellings. Only keys the
+# caller sets are passed on, so the simulator's own defaults apply to the rest.
+_DDPG_KEYS = {
+    "randomDecisionSteps": "random_decision_steps",
+    "replayBufferSize": "replay_buffer_size",
+    "batchSize": "batch_size",
+    "discountFactor": "discount_factor",
+    "learningRateActor": "learning_rate_actor",
+    "learningRateCritic": "learning_rate_critic",
+    "tau": "tau",
+    "modelUpdates": "model_updates",
+    "noiseSD": "noise_sd",
+    "noiseDecay": "noise_decay",
+}
+
+
+def _legacy_ddpg_config(config: dict) -> dict:
+    source = config.get("ddpg_config") or {}
+    result = {}
+    for camel, snake in _DDPG_KEYS.items():
+        value = _get(source, camel, snake, default=config.get(f"ddpg_{snake}"))
+        if value is not None:
+            result[camel] = value
+    return result
 
 
 _PRICING_MODELS = {
@@ -104,13 +118,7 @@ def _convert_to_json_config(config: dict) -> dict:
         },
         "pricing": {
             "model": _canonicalize_pricing_model(pricing, default="DDPG"),
-            "ddpg": {
-                "randomDecisionSteps": _get_ddpg(config, "random_decision_steps", 1),
-                "learningRateActor": _get_ddpg(config, "learning_rate_actor", 0.0001),
-                "learningRateCritic": _get_ddpg(config, "learning_rate_critic", 0.001),
-                "discountFactor": _get_ddpg(config, "discount_factor", 0.99),
-                "batchSize": _get_ddpg(config, "batch_size", 64),
-            },
+            "ddpg": _legacy_ddpg_config(config),
             "greedy": {
                 "highThreshold": _get(
                     greedy_cfg, "highThreshold", "high_threshold", default=0.70

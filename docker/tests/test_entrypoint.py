@@ -127,6 +127,24 @@ class TestConvertToJsonConfig:
         result = _convert_to_json_config(config)
         assert result["execution"]["train"] is False
 
+    def test_ddpg_defaults_are_left_to_the_simulator(self):
+        """Unset DDPG keys are omitted so the simulator's own defaults apply."""
+        result = _convert_to_json_config({"topology": "C"})
+        assert result["pricing"]["ddpg"] == {}
+
+    def test_ddpg_keys_pass_through_in_both_spellings(self):
+        config = {
+            "ddpg_config": {"batch_size": 32, "tau": 0.01, "noiseSD": 0.2},
+            "ddpg_learning_rate_actor": 0.0005,
+        }
+        result = _convert_to_json_config(config)
+        assert result["pricing"]["ddpg"] == {
+            "batchSize": 32,
+            "tau": 0.01,
+            "noiseSD": 0.2,
+            "learningRateActor": 0.0005,
+        }
+
     def test_infrastructure_passthrough(self):
         """Topology nodes/links from infrastructure dict should pass through."""
         config = {
