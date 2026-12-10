@@ -168,7 +168,9 @@ public class DefaultNetworkModel extends NetworkModel {
 		}
 
 		if (invalidPath) {
-			task.setFailureReason(Task.FailureReason.FAILED_DUE_TO_DEVICE_MOBILITY);
+			// Labelled NO_ROUTE in the task ledger; the aggregate count is unchanged and
+			// still reports these tasks under the mobility failures
+			task.setFailureReason(Task.FailureReason.NO_ROUTE);
 			simulationManager.getSimulationLogger().incrementTasksFailedMobility(task);
 			scheduleNow(simulationManager, 5 /* RESULT_RETURN_FINISHED */, task);
 			return;

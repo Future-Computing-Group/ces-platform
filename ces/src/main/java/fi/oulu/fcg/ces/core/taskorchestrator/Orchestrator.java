@@ -134,11 +134,7 @@ public abstract class Orchestrator extends SimEntity {
 
 		if (nodeIndex != -1) {
 			ComputingNode node = nodeList.get(nodeIndex);
-			try {
-				checkComputingNode(node);
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
+			checkComputingNode(node);
 
 			// Send this task to this computing node
 			task.setOffloadingDestination(node);
