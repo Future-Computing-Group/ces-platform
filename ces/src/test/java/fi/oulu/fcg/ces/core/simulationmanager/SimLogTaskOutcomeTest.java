@@ -1,6 +1,7 @@
 package fi.oulu.fcg.ces.core.simulationmanager;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import java.util.List;
 
@@ -49,7 +50,7 @@ public class SimLogTaskOutcomeTest {
 		assertEquals("1", row.get(header.indexOf("Tasks successfully executed (Edge)")));
 		assertEquals(2, log.taskOutcomes(Double.POSITIVE_INFINITY).rightCensored());
 		assertEquals(25.0, log.successRatePercent(), 1e-12);
-		assertEquals("Right-censored tasks", header.get(header.size() - 1));
+		assertTrue(header.contains("Right-censored tasks"));
 	}
 
 	private static Task sentTask(SimLog log, CesExecutionNode destination, int id) {

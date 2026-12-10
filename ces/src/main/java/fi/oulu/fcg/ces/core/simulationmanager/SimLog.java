@@ -268,7 +268,8 @@ public class SimLog {
 					+ "Dead devices count,Average remaining power (Wh),Average remaining power (%), First edge device death time (s),Total Profit,Average User Utility,Active UE Population,"
 					+ "Decision policy,Deadline feasibility enabled,Completion safety margin,Carbon accounting enabled,Operational carbon (gCO2e),Cloud operational carbon (gCO2e),Edge operational carbon (gCO2e),Device operational carbon (gCO2e),"
 					+ "Operational carbon rate (gCO2e/hour),Carbon metered horizon (s),Carbon-rate SLO target (gCO2e/hour),Carbon-rate SLO met,"
-					+ "Success rate (%),Success-rate SLO target (%),Success-rate SLO met,Carbon accounting boundary,Processed simulation events,Right-censored tasks");
+					+ "Success rate (%),Success-rate SLO target (%),Success-rate SLO met,Carbon accounting boundary,Processed simulation events,Right-censored tasks,"
+					+ "Carbon intensity source");
 		}
 	}
 
@@ -948,7 +949,8 @@ public class SimLog {
 				+ decimalFormat.format(CesSimulationParameters.minSuccessRate * 100.0) + ","
 				+ successSloMet + ",COMPUTE_AND_DEVICE_OPERATIONAL_NETWORK_EXCLUDED,"
 				+ simulationManager.getSimulation().getProcessedEventsCount() + ","
-				+ taskOutcomes(Double.POSITIVE_INFINITY).rightCensored());
+				+ taskOutcomes(Double.POSITIVE_INFINITY).rightCensored() + ","
+				+ csvCell(CesSimulationParameters.carbonIntensitySource));
 	}
 
 	private double calculateOperationalCarbon(List<ComputingNode> nodes, boolean facility) {

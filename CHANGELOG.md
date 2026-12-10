@@ -21,6 +21,7 @@ This file records user-facing CES software releases in `ces-platform`.
 - Simulation end: events scheduled at the same instant as the final `PRINT_LOG` event no longer run after it has written the outputs and terminated the simulation. Previously such an event (for example a task resolving exactly at the drain bound) could change a task after the aggregate CSV and task ledger were written, so the scalability CSV, written afterwards, could disagree with them. Outputs change only in runs with such a tie.
 - Text log: the share of tasks not sent because their device died is now printed as a percentage (it printed the fraction followed by `%`), and the share of dead battery-powered devices prints 0 instead of `NaN` when no device has a battery. Text log only; CSV outputs are unchanged.
 - Provider accounting seed: the `Seed` column of the provider CSV (`*_providers.csv`) is now empty for runs without `simulation.seed`. Previously it recorded `0`, which is indistinguishable from a run seeded with 0 although the unseeded run draws a fresh random stream. Outputs change only for unseeded runs.
+- Carbon intensity provenance: the aggregate CSV now ends with a `Carbon intensity source` column holding `carbon.sourceLabel` (or its default). Previously the label was loaded but written to no output, so direct Java runs lost the provenance of their carbon intensities. Adds a column; existing columns and values are unchanged.
 
 ## [v1.0.0]
 
