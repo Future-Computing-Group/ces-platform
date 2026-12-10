@@ -1824,7 +1824,8 @@ public class SimLog {
 			return 0;
 
 		try {
-			// Computing nodes energy
+			// Computing nodes energy, metered up to the current simulation time
+			meterNodeEnergy();
 			for (ComputingNode node : simulationManager.getDataCentersManager().getComputingNodesGenerator()
 					.getAllNodesList()) {
 				energy += node.getEnergyModel().getTotalEnergyConsumption();
