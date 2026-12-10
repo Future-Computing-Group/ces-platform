@@ -195,7 +195,9 @@ public class PureEdgeSim {
 		processEvent(firstEvent);
 		getEventsQueue().remove(firstEvent);
 
-		while (!getEventsQueue().isEmpty()) {
+		// Stop at termination: events left at this instant must not change state
+		// after the outputs have been written.
+		while (isRunning && !getEventsQueue().isEmpty()) {
 			final Event evt = getEventsQueue().first();
 			if (evt.getTime() != firstEvent.getTime())
 				break;
