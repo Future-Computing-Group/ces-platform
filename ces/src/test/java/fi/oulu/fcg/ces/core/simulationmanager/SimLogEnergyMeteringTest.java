@@ -5,13 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNodesGenerator;
-import fi.oulu.fcg.ces.core.datacentersmanager.DataCentersManager;
-import fi.oulu.fcg.ces.core.datacentersmanager.TopologyCreator;
 import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
-import fi.oulu.fcg.ces.core.locationmanager.MobilityModel;
-import fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode;
-import fi.oulu.fcg.ces.core.network.InfrastructureGraph;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
 import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
 import fi.oulu.fcg.ces.core.taskgenerator.DefaultTask;
@@ -31,7 +25,7 @@ public class SimLogEnergyMeteringTest {
 		SimLog log = new SimLog("energy-metering-test", false);
 		CesSimulationManager manager = new CesSimulationManager(log, clock, 1, 1, new Scenario(1, 0, 0));
 		log.simulationManager = manager;
-		TestDataCentersManager dataCenters = new TestDataCentersManager(manager);
+		StubDataCentersManager dataCenters = new StubDataCentersManager(manager);
 		Node node = new Node(manager);
 		node.setEnergyModel(new EnergyModelComputingNode(200, 50));
 		dataCenters.getComputingNodesGenerator().getAllNodesList().add(node);
@@ -61,32 +55,6 @@ public class SimLogEnergyMeteringTest {
 			DefaultTask task = new DefaultTask(id);
 			task.setLength(1000);
 			startExecution(task);
-		}
-	}
-
-	private static final class TestDataCentersManager extends DataCentersManager {
-		TestDataCentersManager(SimulationManager manager) {
-			super(manager, null, null, null, null);
-		}
-
-		@Override
-		protected void generateComputingNodes(Class<? extends MobilityModel> mobilityModelClass,
-				Class<? extends ComputingNode> computingNodeClass,
-				Class<? extends ComputingNodesGenerator> computingNodesGeneratorClass) {
-			computingNodesGenerator = new ComputingNodesGenerator(simulationManager, null, null) {
-				@Override
-				public void generateDatacentersAndDevices() {
-				}
-			};
-		}
-
-		@Override
-		public void createTopology(Class<? extends TopologyCreator> topologyCreatorClass) {
-		}
-
-		@Override
-		public InfrastructureGraph getTopology() {
-			return new InfrastructureGraph();
 		}
 	}
 }

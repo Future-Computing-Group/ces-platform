@@ -648,7 +648,7 @@ public class SimLog {
 		print("------------------------------------------------------- OUTPUT -------------------------------------------------------");
 		print("");
 		print("Tasks not sent because device died (low energy)                         :"
-				+ padLeftSpaces(decimalFormat.format(safeDivide((double) notGeneratedBecDeviceDead, generatedTasksCount)), 20)
+				+ padLeftSpaces(decimalFormat.format(safeDivide((double) notGeneratedBecDeviceDead * 100, generatedTasksCount)), 20)
 				+ " %% ("
 				+ notGeneratedBecDeviceDead + " tasks)");
 		print("Tasks sent from edge devices                                            :"
@@ -907,7 +907,7 @@ public class SimLog {
 		print("Dead edge devices due to battery drain                                  :"
 				+ padLeftSpaces(decimalFormat.format(deadEdgeDevicesCount), 20) + " devices (Among "
 				+ batteryPoweredDevicesCount + " devices with batteries ("
-				+ decimalFormat.format(((double) deadEdgeDevicesCount) * 100 / (double) batteryPoweredDevicesCount)
+				+ decimalFormat.format(safeDivide((double) deadEdgeDevicesCount * 100, batteryPoweredDevicesCount))
 				+ " %%))");
 		print("Average remaining power (devices with batteries that are still alive)   :"
 				+ padLeftSpaces(decimalFormat.format(averageRemainingPowerWh), 20) + " Wh (Average: "
