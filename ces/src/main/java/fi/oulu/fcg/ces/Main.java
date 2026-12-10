@@ -1,6 +1,9 @@
 package fi.oulu.fcg.ces;
 
+import java.util.stream.DoubleStream;
+
 import org.nd4j.linalg.factory.Nd4j;
+import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import fi.oulu.fcg.ces.core.simulationmanager.Simulation;
 import fi.oulu.fcg.ces.defaultclasses.CesComputingNode;
 import fi.oulu.fcg.ces.defaultclasses.StackelbergComputingNode;
@@ -88,6 +91,20 @@ public class Main {
 			line(out, "noiseDecay: " + CesSimulationParameters.noiseDecay);
 		} else {
 			line(out, "Simulation is run in the evaluation mode");
+		}
+
+		if (DoubleStream.of(SimulationParameters.wanWattHourPerBit,
+				SimulationParameters.manWattHourPerBit, SimulationParameters.ethernetWattHourPerBit,
+				SimulationParameters.wifiDeviceTransmissionWattHourPerBit,
+				SimulationParameters.wifiDeviceReceptionWattHourPerBit,
+				SimulationParameters.wifiAccessPointTransmissionWattHourPerBit,
+				SimulationParameters.wifiAccessPointReceptionWattHourPerBit,
+				SimulationParameters.cellularDeviceTransmissionWattHourPerBit,
+				SimulationParameters.cellularDeviceReceptionWattHourPerBit,
+				SimulationParameters.cellularBaseStationWattHourPerBitUpLink,
+				SimulationParameters.cellularBaseStationWattHourPerBitDownLink).allMatch(v -> v == 0.0)) {
+			line(out, "Network energy disabled: all network.energy coefficients are 0, so link and device radio"
+					+ " energy are reported as 0 Wh");
 		}
 
 		for (String key : new String[] {"CES_RQ3B", "CES_RQ3C", "CES_RQ3C_NATIVE_ORCHESTRATOR"}) {

@@ -9,6 +9,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
+
 public class MainTest {
 	private boolean train;
 	private boolean useLyapunov;
@@ -48,5 +50,18 @@ public class MainTest {
 		assertTrue(banner, banner.contains("CES_RQ3C=true"));
 		assertTrue(banner, banner.contains("CES_RQ3C_NATIVE_ORCHESTRATOR=true"));
 		assertFalse(banner, banner.contains("CES_RQ3B="));
+	}
+
+	@Test
+	public void bannerSaysWhenNetworkEnergyIsDisabled() {
+		double wan = SimulationParameters.wanWattHourPerBit;
+		try {
+			SimulationParameters.wanWattHourPerBit = 0;
+			assertTrue(Main.runBanner(Map.of()).contains("Network energy disabled"));
+			SimulationParameters.wanWattHourPerBit = 1e-9;
+			assertFalse(Main.runBanner(Map.of()).contains("Network energy disabled"));
+		} finally {
+			SimulationParameters.wanWattHourPerBit = wan;
+		}
 	}
 }

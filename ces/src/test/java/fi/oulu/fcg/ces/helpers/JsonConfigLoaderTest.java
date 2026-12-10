@@ -362,6 +362,58 @@ public class JsonConfigLoaderTest {
 		assertEquals("MIST", SimulationParameters.deployOrchestrators);
 	}
 
+	private static final String[] NETWORK_ENERGY_KEYS = {
+			"wanWhPerBit", "manWhPerBit", "ethernetWhPerBit",
+			"wifiDeviceTransmissionWhPerBit", "wifiDeviceReceptionWhPerBit",
+			"wifiAccessPointTransmissionWhPerBit", "wifiAccessPointReceptionWhPerBit",
+			"cellularDeviceTransmissionWhPerBit", "cellularDeviceReceptionWhPerBit",
+			"cellularBaseStationUplinkWhPerBit", "cellularBaseStationDownlinkWhPerBit"};
+
+	private static double[] networkEnergyFields() {
+		return new double[] {
+				SimulationParameters.wanWattHourPerBit, SimulationParameters.manWattHourPerBit,
+				SimulationParameters.ethernetWattHourPerBit,
+				SimulationParameters.wifiDeviceTransmissionWattHourPerBit,
+				SimulationParameters.wifiDeviceReceptionWattHourPerBit,
+				SimulationParameters.wifiAccessPointTransmissionWattHourPerBit,
+				SimulationParameters.wifiAccessPointReceptionWattHourPerBit,
+				SimulationParameters.cellularDeviceTransmissionWattHourPerBit,
+				SimulationParameters.cellularDeviceReceptionWattHourPerBit,
+				SimulationParameters.cellularBaseStationWattHourPerBitUpLink,
+				SimulationParameters.cellularBaseStationWattHourPerBitDownLink};
+	}
+
+	@Test
+	public void testNetworkEnergyCoefficientsLoadPerKeyAndResetToZero() {
+		for (int index = 0; index < NETWORK_ENERGY_KEYS.length; index++) {
+			double value = (index + 1) * 1e-9;
+			loader.loadFromString("{\"network\":{\"energy\":{\"" + NETWORK_ENERGY_KEYS[index] + "\":"
+					+ value + "}}}");
+			double[] fields = networkEnergyFields();
+			for (int other = 0; other < fields.length; other++) {
+				assertEquals(NETWORK_ENERGY_KEYS[index] + " -> field " + other, other == index ? value : 0.0,
+						fields[other], 0.0);
+			}
+		}
+		loader.loadFromString("{}");
+		for (double field : networkEnergyFields()) {
+			assertEquals(0.0, field, 0.0);
+		}
+	}
+
+	@Test
+	public void testInvalidNetworkEnergyIsRejected() {
+		for (String energy : new String[] {"{\"wanWhPerBit\":-1e-9}", "{\"wanWhPerBit\":\"high\"}",
+				"{\"wan\":1e-9}"}) {
+			try {
+				loader.loadFromString("{\"network\":{\"energy\":" + energy + "}}");
+				fail("network.energy " + energy + " was accepted");
+			} catch (IllegalArgumentException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("network.energy"));
+			}
+		}
+	}
+
 	@Test
 	public void testUnknownOrchestratorDeploymentIsRejected() {
 		for (String deployment : new String[] {"EGDE", ""}) {

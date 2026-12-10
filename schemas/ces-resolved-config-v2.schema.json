@@ -112,6 +112,9 @@
     "placement": { "$ref": "ces-scenario-v2.schema.json#/$defs/placement" },
     "network": {
       "type": "object",
+      "properties": {
+        "energy": { "$ref": "ces-scenario-v2.schema.json#/$defs/networkEnergy" }
+      },
       "additionalProperties": {
         "$ref": "ces-scenario-v2.schema.json#/$defs/networkLink"
       }

@@ -22,6 +22,7 @@ import java.io.StringReader;
 import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.DoubleConsumer;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration.ControlTopology;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration.PricingModel;
@@ -169,6 +170,7 @@ public class JsonConfigLoader {
 		CesSimulationParameters.networkChunkBytes = 16_384;
 		CesSimulationParameters.networkFirstFlowWeight = 1.0;
 		CesSimulationParameters.networkFirstFlowWeightProfile = FirstFlowWeightProfile.NONE;
+		applyNetworkEnergy(new JsonObject());
 
         // Default dimensions to prevent Random.nextInt(0) crash
         if (SimulationParameters.simulationMapWidth == 0) SimulationParameters.simulationMapWidth = 2000;
@@ -376,6 +378,9 @@ public class JsonConfigLoader {
      * Apply network-related configuration.
      */
     private void applyNetworkConfig(JsonObject network) {
+		if (network.has("energy")) {
+			applyNetworkEnergy(network.getAsJsonObject("energy"));
+		}
 		if (network.has("applicationTransportOverhead")) {
 			CesSimulationParameters.networkTransportOverheadProfile =
 					parseNetworkTransportOverhead(
@@ -945,6 +950,48 @@ public class JsonConfigLoader {
                 && (Double.isFinite(CesSimulationParameters.maxCarbonPerTaskGco2)
                     || Double.isFinite(CesSimulationParameters.maxOperationalCarbonRateGco2PerHour))) {
             throw new IllegalArgumentException("Carbon SLOs require carbon.enabled=true");
+        }
+    }
+
+    /** network.energy keys, in Wh per bit, and the coefficients they set. Omitted keys are 0. */
+    private static final Map<String, DoubleConsumer> NETWORK_ENERGY = new LinkedHashMap<>();
+    static {
+        NETWORK_ENERGY.put("wanWhPerBit", v -> SimulationParameters.wanWattHourPerBit = v);
+        NETWORK_ENERGY.put("manWhPerBit", v -> SimulationParameters.manWattHourPerBit = v);
+        NETWORK_ENERGY.put("ethernetWhPerBit", v -> SimulationParameters.ethernetWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiDeviceTransmissionWhPerBit",
+                v -> SimulationParameters.wifiDeviceTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiDeviceReceptionWhPerBit",
+                v -> SimulationParameters.wifiDeviceReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiAccessPointTransmissionWhPerBit",
+                v -> SimulationParameters.wifiAccessPointTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiAccessPointReceptionWhPerBit",
+                v -> SimulationParameters.wifiAccessPointReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularDeviceTransmissionWhPerBit",
+                v -> SimulationParameters.cellularDeviceTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularDeviceReceptionWhPerBit",
+                v -> SimulationParameters.cellularDeviceReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularBaseStationUplinkWhPerBit",
+                v -> SimulationParameters.cellularBaseStationWattHourPerBitUpLink = v);
+        NETWORK_ENERGY.put("cellularBaseStationDownlinkWhPerBit",
+                v -> SimulationParameters.cellularBaseStationWattHourPerBitDownLink = v);
+    }
+
+    /** Sets every network energy coefficient from the block, 0 where a key is omitted. */
+    private static void applyNetworkEnergy(JsonObject energy) {
+        NETWORK_ENERGY.values().forEach(setter -> setter.accept(0.0));
+        for (String key : energy.keySet()) {
+            if (!NETWORK_ENERGY.containsKey(key)) {
+                throw new IllegalArgumentException("network.energy." + key + " is not one of "
+                        + NETWORK_ENERGY.keySet());
+            }
+            JsonElement value = energy.get(key);
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
+                    || !Double.isFinite(value.getAsDouble()) || value.getAsDouble() < 0.0) {
+                throw new IllegalArgumentException(
+                        "network.energy." + key + " must be a finite, non-negative number of Wh per bit");
+            }
+            NETWORK_ENERGY.get(key).accept(value.getAsDouble());
         }
     }
 

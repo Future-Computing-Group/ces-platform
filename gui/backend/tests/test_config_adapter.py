@@ -1122,3 +1122,38 @@ def test_resource_profile_and_v3_trace_survive_adapter():
 def test_invalid_cpu_profile_rejected(profile):
     with pytest.raises(ValueError):
         ServerSpec(cores=2, cpuSharing=profile)
+
+
+NETWORK_ENERGY_KEYS = (
+    "wanWhPerBit", "manWhPerBit", "ethernetWhPerBit",
+    "wifiDeviceTransmissionWhPerBit", "wifiDeviceReceptionWhPerBit",
+    "wifiAccessPointTransmissionWhPerBit", "wifiAccessPointReceptionWhPerBit",
+    "cellularDeviceTransmissionWhPerBit", "cellularDeviceReceptionWhPerBit",
+    "cellularBaseStationUplinkWhPerBit", "cellularBaseStationDownlinkWhPerBit",
+)
+
+
+def test_network_energy_is_recorded_as_explicit_zero_by_default():
+    config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {}})
+    energy = json.loads(ConfigAdapter.to_json_for_java(config))["network"]["energy"]
+    assert energy == {key: 0.0 for key in NETWORK_ENERGY_KEYS}
+
+
+def test_network_energy_survives_resolved_configuration():
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {}, "network": {"energy": {"wanWhPerBit": 2e-9}}}
+    )
+    energy = json.loads(ConfigAdapter.to_json_for_java(config))["network"]["energy"]
+    assert energy["wanWhPerBit"] == 2e-9
+    assert all(energy[key] == 0.0 for key in NETWORK_ENERGY_KEYS if key != "wanWhPerBit")
+
+
+@pytest.mark.parametrize(
+    "energy",
+    [{"wanWhPerBit": -1e-9}, {"wanWhPerBit": float("inf")}, {"wanWhPerBit": "high"}, {"wan": 1e-9}],
+)
+def test_invalid_network_energy_fails_before_execution(energy):
+    with pytest.raises(ValueError, match="network.energy"):
+        ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {}, "network": {"energy": energy}}
+        )

@@ -534,6 +534,43 @@ class NetworkConfig:
     downVariability: Optional[LinkVariability] = None
 
 
+@dataclass
+class NetworkEnergyConfig:
+    """Network energy coefficients in Wh per bit; 0 leaves that energy uncounted."""
+
+    wanWhPerBit: float = 0.0
+    manWhPerBit: float = 0.0
+    ethernetWhPerBit: float = 0.0
+    wifiDeviceTransmissionWhPerBit: float = 0.0
+    wifiDeviceReceptionWhPerBit: float = 0.0
+    wifiAccessPointTransmissionWhPerBit: float = 0.0
+    wifiAccessPointReceptionWhPerBit: float = 0.0
+    cellularDeviceTransmissionWhPerBit: float = 0.0
+    cellularDeviceReceptionWhPerBit: float = 0.0
+    cellularBaseStationUplinkWhPerBit: float = 0.0
+    cellularBaseStationDownlinkWhPerBit: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name, value in asdict(self).items():
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                raise ValueError(
+                    f"network.energy.{name} must be a finite, non-negative number of Wh per bit"
+                )
+            setattr(self, name, float(value))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "NetworkEnergyConfig":
+        unknown = sorted(set(data) - set(cls.__dataclass_fields__))
+        if unknown:
+            raise ValueError(f"network.energy has unknown coefficients: {', '.join(unknown)}")
+        return cls(**data)
+
+
 def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[str]:
     """Return a fail-fast validation message for a link trace, if any."""
     if variability is None:
@@ -1197,6 +1234,7 @@ class SimConfig:
             "ethernet": NetworkConfig(bandwidth=1000, latency=0.005),
         }
     )
+    networkEnergy: NetworkEnergyConfig = field(default_factory=NetworkEnergyConfig)
     infrastructure: InfrastructureConfig = field(default_factory=InfrastructureConfig)
     pricing: PricingConfig = field(default_factory=PricingConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
@@ -1569,6 +1607,8 @@ class ConfigAdapter:
             for key in ["wan", "wifi", "cellular", "man", "ethernet"]:
                 if key in net:
                     config.network[key] = ConfigAdapter._parse_network_config(net[key])
+            if "energy" in net:
+                config.networkEnergy = NetworkEnergyConfig.from_dict(net["energy"])
 
         if "economics" in data:
             config.economics = EconomicsConfig(**data["economics"])
@@ -2097,10 +2137,13 @@ class ConfigAdapter:
             },
             "placement": ConfigAdapter._placement_dict(config.placement),
             "network": {
-                name: {
-                    key: value for key, value in asdict(nc).items() if value is not None
-                }
-                for name, nc in config.network.items()
+                **{
+                    name: {
+                        key: value for key, value in asdict(nc).items() if value is not None
+                    }
+                    for name, nc in config.network.items()
+                },
+                "energy": asdict(config.networkEnergy),
             },
             "economics": asdict(config.economics),
             "decision": asdict(config.decision),

@@ -123,6 +123,24 @@
         "realizedOffset": { "type": "integer", "minimum": 0 }
       }
     },
+    "networkEnergy": {
+      "description": "Network energy coefficients in Wh per bit. Omitted coefficients are 0, which leaves that energy uncounted.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wanWhPerBit": { "type": "number", "minimum": 0 },
+        "manWhPerBit": { "type": "number", "minimum": 0 },
+        "ethernetWhPerBit": { "type": "number", "minimum": 0 },
+        "wifiDeviceTransmissionWhPerBit": { "type": "number", "minimum": 0 },
+        "wifiDeviceReceptionWhPerBit": { "type": "number", "minimum": 0 },
+        "wifiAccessPointTransmissionWhPerBit": { "type": "number", "minimum": 0 },
+        "wifiAccessPointReceptionWhPerBit": { "type": "number", "minimum": 0 },
+        "cellularDeviceTransmissionWhPerBit": { "type": "number", "minimum": 0 },
+        "cellularDeviceReceptionWhPerBit": { "type": "number", "minimum": 0 },
+        "cellularBaseStationUplinkWhPerBit": { "type": "number", "minimum": 0 },
+        "cellularBaseStationDownlinkWhPerBit": { "type": "number", "minimum": 0 }
+      }
+    },
     "networkLink": {
       "type": "object",
       "additionalProperties": false,
