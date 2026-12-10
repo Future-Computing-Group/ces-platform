@@ -854,6 +854,41 @@ class TestDdpgResumeAndEval:
 
         return fake_run_json_stage
 
+    def test_parallel_simulation_csv_completes_a_training_round(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=1)
+        config["simulation"]["parallelSimulation"] = True
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+
+        def fake_run_json_stage(
+            round_cfg, java_opts, train, run_seed, stage_dir, stage_label, model_source_dir
+        ):
+            self._write_ddpg_state(tmp_path / "models", model_source_dir)
+            round_out = tmp_path / "outputs" / stage_dir / "timestamp"
+            round_out.mkdir(parents=True, exist_ok=True)
+            (round_out / "Parallel_simulation_1.csv").write_text("done")
+            (round_out / "Parallel_simulation_1.txt").write_text("log")
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_json_stage", fake_run_json_stage)
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        round_dir = tmp_path / "outputs" / "train_round_001" / "timestamp"
+        assert (round_dir / "Parallel_simulation_1.csv").exists()
+        assert not (round_dir / "Parallel_simulation_1.txt").exists()
+
+    def test_auxiliary_parallel_csv_does_not_complete_a_round(self, tmp_path):
+        round_out = tmp_path / "outputs" / "train_round_001" / "timestamp"
+        round_out.mkdir(parents=True)
+        (round_out / "Parallel_simulation_1_providers.csv").write_text("x")
+        assert not _round_is_complete(
+            str(tmp_path / "models") + "/",
+            str(tmp_path / "outputs") + "/",
+            "train_round_001",
+        )
+
     def test_ddpg_training_schedule_is_configurable_and_recorded(
         self, tmp_path, monkeypatch
     ):

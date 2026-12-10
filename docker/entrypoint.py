@@ -9,6 +9,7 @@ import time as _time
 import shutil
 import errno
 import csv
+import re
 import hashlib
 import uuid
 from copy import deepcopy
@@ -345,6 +346,16 @@ def _expected_price_log_count(json_config: dict) -> int:
     return 1
 
 
+_PARALLEL_SIMULATION_CSV = re.compile(r"Parallel_simulation_\d+\.csv")
+
+
+def _is_simulation_csv(name: str) -> bool:
+    """Return True for the main results CSV of a sequential or parallel run."""
+    return name == "Sequential_simulation.csv" or bool(
+        _PARALLEL_SIMULATION_CSV.fullmatch(name)
+    )
+
+
 def _iter_round_price_logs(output_dir: Path):
     """Yield price log CSV files under Pricelogs_* directories for a round output tree."""
     for csv_path in output_dir.rglob("*_log.csv"):
@@ -393,7 +404,9 @@ def _round_completion_evidence(output_base: str, stage_dir: str) -> dict:
             "max_terminal_sim_time_s": None,
         }
 
-    sequential_csv_count = sum(1 for _ in output_dir.rglob("Sequential_simulation.csv"))
+    sequential_csv_count = sum(
+        1 for path in output_dir.rglob("*.csv") if _is_simulation_csv(path.name)
+    )
     max_terminal_sim_time_s = None
     price_log_csv_count = 0
     for log_csv in _iter_round_price_logs(output_dir):
@@ -424,7 +437,8 @@ def _round_is_complete(
     Return True if a training round has already been completed.
     Used for job resume after Slurm preemption or OOM kill.
 
-    A round is considered complete when Sequential_simulation.csv exists.
+    A round is considered complete when its results CSV exists
+    (Sequential_simulation.csv, or Parallel_simulation_<id>.csv).
     If expected_price_logs is positive, price logs must also exist and reach the
     terminal simulation time. This lets logless training rounds resume correctly
     while keeping strict checks for stages that intentionally save price logs.
@@ -1186,7 +1200,8 @@ def _run_json_config_mode(config: dict) -> int:
         expected_price_logs = 0
 
         print(
-            f"Round completion criteria: Sequential_simulation.csv required. "
+            f"Round completion criteria: results CSV (Sequential_simulation.csv or "
+            f"Parallel_simulation_<id>.csv) required. "
             f"Intermediate training price logs are intentionally optional "
             f"(terminal sim time target: {expected_terminal_sim_time_s:.1f}s).",
             flush=True,
@@ -1445,7 +1460,7 @@ def _run_json_config_mode(config: dict) -> int:
             # Post-round cleanup to reduce file footprint and quota pressure.
             # We recursively find all files in the round output directory.
             # We keep ONLY:
-            #   1) Sequential_simulation.csv
+            #   1) Sequential_simulation.csv or Parallel_simulation_<id>.csv
             #   2) Pricelogs_*/*_log.csv
             #   3) round_metadata.json
             # Everything else is deleted to reduce quota pressure.
@@ -1466,7 +1481,7 @@ def _run_json_config_mode(config: dict) -> int:
                 for root, dirs, files in os.walk(str(round_output_dir), topdown=False):
                     for file in files:
                         keep_file = False
-                        if file == "Sequential_simulation.csv":
+                        if _is_simulation_csv(file):
                             keep_file = True
                         elif (
                             file == "round_metadata.json"
