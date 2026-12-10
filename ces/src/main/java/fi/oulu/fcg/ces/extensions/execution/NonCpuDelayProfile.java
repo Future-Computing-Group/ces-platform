@@ -75,6 +75,11 @@ public final class NonCpuDelayProfile {
         this.workload = workload;
         this.scale = scale;
         this.cpuMultipliers = samples(cpuValues, "CPU multipliers");
+        for (double multiplier : cpuMultipliers) {
+            if (multiplier <= 0) {
+                throw new IllegalArgumentException("CPU multipliers must be positive");
+            }
+        }
         this.startupSeconds = samples(startup, "Startup overhead");
         if (!bins.isEmpty() && (cpuMultipliers.length != startupSeconds.length
                 || cpuMultipliers.length != fallbackRuntime.length)) {

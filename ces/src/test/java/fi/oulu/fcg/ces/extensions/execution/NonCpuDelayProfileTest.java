@@ -68,6 +68,19 @@ public class NonCpuDelayProfileTest {
     }
 
     @Test
+    public void zeroCpuMultiplierIsRejectedAtLoad() {
+        try {
+            NonCpuDelayProfile.fromJson(JsonParser.parseString("""
+                    {"mode":"STATE_CONDITIONED_EMPIRICAL","workload":"scalar","scale":4096,"seed":1,
+                     "calibrationSha256":"%s","cpuMultipliers":[0.0],"startupSeconds":[0.0],
+                     "fallbackRuntimeSeconds":[0.1],
+                     "stateBins":[{"activeWorkers":0,"queued":false,"pressureBand":0,"runtimeSeconds":[0.1]}]}
+                    """.formatted("a".repeat(64))).getAsJsonObject());
+            fail("zero CPU multiplier was accepted");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    @Test
     public void transitionPersistenceIsBounded() {
         assertInvalidPersistence(1.0);
         assertInvalidPersistence(-0.1);
