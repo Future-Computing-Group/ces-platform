@@ -738,10 +738,10 @@ public class JsonConfigLoaderTest {
 		loader.loadFromString("{" +
 				"\"providers\":[" +
 				"{\"id\":\"provider-a\",\"name\":\"Provider A\"," +
-				"\"serverCount\":2,\"controlTopology\":\"CENTRALIZED\"," +
+				"\"controlTopology\":\"CENTRALIZED\"," +
 				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}," +
 				"{\"id\":\"provider-b\",\"name\":\"Provider B\"," +
-				"\"serverCount\":2,\"controlTopology\":\"DECENTRALIZED\"," +
+				"\"controlTopology\":\"DECENTRALIZED\"," +
 				"\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"," +
 				"\"greedy\":{\"lowThreshold\":0.2,\"highThreshold\":0.8," +
 				"\"minimumPrice\":0.1,\"maximumPrice\":0.9}}}]," +
@@ -992,44 +992,81 @@ public class JsonConfigLoaderTest {
         assertEquals(25.0f, CesSimulationParameters.lyapunovV, 0.001f);
     }
 
+    private void assertRejected(String json, String key) {
+        try {
+            loader.loadFromString(json);
+            fail("Expected " + key + " to be rejected: " + json);
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(key));
+        }
+    }
+
     @Test
-    public void testPricingConfigSanitizesInvalidNonDlParameters() {
-        String json = "{" +
-                "  \"pricing\": {" +
-                "    \"model\": \"Load-Proportional\"," +
-                "    \"greedy\": {" +
-                "      \"lowThreshold\": 1.5," +
-                "      \"highThreshold\": -0.2" +
-                "    }" +
-                "  }" +
-                "}";
+    public void invalidPricingParametersAreRejectedInsteadOfClamped() {
+        String[][] cases = {
+                {"\"Load-Proportional\",\"greedy\":{\"lowThreshold\":1.5}", "pricing.greedy.lowThreshold"},
+                {"\"Load-Proportional\",\"greedy\":{\"highThreshold\":-0.2}", "pricing.greedy.highThreshold"},
+                {"\"Load-Proportional\",\"greedy\":{\"lowThreshold\":0.6,\"highThreshold\":0.4}",
+                        "pricing.greedy.lowThreshold"},
+                {"\"Lyapunov\",\"lyapunov\":{\"v\":-5.0}", "pricing.lyapunov.v"},
+                {"\"Lyapunov\",\"lyapunov\":{\"v\":0}", "pricing.lyapunov.v"},
+                {"\"Lyapunov\",\"lyapunov\":{\"kernelBandwidth\":0}", "pricing.lyapunov.kernelBandwidth"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":0}", "pricing.lyapunov.minObservations"},
+                {"\"Lyapunov\",\"lyapunov\":{\"ceilingFactor\":-1.0}", "pricing.lyapunov.ceilingFactor"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":8,\"windowSize\":4}",
+                        "pricing.lyapunov.windowSize"},
+                {"\"Stackelberg\",\"stackelberg\":{\"gamma\":-1.0}", "pricing.stackelberg.gamma"},
+                {"\"DDPG\",\"ddpg\":{\"randomDecisionSteps\":-1}", "pricing.ddpg.randomDecisionSteps"},
+                {"\"DDPG\",\"ddpg\":{\"replayBufferSize\":0}", "pricing.ddpg.replayBufferSize"},
+                {"\"DDPG\",\"ddpg\":{\"batchSize\":0}", "pricing.ddpg.batchSize"},
+                {"\"DDPG\",\"ddpg\":{\"discountFactor\":1.5}", "pricing.ddpg.discountFactor"},
+                {"\"DDPG\",\"ddpg\":{\"learningRateActor\":-0.1}", "pricing.ddpg.learningRateActor"},
+                {"\"DDPG\",\"ddpg\":{\"learningRateCritic\":-0.1}", "pricing.ddpg.learningRateCritic"},
+                {"\"DDPG\",\"ddpg\":{\"tau\":2}", "pricing.ddpg.tau"},
+                {"\"DDPG\",\"ddpg\":{\"modelUpdates\":0}", "pricing.ddpg.modelUpdates"},
+                {"\"DDPG\",\"ddpg\":{\"noiseSD\":-0.5}", "pricing.ddpg.noiseSD"},
+                {"\"DDPG\",\"ddpg\":{\"noiseDecay\":-1}", "pricing.ddpg.noiseDecay"},
+        };
+        for (String[] c : cases) {
+            assertRejected("{\"pricing\":{\"model\":" + c[0] + "}}", c[1]);
+        }
+    }
 
-        loader.loadFromString(json);
+    @Test
+    public void invalidLinksArchitecturesAndProviderCountsAreRejected() {
+        assertRejected("{\"network\":{\"wan\":{\"bandwidth\":-1}}}", "network.wan.bandwidth");
+        assertRejected("{\"network\":{\"wifi\":{\"bandwidth\":0}}}", "network.wifi.bandwidth");
+        assertRejected("{\"network\":{\"man\":{\"latency\":-0.1}}}", "network.man.latency");
+        assertRejected("{\"network\":{\"cellular\":{\"latency\":-0.1}}}", "network.cellular.latency");
+        assertRejected("{\"network\":{\"ethernet\":{\"bandwidth\":-1}}}", "network.ethernet.bandwidth");
+        assertRejected("{\"orchestration\":{\"architectures\":[\"EDGE_ONLYY\"],\"algorithms\":[\"CENTRALIZED\"]}}",
+                "orchestration.architectures");
+        loader.loadFromString(providerPlacementJson("provider-b"));
+        assertRejected(providerPlacementJson("provider-b").replaceFirst("\"serverCount\":1", "\"serverCount\":5"),
+                "providers[0].serverCount");
+    }
 
-        assertTrue(CesSimulationParameters.useLoadProportional);
-        assertTrue(CesSimulationParameters.greedyLowThreshold >= 0.0f);
-        assertTrue(CesSimulationParameters.greedyHighThreshold <= 1.0f);
-        assertTrue(CesSimulationParameters.greedyLowThreshold < CesSimulationParameters.greedyHighThreshold);
-
-        json = "{" +
-                "  \"pricing\": {" +
-                "    \"model\": \"Lyapunov\"," +
-                "    \"lyapunov\": {" +
-                "      \"v\": -5.0," +
-                "      \"minObservations\": 0," +
-                "      \"ceilingFactor\": -1.0," +
-                "      \"windowSize\": 0" +
-                "    }" +
-                "  }" +
-                "}";
-
-        loader.loadFromString(json);
-
-        assertTrue(CesSimulationParameters.useLyapunov);
-        assertEquals(0.1f, CesSimulationParameters.lyapunovV, 0.001f);
-        assertEquals(1, CesSimulationParameters.lyapunovMinObservations);
-        assertEquals(0.1f, CesSimulationParameters.lyapunovCeilingFactor, 0.001f);
-        assertTrue(CesSimulationParameters.lyapunovWindowSize >= CesSimulationParameters.lyapunovMinObservations);
+    @Test
+    public void unknownLinkTypesAndEndpointsAreRejected() {
+        String base = "{" + ORCHESTRATION + "\"infrastructure\":{\"serverCount\":2,\"nodes\":["
+                + "{\"id\":\"s0\",\"type\":\"SERVER\",\"x\":1,\"y\":1},"
+                + "{\"id\":\"s1\",\"type\":\"SERVER\",\"x\":2,\"y\":2}],\"links\":[%s]}}";
+        String[][] cases = {
+                {"{\"source\":\"s0\",\"target\":\"s1\",\"type\":\"MANN\"}", "MANN"},
+                {"{\"source\":\"s0\",\"target\":\"s9\",\"type\":\"MAN\"}", "s9"},
+                {"{\"source\":\"s0\",\"type\":\"MAN\"}", "target"},
+        };
+        for (String[] c : cases) {
+            try {
+                generate(String.format(base, c[0]), 0);
+                fail("Expected the link to be rejected: " + c[0]);
+            } catch (RuntimeException e) {
+                String messages = e.getMessage() + (e.getCause() == null ? "" : " " + e.getCause().getMessage());
+                assertTrue(messages, messages.contains(c[1]));
+            }
+        }
+        assertEquals(2, generate(String.format(base,
+                "{\"source\":\"s0\",\"target\":\"s1\",\"type\":\"MAN\"}"), 0).size());
     }
 
     @Test

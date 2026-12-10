@@ -211,6 +211,10 @@ public class JsonConfigLoader {
             applyInfrastructureConfig(config.getAsJsonObject("infrastructure"));
         }
 
+        if (config.has("providers")) {
+            validateProviderServerCounts(config.getAsJsonArray("providers"));
+        }
+
         // Placement is validated after map and infrastructure so cross-field
         // counts and resolved site metadata can be checked fail-fast.
         if (config.has("placement")) {
@@ -454,10 +458,10 @@ public class JsonConfigLoader {
             JsonObject wan = network.getAsJsonObject("wan");
             if (wan.has("bandwidth")) {
                 // Bandwidth in Mbps -> convert to bits per second
-                SimulationParameters.wanBandwidthBitsPerSecond = wan.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.wanBandwidthBitsPerSecond = positive(wan.get("bandwidth").getAsDouble(), "network.wan.bandwidth") * 1_000_000;
             }
             if (wan.has("latency")) {
-                SimulationParameters.wanLatency = wan.get("latency").getAsDouble();
+                SimulationParameters.wanLatency = inRange(wan.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.wan.latency");
             }
             SimulationParameters.wanTraceProfile = parseNetworkTraceProfile(wan, "network.wan");
 			SimulationParameters.wanUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -470,10 +474,10 @@ public class JsonConfigLoader {
         if (network.has("wifi")) {
             JsonObject wifi = network.getAsJsonObject("wifi");
             if (wifi.has("bandwidth")) {
-                SimulationParameters.wifiBandwidthBitsPerSecond = wifi.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.wifiBandwidthBitsPerSecond = positive(wifi.get("bandwidth").getAsDouble(), "network.wifi.bandwidth") * 1_000_000;
             }
             if (wifi.has("latency")) {
-                SimulationParameters.wifiLatency = wifi.get("latency").getAsDouble();
+                SimulationParameters.wifiLatency = inRange(wifi.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.wifi.latency");
             }
             SimulationParameters.wifiTraceProfile = parseNetworkTraceProfile(wifi, "network.wifi");
 			SimulationParameters.wifiUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -486,10 +490,10 @@ public class JsonConfigLoader {
         if (network.has("cellular")) {
             JsonObject cellular = network.getAsJsonObject("cellular");
             if (cellular.has("bandwidth")) {
-                SimulationParameters.cellularBandwidthBitsPerSecond = cellular.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.cellularBandwidthBitsPerSecond = positive(cellular.get("bandwidth").getAsDouble(), "network.cellular.bandwidth") * 1_000_000;
             }
             if (cellular.has("latency")) {
-                SimulationParameters.cellularLatency = cellular.get("latency").getAsDouble();
+                SimulationParameters.cellularLatency = inRange(cellular.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.cellular.latency");
             }
             SimulationParameters.cellularTraceProfile = parseNetworkTraceProfile(cellular, "network.cellular");
 			SimulationParameters.cellularUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -504,10 +508,10 @@ public class JsonConfigLoader {
         if (network.has("man")) {
             JsonObject man = network.getAsJsonObject("man");
             if (man.has("bandwidth")) {
-                SimulationParameters.manBandwidthBitsPerSecond = man.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.manBandwidthBitsPerSecond = positive(man.get("bandwidth").getAsDouble(), "network.man.bandwidth") * 1_000_000;
             }
             if (man.has("latency")) {
-                SimulationParameters.manLatency = man.get("latency").getAsDouble();
+                SimulationParameters.manLatency = inRange(man.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.man.latency");
             }
             SimulationParameters.manTraceProfile = parseNetworkTraceProfile(man, "network.man");
         }
@@ -516,10 +520,10 @@ public class JsonConfigLoader {
         if (network.has("ethernet")) {
             JsonObject ethernet = network.getAsJsonObject("ethernet");
             if (ethernet.has("bandwidth")) {
-                SimulationParameters.ethernetBandwidthBitsPerSecond = ethernet.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.ethernetBandwidthBitsPerSecond = positive(ethernet.get("bandwidth").getAsDouble(), "network.ethernet.bandwidth") * 1_000_000;
             }
             if (ethernet.has("latency")) {
-                SimulationParameters.ethernetLatency = ethernet.get("latency").getAsDouble();
+                SimulationParameters.ethernetLatency = inRange(ethernet.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.ethernet.latency");
             }
             SimulationParameters.ethernetTraceProfile = parseNetworkTraceProfile(
                     ethernet, "network.ethernet");
@@ -885,6 +889,30 @@ public class JsonConfigLoader {
             }
         }
         CesSimulationParameters.setProviders(configured);
+    }
+
+    /** A provider's serverCount must equal the SERVER nodes that carry its providerId. */
+    private static void validateProviderServerCounts(JsonArray providers) {
+        for (int index = 0; index < providers.size(); index++) {
+            JsonObject provider = providers.get(index).getAsJsonObject();
+            if (!provider.has("serverCount")) {
+                continue;
+            }
+            String id = provider.get("id").getAsString();
+            int owned = 0;
+            for (int node = 0; nodes != null && node < nodes.size(); node++) {
+                JsonObject item = nodes.get(node).getAsJsonObject();
+                if (item.has("type") && "SERVER".equalsIgnoreCase(item.get("type").getAsString())
+                        && item.has("providerId") && id.equals(item.get("providerId").getAsString())) {
+                    owned++;
+                }
+            }
+            if (provider.get("serverCount").getAsInt() != owned) {
+                throw new IllegalArgumentException("providers[" + index + "].serverCount ("
+                        + provider.get("serverCount").getAsInt() + ") must equal the " + owned
+                        + " SERVER nodes with providerId " + id);
+            }
+        }
     }
 
     private ProviderEconomics providerEconomics(JsonObject economics, String path) {
@@ -1507,35 +1535,45 @@ public class JsonConfigLoader {
      * Apply DDPG-specific configuration.
      */
     private void applyDdpgConfig(JsonObject ddpg) {
+        String p = "pricing.ddpg.";
         if (ddpg.has("randomDecisionSteps")) {
-            CesSimulationParameters.randomDecisionSteps = ddpg.get("randomDecisionSteps").getAsInt();
+            CesSimulationParameters.randomDecisionSteps = (int) inRange(
+                    ddpg.get("randomDecisionSteps").getAsInt(), 0, Integer.MAX_VALUE, p + "randomDecisionSteps");
         }
         if (ddpg.has("replayBufferSize")) {
-            CesSimulationParameters.replayBufferSize = ddpg.get("replayBufferSize").getAsInt();
+            CesSimulationParameters.replayBufferSize = (int) inRange(
+                    ddpg.get("replayBufferSize").getAsInt(), 1, Integer.MAX_VALUE, p + "replayBufferSize");
         }
         if (ddpg.has("batchSize")) {
-            CesSimulationParameters.batchSize = ddpg.get("batchSize").getAsInt();
+            CesSimulationParameters.batchSize = (int) inRange(
+                    ddpg.get("batchSize").getAsInt(), 1, Integer.MAX_VALUE, p + "batchSize");
         }
         if (ddpg.has("discountFactor")) {
-            CesSimulationParameters.discountFactor = ddpg.get("discountFactor").getAsFloat();
+            CesSimulationParameters.discountFactor = (float) inRange(
+                    ddpg.get("discountFactor").getAsDouble(), 0.0, 1.0, p + "discountFactor");
         }
         if (ddpg.has("learningRateActor")) {
-            CesSimulationParameters.learningRateActor = ddpg.get("learningRateActor").getAsFloat();
+            CesSimulationParameters.learningRateActor = (float) inRange(
+                    ddpg.get("learningRateActor").getAsDouble(), 0.0, Double.MAX_VALUE, p + "learningRateActor");
         }
         if (ddpg.has("learningRateCritic")) {
-            CesSimulationParameters.learningRateCritic = ddpg.get("learningRateCritic").getAsFloat();
+            CesSimulationParameters.learningRateCritic = (float) inRange(
+                    ddpg.get("learningRateCritic").getAsDouble(), 0.0, Double.MAX_VALUE, p + "learningRateCritic");
         }
         if (ddpg.has("tau")) {
-            CesSimulationParameters.tau = ddpg.get("tau").getAsFloat();
+            CesSimulationParameters.tau = (float) inRange(ddpg.get("tau").getAsDouble(), 0.0, 1.0, p + "tau");
         }
         if (ddpg.has("modelUpdates")) {
-            CesSimulationParameters.modelUpdates = ddpg.get("modelUpdates").getAsInt();
+            CesSimulationParameters.modelUpdates = (int) inRange(
+                    ddpg.get("modelUpdates").getAsInt(), 1, Integer.MAX_VALUE, p + "modelUpdates");
         }
         if (ddpg.has("noiseSD")) {
-            CesSimulationParameters.noiseSD = ddpg.get("noiseSD").getAsFloat();
+            CesSimulationParameters.noiseSD = (float) inRange(
+                    ddpg.get("noiseSD").getAsDouble(), 0.0, Double.MAX_VALUE, p + "noiseSD");
         }
         if (ddpg.has("noiseDecay")) {
-            CesSimulationParameters.noiseDecay = ddpg.get("noiseDecay").getAsFloat();
+            CesSimulationParameters.noiseDecay = (float) inRange(
+                    ddpg.get("noiseDecay").getAsDouble(), 0.0, Double.MAX_VALUE, p + "noiseDecay");
         }
     }
 
@@ -1543,17 +1581,15 @@ public class JsonConfigLoader {
      * Apply Load-Proportional-specific configuration.
      */
     private void applyLoadProportionalConfig(JsonObject greedy) {
-        float low = CesSimulationParameters.greedyLowThreshold;
-        float high = CesSimulationParameters.greedyHighThreshold;
         if (greedy.has("lowThreshold")) {
-            low = greedy.get("lowThreshold").getAsFloat();
+            CesSimulationParameters.greedyLowThreshold = (float) inRange(
+                    greedy.get("lowThreshold").getAsDouble(), 0.0, 1.0, "pricing.greedy.lowThreshold");
         }
         if (greedy.has("highThreshold")) {
-            high = greedy.get("highThreshold").getAsFloat();
+            CesSimulationParameters.greedyHighThreshold = (float) inRange(
+                    greedy.get("highThreshold").getAsDouble(), 0.0, 1.0, "pricing.greedy.highThreshold");
         }
-        float[] thresholds = normalizeLoadProportionalThresholds(low, high);
-        CesSimulationParameters.greedyLowThreshold = thresholds[0];
-        CesSimulationParameters.greedyHighThreshold = thresholds[1];
+        requireOrderedThresholds("pricing.greedy.lowThreshold", "pricing.greedy.highThreshold");
         float minimumPrice = (float) finiteInRange(greedy, "minimumPrice", 0.30, 0.0, 1.0, "pricing.greedy");
         float maximumPrice = (float) finiteInRange(greedy, "maximumPrice", 1.00, 0.0, 1.0, "pricing.greedy");
         if (minimumPrice > maximumPrice) {
@@ -1569,7 +1605,8 @@ public class JsonConfigLoader {
      */
     private void applyStackelbergConfig(JsonObject stackelberg) {
         if (stackelberg.has("gamma")) {
-            CesSimulationParameters.stackelbergGamma = stackelberg.get("gamma").getAsDouble();
+            CesSimulationParameters.stackelbergGamma = inRange(
+                    stackelberg.get("gamma").getAsDouble(), 0.0, Double.MAX_VALUE, "pricing.stackelberg.gamma");
         }
     }
 
@@ -1577,37 +1614,51 @@ public class JsonConfigLoader {
      * Apply Lyapunov-specific configuration.
      */
     private void applyLyapunovConfig(JsonObject lyapunov) {
+        String p = "pricing.lyapunov.";
         if (lyapunov.has("v")) {
-            CesSimulationParameters.lyapunovV = Math.max(0.1f, lyapunov.get("v").getAsFloat());
+            CesSimulationParameters.lyapunovV = (float) positive(lyapunov.get("v").getAsDouble(), p + "v");
         }
         if (lyapunov.has("kernelBandwidth")) {
-            CesSimulationParameters.lyapunovKernelBandwidth = lyapunov.get("kernelBandwidth").getAsFloat();
+            CesSimulationParameters.lyapunovKernelBandwidth = (float) positive(
+                    lyapunov.get("kernelBandwidth").getAsDouble(), p + "kernelBandwidth");
         }
         if (lyapunov.has("minObservations")) {
-            CesSimulationParameters.lyapunovMinObservations = Math.max(1, lyapunov.get("minObservations").getAsInt());
+            CesSimulationParameters.lyapunovMinObservations = (int) inRange(
+                    lyapunov.get("minObservations").getAsInt(), 1, Integer.MAX_VALUE, p + "minObservations");
         }
         if (lyapunov.has("ceilingFactor")) {
-            CesSimulationParameters.lyapunovCeilingFactor = Math.max(0.1f, lyapunov.get("ceilingFactor").getAsFloat());
+            CesSimulationParameters.lyapunovCeilingFactor = (float) positive(
+                    lyapunov.get("ceilingFactor").getAsDouble(), p + "ceilingFactor");
         }
         if (lyapunov.has("windowSize")) {
-            CesSimulationParameters.lyapunovWindowSize = Math.max(
-                    CesSimulationParameters.lyapunovMinObservations,
-                    lyapunov.get("windowSize").getAsInt());
+            CesSimulationParameters.lyapunovWindowSize = (int) inRange(lyapunov.get("windowSize").getAsInt(),
+                    CesSimulationParameters.lyapunovMinObservations, Integer.MAX_VALUE, p + "windowSize");
         }
     }
 
-    private static float[] normalizeLoadProportionalThresholds(float low, float high) {
-        float normalizedLow = Math.max(0f, Math.min(1f, low));
-        float normalizedHigh = Math.max(0f, Math.min(1f, high));
-        if (normalizedLow >= normalizedHigh) {
-            if (normalizedLow >= 1f) {
-                normalizedLow = Math.max(0f, 1f - 1e-6f);
-                normalizedHigh = 1f;
-            } else {
-                normalizedHigh = Math.min(1f, normalizedLow + 1e-6f);
-            }
+    /** Returns the value if it is finite and in [minimum, maximum]; otherwise rejects it. */
+    public static double inRange(double value, double minimum, double maximum, String name) {
+        if (!Double.isFinite(value) || value < minimum || value > maximum) {
+            throw new IllegalArgumentException(name + " must be finite and in [" + minimum + ", " + maximum
+                    + "], got " + value);
         }
-        return new float[] { normalizedLow, normalizedHigh };
+        return value;
+    }
+
+    /** Returns the value if it is finite and positive; otherwise rejects it. */
+    public static double positive(double value, String name) {
+        if (!Double.isFinite(value) || value <= 0.0) {
+            throw new IllegalArgumentException(name + " must be finite and positive, got " + value);
+        }
+        return value;
+    }
+
+    /** Rejects Load-Proportional thresholds whose low value is not below the high value. */
+    public static void requireOrderedThresholds(String lowName, String highName) {
+        if (CesSimulationParameters.greedyLowThreshold >= CesSimulationParameters.greedyHighThreshold) {
+            throw new IllegalArgumentException(lowName + " (" + CesSimulationParameters.greedyLowThreshold
+                    + ") must be below " + highName + " (" + CesSimulationParameters.greedyHighThreshold + ")");
+        }
     }
 
     /**
@@ -2030,6 +2081,12 @@ public class JsonConfigLoader {
 
         if (orch.has("architectures")) {
             SimulationParameters.orchestrationArchitectures = nonEmptyStrings(orch, "architectures");
+            for (String architecture : SimulationParameters.orchestrationArchitectures) {
+                if (!ARCHITECTURES.contains(architecture)) {
+                    throw new IllegalArgumentException("orchestration.architectures contains '" + architecture
+                            + "'; expected one of " + ARCHITECTURES);
+                }
+            }
         }
         if (orch.has("algorithms")) {
             SimulationParameters.orchestrationAlgorithms = nonEmptyStrings(orch, "algorithms");
@@ -2070,6 +2127,10 @@ public class JsonConfigLoader {
                     + java.util.Arrays.toString(declared));
         }
     }
+
+    /** Architecture names the orchestrator implements. */
+    private static final Set<String> ARCHITECTURES = Set.of("EDGE_ONLY", "CLOUD_ONLY", "MIST_ONLY",
+            "EDGE_AND_CLOUD", "MIST_AND_CLOUD", "MIST_AND_EDGE", "ALL");
 
     private static String[] nonEmptyStrings(JsonObject orch, String key) {
         JsonArray values = orch.getAsJsonArray(key);

@@ -127,6 +127,34 @@ public class ArgumentParserTest {
     }
 
     @Test
+    public void outOfRangeCliHyperparametersAreRejectedInsteadOfClamped() throws IOException {
+        Path config = files.newFile("hyperparameters.json").toPath();
+        Files.writeString(config, RUNNABLE);
+        String[][] cases = {
+                {"--random-steps", "-1"}, {"--replay-size", "0"}, {"--batch-size", "0"},
+                {"--discount-factor", "1.5"}, {"--actorlr", "-0.1"}, {"--criticlr", "-0.1"},
+                {"--tau", "-1"}, {"--updates", "0"}, {"--noisesd", "-1"}, {"--noise-decay", "-1"},
+                {"--lyapunov-v", "-1"}, {"--stackelberg-gamma", "-1"},
+                {"--greedy-low", "1.5"}, {"--greedy-high", "-0.2"},
+        };
+        for (String[] c : cases) {
+            try {
+                new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), c[0], c[1]});
+                fail("Expected " + c[0] + " " + c[1] + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[0]));
+            }
+        }
+        try {
+            new ArgumentParser().parseArguments(new String[]{
+                    "--config", config.toString(), "--greedy-low", "0.6", "--greedy-high", "0.4"});
+            fail("Expected --greedy-low above --greedy-high to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("--greedy-low"));
+        }
+    }
+
+    @Test
     public void helpDoesNotRequireAConfig() {
         assertFalse(new ArgumentParser().parseArguments(new String[]{"--help"}));
     }
