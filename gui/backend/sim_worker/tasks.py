@@ -11,6 +11,7 @@ import re
 import traceback
 import random
 import base64
+import hashlib
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
@@ -150,6 +151,27 @@ def _pretrained_config_key(payload: Dict[str, Any]) -> str:
     hetero = "hetero" if _payload_heterogeneous(payload) else "homo"
     load_pattern = str(payload.get("load_pattern", "steady")).strip() or "steady"
     return f"t{topology}_s{servers}_d{devices}_{hetero}_{load_pattern}"
+
+
+def _training_config_digest(config_json: str) -> str:
+    """
+    Digest of the simulator configuration that determines a trained DDPG agent.
+
+    Same rule as _config_digest in docker/entrypoint.py, which records it as
+    config_sha256 in checkpoint metadata: run-control keys (paths, execution
+    mode, train flag, round count) and the evaluation seed are excluded, so an
+    evaluation run matches the bundle trained with its seed and hyperparameters.
+    """
+    identity = json.loads(config_json)
+    for key in ("paths", "action", "execution_mode", "iterations", "train"):
+        identity.pop(key, None)
+    if isinstance(identity.get("execution"), dict):
+        for key in ("mode", "train", "iterations"):
+            identity["execution"].pop(key, None)
+    if isinstance(identity.get("simulation"), dict):
+        identity["simulation"].pop("evaluationSeed", None)
+    payload = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _is_learning_pricing_model(pricing_model: Any) -> bool:
@@ -1579,9 +1601,6 @@ async def _run_remote_simulation(
 
         pricing_model_upper = str(payload.get("pricing_model", "")).strip().upper()
         is_learning_model = _is_learning_pricing_model(pricing_model_upper)
-        remote_pretrained_path = None
-        check_rc = 1
-        nearby_legacy_candidates = []
 
         if not is_learning_model:
             ignored_fields = []
@@ -1600,163 +1619,96 @@ async def _run_remote_simulation(
                     f"{pricing_model_upper or 'UNKNOWN'}: {', '.join(ignored_fields)}"
                 )
         else:
-            # Auto-inject remote pretrained model path if it exists for this configuration.
-            topology = str(payload.get("topology", "C")).strip().upper()
-            servers = int(payload.get("server_count", 20))
-            devices = int(payload.get("device_count", 1000))
-
-            # Look up the synced configuration by checkpoint metadata first.
-            # Folder names are still useful as a legacy fallback, but the metadata
-            # is the source of truth for matching a simulation config to a bundle.
-            pretrained_base = get_remote_model_library_root()
+            # Library bundles are injected only into eval-only runs, and only the
+            # bundle whose checkpoint metadata records the digest of this run's
+            # configuration (seed and hyperparameters included). Training runs
+            # never load a library bundle. The bundle is copied into the run's
+            # model directory, so the run cannot modify the library.
             exact_key = _pretrained_config_key(payload)
-            exact_path = f"{pretrained_base}/{exact_key}"
-            prefix = f"t{topology}_s{servers}_d{devices}_"
-
-            metadata_lookup = {
-                "topology": topology,
-                "server_count": servers,
-                "device_count": devices,
-                "heterogeneous": _payload_heterogeneous(payload),
-                "load_pattern": str(payload.get("load_pattern", "steady")).strip()
-                or "steady",
-            }
-            metadata_lookup_b64 = base64.b64encode(
-                json.dumps(metadata_lookup, sort_keys=True).encode()
-            ).decode()
-            metadata_cmd = ssh_prefix + [
-                "bash",
-                "-lc",
-                (
-                    "python3 - <<'PY'\n"
-                    "import base64, json\n"
-                    "from pathlib import Path\n"
-                    f"root = Path({exact_path!r}).parent\n"
-                    f"wanted = json.loads(base64.b64decode({metadata_lookup_b64!r}).decode())\n"
-                    "matches = []\n"
-                    "for meta_path in sorted(root.glob('*/checkpoint/checkpoint_metadata.json')):\n"
-                    "    try:\n"
-                    "        meta = json.loads(meta_path.read_text(encoding='utf-8'))\n"
-                    "    except Exception:\n"
-                    "        continue\n"
-                    "    if (\n"
-                    "        str(meta.get('topology', '')).strip().upper() == wanted['topology']\n"
-                    "        and int(meta.get('server_count', -1)) == wanted['server_count']\n"
-                    "        and int(meta.get('device_count', -1)) == wanted['device_count']\n"
-                    "        and bool(meta.get('heterogeneous', False)) == wanted['heterogeneous']\n"
-                    "        and str(meta.get('load_pattern', '')).strip() == wanted['load_pattern']\n"
-                    "    ):\n"
-                    "        matches.append(str(meta_path.parent.parent))\n"
-                    "print('\\n'.join(matches))\n"
-                    "PY"
-                ),
-            ]
-            metadata_rc, metadata_out, _ = await _run_remote_cmd_with_retry(
-                metadata_cmd,
-                "resolve pretrained model path from metadata",
-                attempts=1,
-            )
-
-            metadata_matches = []
-            if metadata_rc == 0:
-                metadata_matches = [
-                    line.strip()
-                    for line in metadata_out.decode().splitlines()
-                    if line.strip()
-                ]
-
-            if len(metadata_matches) == 1:
-                remote_pretrained_path = metadata_matches[0]
-                check_rc = 0
-                await buffer.add_log(
-                    f"Found pretrained models from checkpoint metadata for config {exact_key}: "
-                    f"{remote_pretrained_path}"
-                )
-            elif len(metadata_matches) > 1:
-                await buffer.add_log(
-                    f"Ambiguous checkpoint metadata matches for config {exact_key}: "
-                    f"{len(metadata_matches)} candidate bundles. Falling back to legacy path resolution."
-                )
-            else:
-                exact_cmd = ssh_prefix + [
-                    "bash",
-                    "-lc",
-                    (
-                        f"if [ -d {shlex.quote(exact_path)} ]; then "
-                        f'printf "%s\\n" {shlex.quote(exact_path)}; '
-                        "fi"
-                    ),
-                ]
-                exact_rc, exact_out, _ = await _run_remote_cmd_with_retry(
-                    exact_cmd,
-                    "resolve exact pretrained model path",
-                    attempts=1,
-                )
-                if exact_rc == 0 and exact_out.strip():
-                    remote_pretrained_path = exact_out.decode().strip()
-                    check_rc = 0
-                    await buffer.add_log(
-                        f"Checkpoint metadata not found; using exact legacy config folder {remote_pretrained_path}"
-                    )
-                else:
-                    find_cmd = ssh_prefix + [
-                        "bash",
-                        "-lc",
-                        f'find {shlex.quote(pretrained_base)} -mindepth 1 -maxdepth 1 -type d -name "{prefix}*" | sort',
-                    ]
-                    find_rc, find_out, _ = await _run_remote_cmd_with_retry(
-                        find_cmd,
-                        "resolve compatible pretrained model paths",
-                        attempts=1,
-                    )
-                    candidate_paths = []
-                    if find_rc == 0:
-                        candidate_paths = [
-                            line.strip()
-                            for line in find_out.decode().splitlines()
-                            if line.strip()
-                        ]
-                        nearby_legacy_candidates = [
-                            os.path.basename(path.rstrip("/"))
-                            for path in candidate_paths
-                        ]
-
-                    if len(candidate_paths) > 0:
-                        await buffer.add_log(
-                            "No exact pretrained config folder matched the simulation config. "
-                            f"Expected {exact_key}; nearby legacy candidates: {', '.join(nearby_legacy_candidates)}"
-                        )
-
             auto_pretrained_requested = (
                 not payload.get("pretrained_model_path")
                 and not payload.get("pretrained_model_remote_path")
                 and not payload.get("resume_run_remote_path")
                 and not payload.get("resume_run_local_path")
             )
+            eval_only = (
+                str(payload.get("execution_mode", "")).strip().lower() == "eval"
+            )
 
-            if (
-                auto_pretrained_requested
-                and str(payload.get("execution_mode", "")).strip().lower() == "eval"
-                and check_rc != 0
-            ):
-                nearby = (
-                    f" Nearby candidates: {', '.join(nearby_legacy_candidates)}."
-                    if nearby_legacy_candidates
-                    else ""
+            if auto_pretrained_requested and eval_only:
+                config_json = payload.get("CES_CONFIG_JSON")
+                if not config_json:
+                    await buffer.flush_final()
+                    raise Exception(
+                        "Cannot match a pretrained DDPG bundle for eval-only run "
+                        f"{exact_key}: the resolved configuration is missing."
+                    )
+                wanted_digest = _training_config_digest(config_json)
+                pretrained_base = get_remote_model_library_root()
+                metadata_cmd = ssh_prefix + [
+                    "bash",
+                    "-lc",
+                    (
+                        "python3 - <<'PY'\n"
+                        "import json\n"
+                        "from pathlib import Path\n"
+                        f"root = Path({pretrained_base!r})\n"
+                        f"wanted = {wanted_digest!r}\n"
+                        "matches = []\n"
+                        "for meta_path in sorted(root.glob('*/checkpoint/checkpoint_metadata.json')):\n"
+                        "    try:\n"
+                        "        meta = json.loads(meta_path.read_text(encoding='utf-8'))\n"
+                        "    except Exception:\n"
+                        "        continue\n"
+                        "    if meta.get('status') == 'completed' and meta.get('config_sha256') == wanted:\n"
+                        "        matches.append(str(meta_path.parent.parent))\n"
+                        "print('\\n'.join(matches))\n"
+                        "PY"
+                    ),
+                ]
+                metadata_rc, metadata_out, metadata_err = await _run_remote_cmd_with_retry(
+                    metadata_cmd,
+                    "resolve pretrained model path from metadata",
+                    attempts=1,
                 )
+                metadata_matches = (
+                    [
+                        line.strip()
+                        for line in metadata_out.decode().splitlines()
+                        if line.strip()
+                    ]
+                    if metadata_rc == 0
+                    else []
+                )
+                if len(metadata_matches) != 1:
+                    if metadata_rc != 0:
+                        reason = (
+                            "bundle lookup failed: "
+                            + (metadata_err.decode().strip() or metadata_out.decode().strip())
+                        )
+                    elif metadata_matches:
+                        reason = (
+                            f"ambiguous: {len(metadata_matches)} bundles record this "
+                            f"configuration ({', '.join(metadata_matches)})"
+                        )
+                    else:
+                        reason = "no bundle records this configuration"
+                    message = (
+                        f"No unique pretrained DDPG bundle for eval-only run {exact_key} "
+                        f"(config_sha256 {wanted_digest}): {reason}."
+                    )
+                    await buffer.add_log(f"Error: {message}")
+                    await buffer.flush_final()
+                    raise Exception(message)
+                payload["pretrained_model_remote_path"] = metadata_matches[0]
                 await buffer.add_log(
-                    "Error: no exact pretrained DDPG bundle found for eval-only run. "
-                    f"Expected config key: {exact_key}.{nearby}"
+                    f"Using pretrained DDPG bundle {metadata_matches[0]} "
+                    f"(config_sha256 {wanted_digest})"
                 )
-                await buffer.flush_final()
-                raise Exception(
-                    f"Missing exact pretrained DDPG bundle for eval-only run: {exact_key}.{nearby}"
-                )
-
-            if check_rc == 0 and auto_pretrained_requested:
-                payload["pretrained_model_remote_path"] = remote_pretrained_path
+            elif auto_pretrained_requested:
                 await buffer.add_log(
-                    f"Auto-injecting remote pretrained model path: {remote_pretrained_path}"
+                    "Training run: no library DDPG bundle is loaded; training starts "
+                    "from an empty model directory."
                 )
 
         # Descriptive naming + stable local paths for post-run sync
@@ -1835,20 +1787,13 @@ async def _run_remote_simulation(
                 f"{resolved_apptainer_artifact.artifact_key} -> {apptainer_sif_path}"
             )
 
-        # Mount the remote pretrained folder directly if provided to avoid copying/rsync disk space issues
+        # A remote pretrained bundle is copied into the run's own model directory
+        # (below), never mounted, so the run cannot modify it.
         pretrained_model_remote_path = payload.get("pretrained_model_remote_path")
         resume_run_remote_path = payload.get("resume_run_remote_path")
         resume_run_local_path = payload.get("resume_run_local_path")
         pretrained_model_path = payload.get("pretrained_model_path")
-        if (
-            pretrained_model_remote_path
-            and not resume_run_remote_path
-            and not resume_run_local_path
-            and not pretrained_model_path
-        ):
-            remote_model_parent = pretrained_model_remote_path
-        else:
-            remote_model_parent = f"{remote_base}/models"
+        remote_model_parent = f"{remote_base}/models"
 
         # For eval-only DDPG runs that mount a remote pretrained bundle directly,
         # fail before container start if the target host does not actually have
@@ -1863,7 +1808,7 @@ async def _run_remote_simulation(
         ):
             verify_pretrained_cmd = (
                 "set -euo pipefail; "
-                f"MODEL_DIR={shlex.quote(remote_model_parent)}; "
+                f"MODEL_DIR={shlex.quote(pretrained_model_remote_path)}; "
                 'if [ ! -d "$MODEL_DIR" ]; then echo "missing-dir:$MODEL_DIR"; exit 41; fi; '
                 'ACTOR=$(find "$MODEL_DIR" -name actor.zip -print -quit || true); '
                 'if [ -z "$ACTOR" ]; then echo "missing-actor:$MODEL_DIR"; exit 42; fi; '
@@ -1878,9 +1823,9 @@ async def _run_remote_simulation(
                 err_msg = verify_err.decode().strip() or verify_out.decode().strip()
                 await buffer.add_log(
                     "Error: target host does not have a usable pretrained DDPG bundle for eval-only run. "
-                    f"host={target_host} path={remote_model_parent} detail={err_msg}"
+                    f"host={target_host} path={pretrained_model_remote_path} detail={err_msg}"
                 )
-                if remote_model_parent.startswith("/tmp/"):
+                if str(pretrained_model_remote_path).startswith("/tmp/"):
                     await buffer.add_log(
                         "Note: the configured pretrained path is under /tmp, which is host-local. "
                         "A bundle synced to one GPU node will not be visible on another node."
@@ -2223,6 +2168,30 @@ done
                 await buffer.add_log(
                     f"Warning: pretrained_model_path not found locally: {pretrained_model_path}"
                 )
+
+        if (not did_sync_pretrained) and pretrained_model_remote_path:
+            remote_src = str(pretrained_model_remote_path).rstrip("/")
+            await buffer.add_log(
+                f"Copying pretrained models from remote path: {remote_src}"
+            )
+            copy_cmd = (
+                "set -euo pipefail; "
+                f"SRC={shlex.quote(remote_src)}; "
+                f"DST={shlex.quote(remote_model_parent)}; "
+                'if [ ! -d "$SRC" ]; then echo "missing-dir:$SRC"; exit 41; fi; '
+                'mkdir -p "$DST"; rsync -a "$SRC/" "$DST/"; '
+                'find "$DST" -name actor.zip -print -quit | grep -q . || { echo "missing-actor:$SRC"; exit 42; }'
+            )
+            cp_rc, cp_out, cp_err = await _run_remote_cmd_with_retry(
+                ssh_prefix + ["bash", "-lc", copy_cmd],
+                "remote pretrained model copy",
+                attempts=2,
+            )
+            if cp_rc != 0:
+                err_msg = cp_err.decode().strip() or cp_out.decode().strip()
+                await buffer.add_log(f"Error copying pretrained models: {err_msg}")
+                raise Exception(f"Failed copying pretrained models: {err_msg}")
+            did_sync_pretrained = True
 
         if did_sync_pretrained:
             await _normalize_pretrained_aliases()

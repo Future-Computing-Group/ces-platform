@@ -2,6 +2,8 @@
 Tests for remote execution flow: config validation, worker config merging, paths.
 """
 
+import json
+
 import pytest
 from unittest import mock
 from fastapi.testclient import TestClient
@@ -369,6 +371,7 @@ async def test_remote_ddpg_auto_inject_pretrained(mock_log_buffer, mock_publish_
         },
         "pricing_model": "DDPG",
         "execution_mode": "eval",
+        "CES_CONFIG_JSON": json.dumps(_JAVA_CONFIG),
     }
 
     try:
@@ -381,6 +384,138 @@ async def test_remote_ddpg_auto_inject_pretrained(mock_log_buffer, mock_publish_
     assert (
         payload.get("pretrained_model_remote_path")
         == f"{REMOTE_MODEL_ROOT}/tC_s20_d1000_homo_steady"
+    )
+
+
+_JAVA_CONFIG = {
+    "version": "2.0",
+    "pricing_model": "DDPG",
+    "execution_mode": "eval",
+    "simulation": {"duration": 60, "seed": 42, "evaluationSeed": 142},
+    "pricing": {"model": "DDPG", "ddpg": {"batchSize": 128, "tau": 0.005}},
+    "execution": {"mode": "eval", "train": False, "iterations": 100},
+    "paths": {"outputFolder": "ces_output/", "modelFolder": "ces_models/"},
+}
+_BUNDLE = f"{REMOTE_MODEL_ROOT}/tC_s20_d1000_homo_steady"
+
+
+def _remote_ddpg_payload(mode):
+    config = json.loads(json.dumps(_JAVA_CONFIG))
+    config["execution_mode"] = mode
+    config["execution"].update(mode=mode, train=mode != "eval")
+    return {
+        "target": "remote",
+        "backend_target": {
+            "target_host": "compute.example",
+            "target_user": "user",
+            "remote_dir": "/bt/path",
+        },
+        "pricing_model": "DDPG",
+        "execution_mode": mode,
+        "CES_CONFIG_JSON": json.dumps(config),
+    }
+
+
+async def _run_remote_recording_commands(payload, metadata_stdout):
+    """Run the remote flow with every subprocess stubbed; return commands and logs."""
+    from sim_worker.tasks import _run_remote_simulation
+
+    commands = []
+
+    def make_proc(stdout):
+        proc = mock.AsyncMock()
+        proc.returncode = 0
+        proc.communicate.return_value = (stdout, b"")
+        return proc
+
+    def side_effect(*args, **kwargs):
+        text = " ".join(str(x) for x in args)
+        commands.append(text)
+        if "checkpoint_metadata.json" in text:
+            return make_proc(metadata_stdout)
+        return make_proc(b"")
+
+    with mock.patch("asyncio.create_subprocess_exec", side_effect=side_effect), mock.patch(
+        "services.metrics_streamer.publish_log"
+    ), mock.patch("sim_worker.tasks.LogBuffer") as log_buffer:
+        log_buffer.return_value.add_log = mock.AsyncMock()
+        log_buffer.return_value.flush_final = mock.AsyncMock()
+        log_buffer.return_value.host_log_path = "/dummy/log/path"
+        try:
+            await _run_remote_simulation("test-exp-123", payload, "/dummy/root")
+        except Exception:  # the stubbed flow stops at a later step
+            pass
+        logs = [str(c.args[0]) for c in log_buffer.return_value.add_log.call_args_list]
+    return commands, logs
+
+
+@pytest.mark.asyncio
+async def test_remote_ddpg_train_neither_loads_nor_modifies_library_bundle():
+    for mode in ("train", "both"):
+        payload = _remote_ddpg_payload(mode)
+        commands, _ = await _run_remote_recording_commands(
+            payload, f"{_BUNDLE}\n".encode()
+        )
+        assert payload.get("pretrained_model_remote_path") is None
+        assert not any("checkpoint_metadata.json" in cmd for cmd in commands)
+        assert not any(REMOTE_MODEL_ROOT in cmd for cmd in commands)
+
+
+@pytest.mark.asyncio
+async def test_remote_ddpg_eval_copies_bundle_instead_of_mounting_it():
+    payload = _remote_ddpg_payload("eval")
+    commands, _ = await _run_remote_recording_commands(
+        payload, f"{_BUNDLE}\n".encode()
+    )
+    assert payload.get("pretrained_model_remote_path") == _BUNDLE
+    mkdirs = [cmd for cmd in commands if "mkdir -p" in cmd and "/output" in cmd]
+    assert mkdirs and all(_BUNDLE not in cmd for cmd in mkdirs)
+    copies = [cmd for cmd in commands if "rsync" in cmd and _BUNDLE in cmd]
+    assert copies and all("/models" in cmd for cmd in copies)
+
+
+@pytest.mark.asyncio
+async def test_remote_ddpg_eval_fails_on_ambiguous_bundles():
+    payload = _remote_ddpg_payload("eval")
+    commands, logs = await _run_remote_recording_commands(
+        payload, f"{_BUNDLE}\n{_BUNDLE}_copy\n".encode()
+    )
+    assert any("ambiguous" in line for line in logs)
+    assert payload.get("pretrained_model_remote_path") is None
+    assert not any("rsync" in cmd for cmd in commands)
+
+
+@pytest.mark.asyncio
+async def test_remote_ddpg_bundle_lookup_matches_the_training_config_digest():
+    from sim_worker.tasks import _training_config_digest
+
+    payload = _remote_ddpg_payload("eval")
+    commands, _ = await _run_remote_recording_commands(payload, b"")
+    lookup = next(cmd for cmd in commands if "checkpoint_metadata.json" in cmd)
+    assert _training_config_digest(payload["CES_CONFIG_JSON"]) in lookup
+
+
+def test_training_config_digest_matches_the_container_entrypoint():
+    import importlib.util
+    from pathlib import Path
+
+    from sim_worker.tasks import _training_config_digest
+
+    path = Path(__file__).resolve().parents[3] / "docker" / "entrypoint.py"
+    spec = importlib.util.spec_from_file_location("ces_entrypoint", path)
+    entrypoint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entrypoint)
+
+    train = json.loads(_remote_ddpg_payload("train")["CES_CONFIG_JSON"])
+    container_view = entrypoint._use_direct_json_config(train)
+    eval_json = _remote_ddpg_payload("eval")["CES_CONFIG_JSON"]
+    assert _training_config_digest(eval_json) == entrypoint._config_digest(
+        container_view
+    )
+    other_seed = json.loads(eval_json)
+    other_seed["simulation"]["seed"] = 43
+    assert _training_config_digest(json.dumps(other_seed)) != _training_config_digest(
+        eval_json
     )
 
 
