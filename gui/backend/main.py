@@ -1647,11 +1647,19 @@ async def runtime_status(request: Request):
     return await get_runtime_status(request)
 
 
+def _resolve_or_400(data: dict):
+    """Resolve a request, reporting configurations the resolver rejects as 400."""
+    try:
+        return resolve_configuration(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/config/preview")
 async def preview_topology(req: ConfigRequest):
     data = req.model_dump(exclude_none=True)
     _hydrate_runtime_artifact_defaults(data)
-    resolved = resolve_configuration(data)
+    resolved = _resolve_or_400(data)
     data = topology_service.preview_from_java_config(resolved.java_config)
     return {"status": "success", "data": data}
 
@@ -1673,7 +1681,7 @@ async def generate_config(req: ConfigRequest):
     _hydrate_runtime_artifact_defaults(data)
     _hydrate_slurm_defaults(data)
     _validate_publication_runtime_config(data)
-    resolved = resolve_configuration(data)
+    resolved = _resolve_or_400(data)
     java_json = resolved.java_config
     infra = java_json["infrastructure"]
 
@@ -2325,7 +2333,7 @@ async def enqueue_experiment(req: ConfigRequest):
     data["resource_mode"] = req.resource_mode
 
     if req.expected_config_sha256:
-        reviewed = resolve_configuration(data)
+        reviewed = _resolve_or_400(data)
         if not hmac.compare_digest(req.expected_config_sha256, reviewed.sha256):
             raise HTTPException(
                 status_code=409,

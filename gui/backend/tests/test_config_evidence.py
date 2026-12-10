@@ -247,3 +247,13 @@ def test_unknown_enumerated_request_values_are_rejected(field: str, value: str) 
 
     assert response.status_code == 422
     assert field in response.text
+
+
+def test_unresolvable_configuration_is_a_client_error() -> None:
+    payload = _payload()
+    payload["server_count"] = 900
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 400
+    assert "access points" in response.json()["detail"]
