@@ -52,12 +52,7 @@ class CanonicalHttpServer(ThreadingHTTPServer):
             raise ValueError("A nontrivial authentication token is required")
         if response_slots < workers or response_slots > 256 or max_bytes < 1:
             raise ValueError("Invalid HTTP budget")
-        evidence = build_agent_evidence(
-            workers=workers,
-            exclusivity=resolve_host_exclusivity(requested=False),
-            worker_cpu=None,
-            control_cpus=list(control_cpus) if control_cpus else None,
-        )
+        exclusivity = resolve_host_exclusivity(requested=False)
         # Requests reach the collector only inside a response slot, so the
         # slots bound the outstanding requests.
         self.backend = CanonicalCollector(
@@ -86,6 +81,15 @@ class CanonicalHttpServer(ThreadingHTTPServer):
                 verify_control_threads(list(control_cpus), minimum_threads=2)
                 if control_cpus
                 else None
+            )
+            # The pool verified each worker's affinity at startup, and
+            # verify_control_threads raises unless every control thread is pinned.
+            evidence = build_agent_evidence(
+                workers=workers,
+                exclusivity=exclusivity,
+                worker_cpus=list(worker_cpus) if worker_cpus else None,
+                control_cpus=list(control_cpus) if control_cpus else None,
+                control_thread_affinity=control_threads,
             )
         except BaseException:
             self.backend.close()

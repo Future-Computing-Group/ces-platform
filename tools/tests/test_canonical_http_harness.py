@@ -12,7 +12,7 @@ import time
 import pytest
 
 from tools.application_payloads import execute, fixture
-from tools.network.agent_evidence import TRANSACTION_PROTOCOL
+from tools.network.agent_evidence import TRANSACTION_PROTOCOL, build_agent_evidence
 from tools.network.canonical_http_collector import CanonicalCollector, SCHEMA
 from tools.network.http_worker_pilot import (
     ResponseBudget,
@@ -128,6 +128,29 @@ def test_canonical_collector_admits_every_worker_and_rejections_are_not_sticky()
 def test_canonical_collector_rejects_inconsistent_capacity() -> None:
     with pytest.raises(ValueError, match="outstanding"):
         CanonicalCollector("scalar", 32768, 2, max_outstanding=1)
+
+
+def test_agent_evidence_reports_verified_pinning() -> None:
+    exclusivity = dict(allocatedCpus=None, cpuAffinity=None)
+    pinned = build_agent_evidence(
+        workers=2,
+        exclusivity=exclusivity,
+        worker_cpus=[0, 1],
+        control_cpus=[2, 3],
+        control_thread_affinity={11: [2, 3], 12: [2, 3]},
+    )
+    assert pinned["applicationWorker"]["pinnedCpus"] == [0, 1]
+    assert pinned["controlPlane"]["sharesWorkerCpu"] is False
+    assert pinned["controlPlane"]["pinningVerified"] is True
+    assert pinned["controlPlane"]["actualCpuAffinity"] == [2, 3]
+    unverified = build_agent_evidence(
+        workers=2, exclusivity=exclusivity, worker_cpus=[0, 1], control_cpus=[1, 2]
+    )
+    assert unverified["controlPlane"]["sharesWorkerCpu"] is True
+    assert unverified["controlPlane"]["pinningVerified"] is False
+    unpinned = build_agent_evidence(workers=2, exclusivity=exclusivity)
+    assert unpinned["applicationWorker"]["pinnedCpus"] is None
+    assert unpinned["controlPlane"]["pinningVerified"] is None
 
 
 def test_canonical_collector_rejects_bad_checksum() -> None:
