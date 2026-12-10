@@ -545,37 +545,5 @@ class TestResourceSpecEndpoints:
         assert "training" in tiers
         assert "heavy" in tiers
 
-    def test_batch_enqueue_with_resource_spec(self):
-        """Test batch enqueueing with resource specification."""
-        response = httpx.post(f"{BASE_URL}/api/queue/batch", json={
-            "topology": "C",
-            "server_count": 20,
-            "pricing_models": ["DDPG", "Stackelberg"],
-            "device_count": 5000,
-            "resource_mode": "manual",
-            "resource_spec": {
-                "memory_mb": 8192,
-                "cpu_cores": 8.0,
-                "storage_mb": 4096,
-            },
-        }, timeout=10.0)
-
-        assert response.status_code == 200
-        data = response.json()
-        assert "exp_ids" in data
-        assert len(data["exp_ids"]) == 2
-
-        # Verify both experiments have the resource spec
-        for exp_id in data["exp_ids"]:
-            detail_resp = httpx.get(f"{BASE_URL}/api/queue/{exp_id}", timeout=10.0)
-            assert detail_resp.status_code == 200
-            exp_data = detail_resp.json()
-
-            config = exp_data.get("config", {})
-            assert config.get("resource_mode") == "manual"
-            assert config.get("resource_spec") is not None
-            assert config["resource_spec"]["memory_mb"] == 8192
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

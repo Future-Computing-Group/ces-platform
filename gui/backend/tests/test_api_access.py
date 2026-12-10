@@ -74,3 +74,16 @@ def test_direct_start_binds_to_localhost():
         if keyword.arg == "host"
     ]
     assert hosts == ["127.0.0.1"]
+
+
+def test_unvalidated_batch_enqueue_endpoint_is_removed():
+    from unittest.mock import AsyncMock, patch
+
+    with patch("main.queue_manager.enqueue_experiment", new=AsyncMock(return_value="x")) as add:
+        response = client.post(
+            "/api/queue/batch",
+            json={"topology": "C", "server_count": 20, "pricing_models": ["DDPG"]},
+        )
+
+    assert response.status_code in {404, 405}
+    add.assert_not_called()
