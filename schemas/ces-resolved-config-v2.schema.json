@@ -12,9 +12,10 @@
     "version": { "const": "2.0" },
     "simulation": {
       "type": "object",
-      "required": ["duration", "seed", "evaluationSeed", "waitForAllTasks"],
+      "required": ["duration", "seed", "evaluationSeed", "waitForAllTasks", "batchSize"],
       "properties": {
         "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "batchSize": { "type": "integer", "minimum": 1, "description": "Tasks scheduled per batch; the simulator rejects a configuration without it." },
         "seed": { "type": "integer", "minimum": 0 },
         "evaluationSeed": { "type": "integer", "minimum": 0 },
         "waitForAllTasks": { "const": true },

@@ -68,6 +68,7 @@ public class ArgumentParser {
                         }
 
                         setParameters(cmd);
+                        JsonConfigLoader.requireRunnable();
                         return true;
                 } catch (ParseException | IOException e) {
                         throw new IllegalArgumentException(e.getMessage(), e);

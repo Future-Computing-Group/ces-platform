@@ -92,6 +92,100 @@ public class JsonConfigLoaderTest {
         assertEquals(90.0 * 60.0 + 120.5, SimulationParameters.taskDrainDeadline(), 0.001);
     }
 
+    @Test
+    public void everyLoadStartsFromTheDefaultsOfEveryLoaderField() {
+        loader.loadFromString("""
+                {
+                  "simulation": {"duration": 2, "seed": 7, "updateInterval": 2.5, "batchSize": 50,
+                                 "waitForAllTasks": true},
+                  "map": {"width": 900, "length": 800, "edgeDevicesRange": 40, "edgeDatacentersCoverage": 60},
+                  "network": {"wan": {"bandwidth": 10, "latency": 0.1}, "wifi": {"bandwidth": 20, "latency": 0.2},
+                              "cellular": {"bandwidth": 30, "latency": 0.3}, "man": {"bandwidth": 40, "latency": 0.4},
+                              "ethernet": {"bandwidth": 50, "latency": 0.5}},
+                  "infrastructure": {"serverCount": 3, "deviceCount": 7, "heterogeneous": true},
+                  "pricing": {"model": "LYAPUNOV", "lyapunov": {"v": 5, "kernelBandwidth": 2, "minObservations": 3,
+                              "ceilingFactor": 2, "windowSize": 9}},
+                  "execution": {"train": true},
+                  "paths": {"outputFolder": "out-a/", "modelFolder": "models-a/"},
+                  "logging": {"deepLogging": true, "saveLog": true, "cleanOutputFolder": true}
+                }
+                """);
+        loader.loadFromString("""
+                {"pricing": {"model": "DDPG", "ddpg": {"randomDecisionSteps": 3, "replayBufferSize": 99,
+                 "batchSize": 9, "discountFactor": 0.5, "learningRateActor": 0.1, "learningRateCritic": 0.2,
+                 "tau": 0.3, "modelUpdates": 4, "noiseSD": 0.6, "noiseDecay": 0.7}}}
+                """);
+        loader.loadFromString("{\"pricing\": {\"model\": \"LOAD_PROPORTIONAL\","
+                + "\"greedy\": {\"lowThreshold\": 0.1, \"highThreshold\": 0.2}}}");
+        loader.loadFromString("{\"pricing\": {\"model\": \"STACKELBERG\", \"stackelberg\": {\"gamma\": 3}}}");
+        loader.loadFromString("{\"pricing\": {\"model\": \"FIXED\", \"fixed\": {\"price\": 0.2}}}");
+
+        loader.loadFromString("{}");
+
+        assertFalse(CesSimulationParameters.useSeed);
+        assertEquals(0L, CesSimulationParameters.seed);
+        assertEquals(0.0, SimulationParameters.simulationDuration, 0.0);
+        assertEquals(1.0, SimulationParameters.updateInterval, 0.0);
+        assertEquals(0, SimulationParameters.batchSize);
+        assertFalse(SimulationParameters.waitForAllTasksToFinish);
+        assertEquals(2000, SimulationParameters.simulationMapWidth);
+        assertEquals(2000, SimulationParameters.simulationMapLength);
+        assertEquals(500, SimulationParameters.edgeDevicesRange);
+        assertEquals(1000, SimulationParameters.edgeDataCentersRange);
+        assertEquals(0.0, SimulationParameters.wanBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.wanLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.wifiBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.wifiLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.cellularBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.cellularLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.manBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.manLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.ethernetBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.ethernetLatency, 0.0);
+        assertEquals(0, SimulationParameters.numberOfEdgeDataCenters);
+        assertEquals(10, SimulationParameters.minNumberOfEdgeDevices);
+        assertEquals(10, SimulationParameters.maxNumberOfEdgeDevices);
+        assertFalse(CesSimulationParameters.heterogeneousConfig);
+        assertEquals(10.0f, CesSimulationParameters.lyapunovV, 0.0f);
+        assertEquals(-1.0f, CesSimulationParameters.lyapunovKernelBandwidth, 0.0f);
+        assertEquals(8, CesSimulationParameters.lyapunovMinObservations);
+        assertEquals(3.0f, CesSimulationParameters.lyapunovCeilingFactor, 0.0f);
+        assertEquals(50, CesSimulationParameters.lyapunovWindowSize);
+        assertEquals(0, CesSimulationParameters.randomDecisionSteps);
+        assertEquals(2000, CesSimulationParameters.replayBufferSize);
+        assertEquals(128, CesSimulationParameters.batchSize);
+        assertEquals(0.99f, CesSimulationParameters.discountFactor, 0.0f);
+        assertEquals(0.001f, CesSimulationParameters.learningRateActor, 0.0f);
+        assertEquals(0.001f, CesSimulationParameters.learningRateCritic, 0.0f);
+        assertEquals(0.005f, CesSimulationParameters.tau, 0.0f);
+        assertEquals(1, CesSimulationParameters.modelUpdates);
+        assertEquals(0.5f, CesSimulationParameters.noiseSD, 0.0f);
+        assertEquals(1e-6f, CesSimulationParameters.noiseDecay, 0.0f);
+        assertEquals(0.30f, CesSimulationParameters.greedyLowThreshold, 0.0f);
+        assertEquals(0.70f, CesSimulationParameters.greedyHighThreshold, 0.0f);
+        assertEquals(1.0, CesSimulationParameters.stackelbergGamma, 0.0);
+        assertEquals(0.5f, CesSimulationParameters.fixedPrice, 0.0f);
+        assertFalse(CesSimulationParameters.train);
+        assertEquals("output/", CesSimulationParameters.outputFolder);
+        assertEquals("models/", CesSimulationParameters.modelFolder);
+        assertFalse(SimulationParameters.deepLoggingEnabled);
+        assertFalse(SimulationParameters.saveLog);
+        assertFalse(SimulationParameters.cleanOutputFolder);
+        assertFalse(CesSimulationParameters.multiProviderBrokerEnabled);
+    }
+
+    @Test
+    public void simulationBatchSizeMustBePositive() {
+        for (String value : new String[] {"0", "-1"}) {
+            try {
+                loader.loadFromString("{\"simulation\":{\"batchSize\":" + value + "}}");
+                fail("Expected simulation.batchSize " + value + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("simulation.batchSize"));
+            }
+        }
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testRejectNegativeTaskDrainBound() {
         loader.loadFromString("{\"simulation\":{\"maxTaskDrainSeconds\":-1}}");

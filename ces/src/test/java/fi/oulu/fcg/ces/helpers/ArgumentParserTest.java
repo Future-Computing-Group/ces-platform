@@ -21,13 +21,9 @@ public class ArgumentParserTest {
     @Test
     public void cliOverridesAreAppliedAfterTheJsonIsLoaded() throws IOException {
         Path config = files.newFile("scenario.json").toPath();
-        Files.writeString(config, """
-                {
-                  "simulation": {"seed": 42},
-                  "pricing": {"model": "LOAD_PROPORTIONAL"},
-                  "paths": {"outputFolder": "from-json/", "modelFolder": "models-from-json/"}
-                }
-                """);
+        Files.writeString(config, RUNNABLE.replace("\"batchSize\": 100}", "\"batchSize\": 100, \"seed\": 42},"
+                + " \"pricing\": {\"model\": \"LOAD_PROPORTIONAL\"},"
+                + " \"paths\": {\"outputFolder\": \"from-json/\", \"modelFolder\": \"models-from-json/\"}"));
 
         assertTrue(new ArgumentParser().parseArguments(new String[]{
                 "--output", "from-cli/", "--config", config.toString(), "--seed", "123", "--fixed-price", "0.4"
@@ -43,7 +39,7 @@ public class ArgumentParserTest {
     @Test
     public void removedSettingsFlagsAreRejectedEvenWithJson() throws IOException {
         Path config = files.newFile("scenario.json").toPath();
-        Files.writeString(config, "{}");
+        Files.writeString(config, RUNNABLE);
 
         for (String option : new String[]{"-i", "--input", "-P", "--base-properties"}) {
             try {
@@ -55,6 +51,30 @@ public class ArgumentParserTest {
         }
     }
 
+    /** The smallest configuration the simulator can run. */
+    static final String RUNNABLE = """
+            {
+              "simulation": {"batchSize": 100},
+              "applications": [{"type": "app", "rate": 1.0, "usagePercentage": 100, "latency": 1.0,
+                                "containerSizeMin": 0, "containerSizeMax": 0, "requestSizeMin": 1,
+                                "requestSizeMax": 2, "resultRatioMin": 0.1, "resultRatioMax": 0.2,
+                                "taskLength": 1000}],
+              "orchestration": {"architectures": ["EDGE_ONLY"], "algorithms": ["CENTRALIZED"]}
+            }
+            """;
+
+    @Test
+    public void configWithoutSimulationBatchSizeFailsAtParse() throws IOException {
+        Path config = files.newFile("no-batch.json").toPath();
+        Files.writeString(config, RUNNABLE.replace("\"simulation\": {\"batchSize\": 100},", ""));
+        try {
+            new ArgumentParser().parseArguments(new String[]{"--config", config.toString()});
+            fail("Expected a configuration without simulation.batchSize to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("simulation.batchSize"));
+        }
+    }
+
     @Test
     public void helpDoesNotRequireAConfig() {
         assertFalse(new ArgumentParser().parseArguments(new String[]{"--help"}));
@@ -63,7 +83,7 @@ public class ArgumentParserTest {
     @Test
     public void eachCliPricingFlagSelectsExactlyOneModel() throws IOException {
         Path config = files.newFile("pricing-flags.json").toPath();
-        Files.writeString(config, "{}");
+        Files.writeString(config, RUNNABLE);
         String[][] cases = {
                 {"--stackelberg", "STACKELBERG"},
                 {"--lyapunov", "LYAPUNOV"},
@@ -85,7 +105,7 @@ public class ArgumentParserTest {
     @Test
     public void standardStackelbergFlagIsRejected() throws IOException {
         Path config = files.newFile("standard-stackelberg.json").toPath();
-        Files.writeString(config, "{}");
+        Files.writeString(config, RUNNABLE);
         for (String option : new String[]{"-SS", "--standard-stackelberg"}) {
             try {
                 new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), option});

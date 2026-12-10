@@ -131,6 +131,7 @@ public class Simulation extends SimulationAbstract {
 		if (!JsonConfigLoader.isConfigurationLoaded()) {
 			throw new IllegalStateException("Load a CES JSON configuration before launching the simulation");
 		}
+		JsonConfigLoader.requireRunnable();
 
 		// Apply the optional CLI orchestration override.
 		if (fi.oulu.fcg.ces.CesSimulationParameters.topology != null) {

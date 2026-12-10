@@ -171,24 +171,7 @@ public class JsonConfigLoader {
 		CesSimulationParameters.networkFirstFlowWeight = 1.0;
 		CesSimulationParameters.networkFirstFlowWeightProfile = FirstFlowWeightProfile.NONE;
 		applyNetworkEnergy(new JsonObject());
-
-        // Default dimensions to prevent Random.nextInt(0) crash
-        if (SimulationParameters.simulationMapWidth == 0) SimulationParameters.simulationMapWidth = 2000;
-        if (SimulationParameters.simulationMapLength == 0) SimulationParameters.simulationMapLength = 2000;
-        
-        // Default device range/coverage if not set
-        if (SimulationParameters.edgeDevicesRange == 0) SimulationParameters.edgeDevicesRange = 500;
-        if (SimulationParameters.edgeDataCentersRange == 0) SimulationParameters.edgeDataCentersRange = 1000;
-
-        // Default device count
-        if (SimulationParameters.minNumberOfEdgeDevices == 0) {
-            SimulationParameters.minNumberOfEdgeDevices = 10;
-            SimulationParameters.maxNumberOfEdgeDevices = 10;
-        }
-        
-        // Default intervals to prevent infinite loops (0.0 causes loop in MobilityModel)
-        if (SimulationParameters.updateInterval <= 0.0) SimulationParameters.updateInterval = 1.0;
-        if (SimulationParameters.chartsUpdateInterval <= 0.0) SimulationParameters.chartsUpdateInterval = 5.0;
+		resetOptionalFields();
 
         // Reset model/timing defaults even when the simulation object is absent.
         applySimulationConfig(config.has("simulation")
@@ -293,6 +276,78 @@ public class JsonConfigLoader {
     }
 
     /**
+     * Restores every field that a configuration key sets only when present, so a
+     * load never inherits a value from an earlier load in the same JVM.
+     */
+    private static void resetOptionalFields() {
+        SimulationParameters.simulationDuration = 0.0;
+        SimulationParameters.updateInterval = 1.0;
+        SimulationParameters.chartsUpdateInterval = 5.0;
+        SimulationParameters.batchSize = 0;
+        SimulationParameters.waitForAllTasksToFinish = false;
+        SimulationParameters.simulationMapWidth = 2000;
+        SimulationParameters.simulationMapLength = 2000;
+        SimulationParameters.edgeDevicesRange = 500;
+        SimulationParameters.edgeDataCentersRange = 1000;
+        SimulationParameters.wanBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.wanLatency = 0.0;
+        SimulationParameters.wifiBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.wifiLatency = 0.0;
+        SimulationParameters.cellularBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.cellularLatency = 0.0;
+        SimulationParameters.manBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.manLatency = 0.0;
+        SimulationParameters.ethernetBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.ethernetLatency = 0.0;
+        SimulationParameters.numberOfEdgeDataCenters = 0;
+        SimulationParameters.minNumberOfEdgeDevices = 10;
+        SimulationParameters.maxNumberOfEdgeDevices = 10;
+        SimulationParameters.orchestrationAlgorithms = null;
+        SimulationParameters.orchestrationArchitectures = null;
+        SimulationParameters.deepLoggingEnabled = false;
+        SimulationParameters.saveLog = false;
+        SimulationParameters.cleanOutputFolder = false;
+        CesSimulationParameters.useSeed = false;
+        CesSimulationParameters.seed = 0L;
+        CesSimulationParameters.topology = null;
+        CesSimulationParameters.heterogeneousConfig = false;
+        CesSimulationParameters.multiProviderBrokerEnabled = false;
+        CesSimulationParameters.train = false;
+        CesSimulationParameters.outputFolder = "output/";
+        CesSimulationParameters.modelFolder = "models/";
+        CesSimulationParameters.fixedPrice = 0.5f;
+        CesSimulationParameters.stackelbergGamma = 1.0;
+        CesSimulationParameters.lyapunovV = 10.0f;
+        CesSimulationParameters.lyapunovKernelBandwidth = -1.0f;
+        CesSimulationParameters.lyapunovMinObservations = 8;
+        CesSimulationParameters.lyapunovCeilingFactor = 3.0f;
+        CesSimulationParameters.lyapunovWindowSize = 50;
+        CesSimulationParameters.greedyLowThreshold = 0.30f;
+        CesSimulationParameters.greedyHighThreshold = 0.70f;
+        CesSimulationParameters.randomDecisionSteps = 0;
+        CesSimulationParameters.replayBufferSize = 2000;
+        CesSimulationParameters.batchSize = 128;
+        CesSimulationParameters.discountFactor = 0.99f;
+        CesSimulationParameters.learningRateActor = 0.001f;
+        CesSimulationParameters.learningRateCritic = 0.001f;
+        CesSimulationParameters.tau = 0.005f;
+        CesSimulationParameters.modelUpdates = 1;
+        CesSimulationParameters.noiseSD = 0.5f;
+        CesSimulationParameters.noiseDecay = 1e-6f;
+    }
+
+    /**
+     * Rejects a loaded configuration (with any command-line overrides applied) that
+     * the simulator cannot run as written. Called before a simulation starts.
+     */
+    public static void requireRunnable() {
+        if (SimulationParameters.batchSize < 1) {
+            throw new IllegalArgumentException(
+                    "simulation.batchSize is required: the number of tasks scheduled per batch (>= 1)");
+        }
+    }
+
+    /**
      * Apply simulation-related configuration.
      */
     private void applySimulationConfig(JsonObject sim) {
@@ -334,6 +389,9 @@ public class JsonConfigLoader {
         // Batch size
         if (sim.has("batchSize")) {
             SimulationParameters.batchSize = sim.get("batchSize").getAsInt();
+            if (SimulationParameters.batchSize < 1) {
+                throw new IllegalArgumentException("simulation.batchSize must be at least 1");
+            }
         }
 
         // Wait for all tasks
@@ -356,14 +414,10 @@ public class JsonConfigLoader {
     private void applyMapConfig(JsonObject map) {
         if (map.has("width")) {
             SimulationParameters.simulationMapWidth = map.get("width").getAsInt();
-        } else if (SimulationParameters.simulationMapWidth == 0) {
-            SimulationParameters.simulationMapWidth = 2000;
         }
 
         if (map.has("length")) {
             SimulationParameters.simulationMapLength = map.get("length").getAsInt();
-        } else if (SimulationParameters.simulationMapLength == 0) {
-            SimulationParameters.simulationMapLength = 2000;
         }
 
         if (map.has("edgeDevicesRange")) {
@@ -1047,10 +1101,6 @@ public class JsonConfigLoader {
             int deviceCount = infra.get("deviceCount").getAsInt();
             SimulationParameters.minNumberOfEdgeDevices = deviceCount;
             SimulationParameters.maxNumberOfEdgeDevices = deviceCount;
-        } else if (SimulationParameters.minNumberOfEdgeDevices == 0) {
-            // Default if none provided
-            SimulationParameters.minNumberOfEdgeDevices = 10;
-            SimulationParameters.maxNumberOfEdgeDevices = 10;
         }
 
         // Full topology data (Nodes and Links)
