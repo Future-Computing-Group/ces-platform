@@ -243,3 +243,27 @@ def test_invalid_cli_leaves_no_output(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main(["--output", str(target), "--workers", "0"])
     assert not target.exists()
+
+
+def test_cli_rejects_worker_counts_the_ram_budget_cannot_run(tmp_path: Path) -> None:
+    target = tmp_path / "under-budget"
+    with pytest.raises(SystemExit):
+        main(
+            [
+                "--output",
+                str(target),
+                "--workers",
+                "2",
+                "--task-ram-mib",
+                "100",
+                "--ram-budget-mib",
+                "150",
+                "--repetitions",
+                "1",
+                "--tasks",
+                "2",
+                "--size",
+                "4096",
+            ]
+        )
+    assert not target.exists()
