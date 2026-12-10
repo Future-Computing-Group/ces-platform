@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,9 +51,17 @@ public final class NonCpuDelayProfile {
 
     public NonCpuDelayProfile(String workload, int scale, double[] seconds, long seed,
             String calibrationSha256) {
-        this(workload, scale, new double[] { 1.0 }, new double[] { 0.0 },
+        this(workload, scale, filled(seconds, 1.0), filled(seconds, 0.0),
                 samples(seconds, "Non-CPU delays"), List.of(), List.of(), 0.0,
                 seed, calibrationSha256);
+    }
+
+    // Unit CPU multipliers and zero startup, one per runtime sample, so the
+    // draw index ranges over the whole runtime bank.
+    private static double[] filled(double[] seconds, double value) {
+        double[] result = new double[samples(seconds, "Non-CPU delays").length];
+        Arrays.fill(result, value);
+        return result;
     }
 
     private NonCpuDelayProfile(String workload, int scale, double[] cpuValues,

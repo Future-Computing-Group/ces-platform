@@ -47,6 +47,26 @@ public class NonCpuDelayProfileTest {
         }
     }
 
+    private static java.util.List<Double> empiricalDraws(long seed) {
+        NonCpuDelayProfile value = NonCpuDelayProfile.fromJson(JsonParser.parseString("""
+                {"mode":"EMPIRICAL","workload":"scalar","scale":4096,"seed":%d,
+                 "calibrationSha256":"%s","seconds":[0.5,0.1,0.2,0.3,0.4]}
+                """.formatted(seed, "a".repeat(64))).getAsJsonObject());
+        java.util.List<Double> draws = new java.util.ArrayList<>();
+        for (int task = 0; task < 200; task++) {
+            draws.add(value.delay("scalar", 4096, task, "edge-0"));
+        }
+        return draws;
+    }
+
+    @Test
+    public void empiricalProfileDrawsOverTheWholeBank() {
+        java.util.List<Double> draws = empiricalDraws(3);
+        assertEquals(java.util.Set.of(0.1, 0.2, 0.3, 0.4, 0.5), new java.util.HashSet<>(draws));
+        assertEquals(draws, empiricalDraws(3));
+        org.junit.Assert.assertNotEquals(draws, empiricalDraws(4));
+    }
+
     @Test
     public void transitionPersistenceIsBounded() {
         assertInvalidPersistence(1.0);
