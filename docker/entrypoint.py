@@ -890,6 +890,37 @@ def _resume_start_round() -> int:
     return max(1, value)
 
 
+# Container-only DDPG training schedule keys under pricing.ddpg. They are read
+# here and removed before the configuration reaches the simulator.
+_DDPG_SCHEDULE_DEFAULTS = {
+    "warmupRounds": 4,
+    "postWarmupRandomDecisionSteps": 1,
+    "trainingPriceLogRounds": [100],
+}
+
+
+def _ddpg_training_schedule(json_config: dict) -> dict:
+    """Return the validated DDPG training schedule; raise ValueError if invalid."""
+    ddpg = json_config.get("pricing", {}).get("ddpg")
+    ddpg = ddpg if isinstance(ddpg, dict) else {}
+    schedule = {
+        key: ddpg.get(key, default) for key, default in _DDPG_SCHEDULE_DEFAULTS.items()
+    }
+
+    def _is_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    for key in ("warmupRounds", "postWarmupRandomDecisionSteps"):
+        if not _is_int(schedule[key]) or schedule[key] < 0:
+            raise ValueError(f"pricing.ddpg.{key} must be a non-negative integer")
+    rounds = schedule["trainingPriceLogRounds"]
+    if not isinstance(rounds, list) or not all(_is_int(r) and r >= 1 for r in rounds):
+        raise ValueError(
+            "pricing.ddpg.trainingPriceLogRounds must be a list of round numbers >= 1"
+        )
+    return schedule
+
+
 def _eval_is_complete(output_base: str) -> bool:
     """
     Return True if the eval_final output directory already contains results,
@@ -958,6 +989,10 @@ def _run_json_stage(
             java_json_config.get("pricing", {}).get("model"),
             default="DDPG",
         )
+        java_ddpg = java_json_config["pricing"].get("ddpg")
+        if isinstance(java_ddpg, dict):
+            for key in _DDPG_SCHEDULE_DEFAULTS:
+                java_ddpg.pop(key, None)
 
         with open(config_file.name, "w") as rewritten:
             json.dump(java_json_config, rewritten, indent=2)
@@ -1119,7 +1154,12 @@ def _run_json_config_mode(config: dict) -> int:
         )
         print(f"{'='*60}", flush=True)
         ddpg_cfg = json_config.get("pricing", {}).get("ddpg", {})
-        warmup_rounds = 4
+        try:
+            schedule = _ddpg_training_schedule(json_config)
+        except ValueError as exc:
+            print(f"CES configuration error: {exc}", file=sys.stderr, flush=True)
+            return 2
+        warmup_rounds = schedule["warmupRounds"]
         output_base = json_config.get("paths", {}).get(
             "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
         )
@@ -1194,15 +1234,23 @@ def _run_json_config_mode(config: dict) -> int:
             stage_dir = f"train_round_{round_no:03d}"
             stage_label = f"training round {round_no}/{training_rounds}"
             round_cfg = deepcopy(json_config)
-            # Match legacy scripts: first four rounds use configured warmup; rounds >=5 use R=1.
+            # The first warmupRounds rounds use the configured randomDecisionSteps;
+            # later rounds use postWarmupRandomDecisionSteps.
             if round_idx >= warmup_rounds and isinstance(
                 round_cfg.get("pricing", {}).get("ddpg"), dict
             ):
-                round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = 1
+                round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = schedule[
+                    "postWarmupRandomDecisionSteps"
+                ]
+            round_random_decision_steps = (
+                round_cfg.get("pricing", {}).get("ddpg", {}).get("randomDecisionSteps")
+                if isinstance(round_cfg.get("pricing", {}).get("ddpg"), dict)
+                else None
+            )
 
-            save_training_logs = round_no == 100
+            save_training_logs = round_no in schedule["trainingPriceLogRounds"]
             # Disable intensive logs for intermediate training rounds to conserve files and space.
-            # Keep train_round_100 logs for convergence/price inspection when that round exists.
+            # Keep logs for the trainingPriceLogRounds (default: round 100) for price inspection.
             round_cfg.setdefault("logging", {})["saveLog"] = save_training_logs
             round_cfg.setdefault("logging", {})["deepLogging"] = False
             if save_training_logs:
@@ -1213,7 +1261,9 @@ def _run_json_config_mode(config: dict) -> int:
 
             if round_no == 1 and isinstance(ddpg_cfg, dict):
                 print(
-                    f"DDPG warmup rounds=1..{warmup_rounds} randomDecisionSteps={ddpg_cfg.get('randomDecisionSteps', 'unset')}",
+                    f"DDPG warmup rounds=1..{warmup_rounds} randomDecisionSteps={ddpg_cfg.get('randomDecisionSteps', 'unset')}; "
+                    f"later rounds randomDecisionSteps={schedule['postWarmupRandomDecisionSteps']}; "
+                    f"price-log rounds={schedule['trainingPriceLogRounds']}",
                     flush=True,
                 )
             print(f"{'='*60}", flush=True)
@@ -1287,6 +1337,9 @@ def _run_json_config_mode(config: dict) -> int:
                     "stage_dir": stage_dir,
                     "stage_label": stage_label,
                     "seed": round_seed,
+                    "warmup_rounds": warmup_rounds,
+                    "random_decision_steps": round_random_decision_steps,
+                    "save_training_logs": save_training_logs,
                     "expected_terminal_sim_time_s": expected_terminal_sim_time_s,
                     "observed_terminal_sim_time_s": evidence.get(
                         "max_terminal_sim_time_s"

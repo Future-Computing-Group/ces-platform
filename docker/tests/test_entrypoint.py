@@ -758,6 +758,121 @@ class TestDdpgResumeAndEval:
         assert entrypoint._run_json_config_mode(config) == 0
         assert started == ["train_round_003", "train_round_004"]
 
+    def _fake_training_stage(self, tmp_path, seen):
+        def fake_run_json_stage(
+            round_cfg,
+            java_opts,
+            train,
+            run_seed,
+            stage_dir,
+            stage_label,
+            model_source_dir,
+        ):
+            seen.append((stage_dir, round_cfg, run_seed))
+            self._write_ddpg_state(tmp_path / "models", model_source_dir)
+            round_out = tmp_path / "outputs" / stage_dir / "timestamp"
+            round_out.mkdir(parents=True, exist_ok=True)
+            (round_out / "Sequential_simulation.csv").write_text("done")
+            return 0
+
+        return fake_run_json_stage
+
+    def test_ddpg_training_schedule_is_configurable_and_recorded(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=3)
+        config["pricing"]["ddpg"].update(
+            {
+                "warmupRounds": 2,
+                "postWarmupRandomDecisionSteps": 3,
+                "trainingPriceLogRounds": [2],
+            }
+        )
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        seen = []
+        monkeypatch.setattr(
+            entrypoint, "_run_json_stage", self._fake_training_stage(tmp_path, seen)
+        )
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        steps = [cfg["pricing"]["ddpg"]["randomDecisionSteps"] for _, cfg, _ in seen]
+        logs = [cfg["logging"]["saveLog"] for _, cfg, _ in seen]
+        assert steps == [10, 10, 3]
+        assert logs == [False, True, False]
+        recorded = [
+            json.loads(
+                (tmp_path / "outputs" / stage / "round_metadata.json").read_text()
+            )
+            for stage, _, _ in seen
+        ]
+        assert [m["random_decision_steps"] for m in recorded] == [10, 10, 3]
+        assert [m["save_training_logs"] for m in recorded] == [False, True, False]
+        assert recorded[0]["warmup_rounds"] == 2
+
+    def test_ddpg_training_schedule_defaults_are_unchanged(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=5)
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        seen = []
+        monkeypatch.setattr(
+            entrypoint, "_run_json_stage", self._fake_training_stage(tmp_path, seen)
+        )
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        steps = [cfg["pricing"]["ddpg"]["randomDecisionSteps"] for _, cfg, _ in seen]
+        assert steps == [10, 10, 10, 10, 1]
+
+    @pytest.mark.parametrize(
+        "key,value",
+        [
+            ("warmupRounds", -1),
+            ("postWarmupRandomDecisionSteps", 1.5),
+            ("trainingPriceLogRounds", [0]),
+            ("trainingPriceLogRounds", 100),
+        ],
+    )
+    def test_invalid_ddpg_training_schedule_fails_before_java(
+        self, tmp_path, monkeypatch, key, value
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=2)
+        config["pricing"]["ddpg"][key] = value
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(
+            entrypoint, "_run_java", lambda args: pytest.fail("Java should not run")
+        )
+
+        assert entrypoint._run_json_config_mode(config) == 2
+
+    def test_training_schedule_keys_are_not_passed_to_java(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=1)
+        config["pricing"]["ddpg"]["warmupRounds"] = 2
+        config["pricing"]["ddpg"]["postWarmupRandomDecisionSteps"] = 1
+        config["pricing"]["ddpg"]["trainingPriceLogRounds"] = [1]
+        seen = []
+
+        def fake_run_java(args):
+            seen.append(json.loads(Path(args[-1]).read_text()))
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_java", fake_run_java)
+        assert (
+            entrypoint._run_json_stage(
+                config,
+                [],
+                train=True,
+                run_seed=1,
+                stage_dir="train_round_001",
+                stage_label="training",
+            )
+            == 0
+        )
+        assert set(seen[0]["pricing"]["ddpg"]) == {"randomDecisionSteps"}
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
