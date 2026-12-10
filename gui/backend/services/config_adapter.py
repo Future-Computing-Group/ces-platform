@@ -120,6 +120,8 @@ class LoadProportionalConfig:
 
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
+    minimumPrice: float = 0.30
+    maximumPrice: float = 1.00
 
 
 GreedyConfig = LoadProportionalConfig
@@ -1646,6 +1648,8 @@ class ConfigAdapter:
                 pricing.greedy = LoadProportionalConfig(
                     lowThreshold=g.get("lowThreshold", 0.30),
                     highThreshold=g.get("highThreshold", 0.70),
+                    minimumPrice=g.get("minimumPrice", 0.30),
+                    maximumPrice=g.get("maximumPrice", 1.00),
                 )
 
             if "stackelberg" in p:
@@ -1944,6 +1948,8 @@ class ConfigAdapter:
             config.pricing.greedy = LoadProportionalConfig(
                 lowThreshold=gc.get("lowThreshold", gc.get("low_threshold", 0.30)),
                 highThreshold=gc.get("highThreshold", gc.get("high_threshold", 0.70)),
+                minimumPrice=gc.get("minimumPrice", gc.get("minimum_price", 0.30)),
+                maximumPrice=gc.get("maximumPrice", gc.get("maximum_price", 1.00)),
             )
 
         # Stackelberg config
@@ -2288,6 +2294,8 @@ class ConfigAdapter:
         result["greedy_config"] = {
             "lowThreshold": config.pricing.greedy.lowThreshold,
             "highThreshold": config.pricing.greedy.highThreshold,
+            "minimumPrice": config.pricing.greedy.minimumPrice,
+            "maximumPrice": config.pricing.greedy.maximumPrice,
         }
 
         # Stackelberg config

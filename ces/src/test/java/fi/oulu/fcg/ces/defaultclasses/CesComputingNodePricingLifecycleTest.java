@@ -352,6 +352,22 @@ public class CesComputingNodePricingLifecycleTest {
         assertEquals(10_000.0, agent.actedQueueMi, 1e-9);
     }
 
+    @Test
+    public void singleProviderLoadProportionalNormalizesBySlotCapacity() {
+        TestContext context = newTestContext();
+        LoadProportionalPricingAgent.configure(false, 1.0f, 1.0f, 1, 0.25f, 0.75f);
+        context.node.prepareAccounting(null, 100.0);
+        context.node.useAgent(new LoadProportionalPricingAgent("server-0", 2, 0.0f, 1.0f, null));
+        context.node.setPrice(0.0f);
+        // 4000 of 5000 MI admitted: utilisation 0.8 is above the 0.75 high threshold.
+        context.node.addTaskArrivalInSlot(newTask(32, 4000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        assertEquals(1.0f, context.node.getPrice(), 1e-6f);
+    }
+
     private CesTask newTask(int id, double lengthMi) {
         CesTask task = new CesTask(id);
         task.setLength(lengthMi);
@@ -393,6 +409,10 @@ public class CesComputingNodePricingLifecycleTest {
             prepareAccounting(null, 100.0);
             this.agent = new LoadProportionalPricingAgent(this.getName(), 2, 0.0f, 1.0f,
                     null, 0.25f, 0.75f);
+        }
+
+        private void useAgent(fi.oulu.fcg.ces.agents.PricingAgent pricingAgent) {
+            this.agent = pricingAgent;
         }
 
         private void prepareInitialDecision(RecordingStackelbergPricingAgent pricingAgent) {

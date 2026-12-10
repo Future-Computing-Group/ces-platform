@@ -182,6 +182,9 @@ class StackelbergConfig(BaseModel):
 class LoadProportionalConfig(BaseModel):
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
+    # Single-provider posted-price range; 0.30 keeps the former built-in floor.
+    minimumPrice: float = Field(default=0.30, ge=0, le=1)
+    maximumPrice: float = Field(default=1.00, ge=0, le=1)
 
 
 class FixedPricingConfig(BaseModel):

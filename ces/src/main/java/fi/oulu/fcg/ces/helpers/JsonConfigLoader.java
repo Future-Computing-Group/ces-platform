@@ -1311,9 +1311,8 @@ public class JsonConfigLoader {
             case "LOAD_PROPORTIONAL":
             case "GREEDY":
                 CesSimulationParameters.useLoadProportional = true;
-                if (pricing.has("greedy")) {
-                    applyLoadProportionalConfig(pricing.getAsJsonObject("greedy"));
-                }
+                applyLoadProportionalConfig(pricing.has("greedy")
+                        ? pricing.getAsJsonObject("greedy") : new JsonObject());
                 break;
             case "LYAPUNOV":
                 CesSimulationParameters.useLyapunov = true;
@@ -1384,6 +1383,14 @@ public class JsonConfigLoader {
         float[] thresholds = normalizeLoadProportionalThresholds(low, high);
         CesSimulationParameters.greedyLowThreshold = thresholds[0];
         CesSimulationParameters.greedyHighThreshold = thresholds[1];
+        float minimumPrice = (float) finiteInRange(greedy, "minimumPrice", 0.30, 0.0, 1.0, "pricing.greedy");
+        float maximumPrice = (float) finiteInRange(greedy, "maximumPrice", 1.00, 0.0, 1.0, "pricing.greedy");
+        if (minimumPrice > maximumPrice) {
+            throw new IllegalArgumentException(
+                    "pricing.greedy.minimumPrice must not exceed pricing.greedy.maximumPrice");
+        }
+        CesSimulationParameters.greedyMinimumPrice = minimumPrice;
+        CesSimulationParameters.greedyMaximumPrice = maximumPrice;
     }
 
     /**

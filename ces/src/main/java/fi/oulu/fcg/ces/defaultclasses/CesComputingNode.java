@@ -889,6 +889,8 @@ public class CesComputingNode extends CesExecutionNode {
 		Constructor<?> pricingAgentConstructor;
 		try {
 			Class<? extends PricingAgent> agentClassToUse = pricingAgentClass;
+			float agentMinPrice = minPrice;
+			float agentMaxPrice = maxPrice;
 
 			if (this.providerConfiguration != null) {
 				if (this.providerConfiguration.pricingModel() == PricingModel.FIXED) {
@@ -944,13 +946,15 @@ public class CesComputingNode extends CesExecutionNode {
 				LoadProportionalPricingAgent.configure(heterogeneousConfig, this.queueScale, this.arrivalRateScale,
 						this.clusterSize, CesSimulationParameters.greedyLowThreshold,
 						CesSimulationParameters.greedyHighThreshold);
+				agentMinPrice = CesSimulationParameters.greedyMinimumPrice;
+				agentMaxPrice = CesSimulationParameters.greedyMaximumPrice;
 			}
 
 			pricingAgentConstructor = agentClassToUse.getConstructor(String.class, int.class,
 					float.class, float.class, SimulationManager.class);
 
 			this.agent = (PricingAgent) pricingAgentConstructor.newInstance(this.getName(),
-					stateSpaceDim, minPrice, maxPrice, this.simulationManager);
+					stateSpaceDim, agentMinPrice, agentMaxPrice, this.simulationManager);
 		} catch (Exception e) {
 			throw new IllegalStateException("Failed to initialize pricing agent for edge server " + this.getName(), e);
 		}
@@ -981,9 +985,8 @@ public class CesComputingNode extends CesExecutionNode {
 		INDArray newState = this.agent instanceof DdpgPricingAgent ? getNewState(newStateValues) : null;
 		// Capacity-normalized signals read the admitted MI of the slot that just
 		// ended, so they must be computed before its counters are reset.
-		float[] pricingSignals = this.providerConfiguration != null
-				&& this.agent instanceof LoadProportionalPricingAgent
-						? getCapacityNormalizedPricingSignals() : newStateValues;
+		float[] pricingSignals = this.agent instanceof LoadProportionalPricingAgent
+				? getCapacityNormalizedPricingSignals() : newStateValues;
 
 		double accountingEnd = Math.min(this.simulationManager.getSimulation().clock(),
 				SimulationParameters.simulationDuration);

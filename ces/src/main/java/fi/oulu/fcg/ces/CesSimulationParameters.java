@@ -222,6 +222,19 @@ public class CesSimulationParameters {
 	public static float greedyHighThreshold = 0.70f;
 
 	/**
+	 * Minimum posted price of the single-provider Load-Proportional rule
+	 * ({@code pricing.greedy.minimumPrice}). The default 0.30 keeps the floor that
+	 * earlier releases applied without a configuration key.
+	 */
+	public static float greedyMinimumPrice = 0.30f;
+
+	/**
+	 * Maximum posted price of the single-provider Load-Proportional rule
+	 * ({@code pricing.greedy.maximumPrice}).
+	 */
+	public static float greedyMaximumPrice = 1.0f;
+
+	/**
 	 * Whether the server configuration is heterogeneous.
 	 */
 	public static boolean heterogeneousConfig = false;

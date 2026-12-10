@@ -80,6 +80,19 @@ class TestConvertToJsonConfig:
         assert result["pricing"]["greedy"]["highThreshold"] == 0.70
         assert result["pricing"]["greedy"]["lowThreshold"] == 0.30
 
+    def test_greedy_price_bounds_pass_through_with_former_floor_default(self):
+        """The Load-Proportional price range reaches Java; the minimum defaults to 0.30."""
+        config = {
+            "pricing_model": "Greedy",
+            "greedy_config": {"minimumPrice": 0.0, "maximumPrice": 0.9},
+        }
+        greedy = _convert_to_json_config(config)["pricing"]["greedy"]
+        assert greedy["minimumPrice"] == 0.0
+        assert greedy["maximumPrice"] == 0.9
+        greedy = _convert_to_json_config({"pricing_model": "Greedy"})["pricing"]["greedy"]
+        assert greedy["minimumPrice"] == 0.30
+        assert greedy["maximumPrice"] == 1.00
+
     def test_lyapunov_v_parameter(self):
         """Lyapunov V parameter must be correctly passed through."""
         config = {

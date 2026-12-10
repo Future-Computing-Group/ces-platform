@@ -118,6 +118,12 @@ def _convert_to_json_config(config: dict) -> dict:
                 "lowThreshold": _get(
                     greedy_cfg, "lowThreshold", "low_threshold", default=0.30
                 ),
+                "minimumPrice": _get(
+                    greedy_cfg, "minimumPrice", "minimum_price", default=0.30
+                ),
+                "maximumPrice": _get(
+                    greedy_cfg, "maximumPrice", "maximum_price", default=1.00
+                ),
             },
             "lyapunov": {
                 "v": _get(config.get("lyapunov_config") or {}, "v", default=10.0),

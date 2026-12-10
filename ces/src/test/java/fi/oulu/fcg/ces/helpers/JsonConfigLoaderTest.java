@@ -919,6 +919,45 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void greedyPriceBoundsAreConfigurableAndDefaultToTheFormerFloor() {
+        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                + "\"greedy\":{\"minimumPrice\":0.0,\"maximumPrice\":0.9}}}");
+        assertEquals(0.0f, CesSimulationParameters.greedyMinimumPrice, 0.0f);
+        assertEquals(0.9f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
+
+        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"}}");
+        assertEquals(0.30f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(1.0f, CesSimulationParameters.greedyMaximumPrice, 0.0f);
+
+        try {
+            loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                    + "\"greedy\":{\"minimumPrice\":0.8,\"maximumPrice\":0.5}}}");
+            fail("Expected minimumPrice above maximumPrice to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("pricing.greedy"));
+        }
+    }
+
+    @Test
+    public void singleProviderLoadProportionalUsesConfiguredMinimumPrice() {
+        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                + "\"greedy\":{\"minimumPrice\":0.0}}}");
+        boolean previousTrain = CesSimulationParameters.train;
+        String previousModelFolder = CesSimulationParameters.modelFolder;
+        try {
+            CesSimulationParameters.train = true;
+            CesSimulationParameters.modelFolder = modelFolder.getRoot().getPath();
+            SimulationParameters.saveLog = false;
+            AgentProbeNode node = new AgentProbeNode();
+            node.buildAgentClass();
+            assertEquals(0.0f, node.idlePrice(), 0.0f);
+        } finally {
+            CesSimulationParameters.train = previousTrain;
+            CesSimulationParameters.modelFolder = previousModelFolder;
+        }
+    }
+
+    @Test
     public void unknownPricingTokensAreRejectedAtParse() {
         for (String token : new String[] {"STANDARD_STACKELBERG", "Standard Stackelberg", "LYAPUNOVV", "Stakelberg"}) {
             try {
@@ -940,6 +979,10 @@ public class JsonConfigLoaderTest {
         private Class<?> buildAgentClass() {
             initializeAgent();
             return this.agent.getClass();
+        }
+
+        private float idlePrice() {
+            return this.agent.act(new float[] {0.0f, 0.0f});
         }
     }
 }

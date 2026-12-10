@@ -61,6 +61,8 @@ public class Main {
 			line(out, "Simulation uses the Load-Proportional pricing agent");
 			line(out, "lowThreshold: " + CesSimulationParameters.greedyLowThreshold);
 			line(out, "highThreshold: " + CesSimulationParameters.greedyHighThreshold);
+			line(out, "minimumPrice: " + CesSimulationParameters.greedyMinimumPrice);
+			line(out, "maximumPrice: " + CesSimulationParameters.greedyMaximumPrice);
 		} else if (CesSimulationParameters.useFixedPrice) {
 			ddpg = false;
 			line(out, "Simulation uses the Fixed pricing agent");

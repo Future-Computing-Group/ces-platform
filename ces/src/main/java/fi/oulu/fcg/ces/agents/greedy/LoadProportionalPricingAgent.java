@@ -10,9 +10,9 @@ import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
 /**
  * Implements a load-proportional pricing agent for edge computing.
  * <p>
- * The agent maps a normalized workload to a posted price. Explicit provider
- * studies pass capacity-normalized admitted demand and queued work directly;
- * the legacy constructor retains the historical [0,10] state conversion.
+ * The agent maps a normalized workload to a posted price. The pricing node
+ * passes capacity-normalized admitted demand and queued work, both divided by
+ * the MI its pricing group can serve in one pricing interval.
  * 
  * <pre>
  * workload = max(queuedWork / slotCapacity, admittedWork / slotCapacity)
@@ -27,14 +27,11 @@ import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
  */
 public class LoadProportionalPricingAgent extends PricingAgent {
 
-    private static final float MINIMUM_SERVICE_PRICE_FLOOR = 0.30f;
-
     private static float lowThreshold = 0.30f;
     private static float highThreshold = 0.70f;
 
     private final float low;
     private final float high;
-    private final boolean capacityNormalizedSignals;
 
     /**
      * Configure the greedy agent thresholds before instantiation.
@@ -54,11 +51,12 @@ public class LoadProportionalPricingAgent extends PricingAgent {
         highThreshold = highThresh;
     }
 
+    /** Constructor using the thresholds set by {@link #configure}. */
     public LoadProportionalPricingAgent(String serverName, int stateSpaceDim,
                                         float minPrice, float maxPrice,
                                         SimulationManager simulationManager) {
         this(serverName, stateSpaceDim, minPrice, maxPrice, simulationManager,
-                lowThreshold, highThreshold, false);
+                lowThreshold, highThreshold);
     }
 
     /** Instance-scoped constructor used by independent providers. */
@@ -66,21 +64,9 @@ public class LoadProportionalPricingAgent extends PricingAgent {
                                         float minPrice, float maxPrice,
                                         SimulationManager simulationManager,
                                         float lowThreshold, float highThreshold) {
-        this(serverName, stateSpaceDim, minPrice, maxPrice, simulationManager,
-                lowThreshold, highThreshold, true);
-    }
-
-    private LoadProportionalPricingAgent(String serverName, int stateSpaceDim,
-                                         float minPrice, float maxPrice,
-                                         SimulationManager simulationManager,
-                                         float lowThreshold, float highThreshold,
-                                         boolean capacityNormalizedSignals) {
         super(serverName, stateSpaceDim, minPrice, maxPrice, simulationManager);
-        this.minPrice = capacityNormalizedSignals
-                ? minPrice : Math.min(maxPrice, Math.max(minPrice, MINIMUM_SERVICE_PRICE_FLOOR));
         this.low = lowThreshold;
         this.high = highThreshold;
-        this.capacityNormalizedSignals = capacityNormalizedSignals;
         if (!Float.isFinite(this.low) || !Float.isFinite(this.high)
                 || this.low < 0.0f || this.high > 1.0f || this.low >= this.high) {
             throw new IllegalArgumentException("Load thresholds must satisfy 0 <= low < high <= 1");
@@ -91,12 +77,7 @@ public class LoadProportionalPricingAgent extends PricingAgent {
      * Computes the greedy price based on the current state.
      * <p>
      * The load score is derived from the strongest load signal in the state
-     * vector. Provider-mode values are dimensionless capacity ratios. Legacy
-     * values retain the old [0,10] scaling for backward compatibility.
-     * For homogeneous configs, state = [scaledAvgQueueLength,
-     * scaledAvgArrivalRate].
-     * For heterogeneous configs, state = [scaledAvgQueueLength,
-     * scaledAvgArrivalRate, normalizedCapacity].
+     * vector, state = [queuedMi / slotCapacityMi, admittedMi / slotCapacityMi].
      *
      * @param state Current state observation
      * @return The greedy price clipped to [minPrice, maxPrice]
@@ -120,8 +101,7 @@ public class LoadProportionalPricingAgent extends PricingAgent {
 
     private float actFromLoadSignals(float scaledQueueLength, float scaledArrivalRate) {
         float load = Math.max(scaledQueueLength, scaledArrivalRate);
-        float normalized = this.capacityNormalizedSignals ? load : load / 10.0f;
-        float workload = Math.max(0f, Math.min(1f, normalized));
+        float workload = Math.max(0f, Math.min(1f, load));
         float effectiveLow = Math.max(0f, Math.min(1f, this.low));
         float effectiveHigh = Math.max(effectiveLow + 1e-6f, Math.min(1f, this.high));
 

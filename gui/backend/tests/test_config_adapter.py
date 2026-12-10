@@ -964,6 +964,29 @@ class TestPricingModelPreservation:
         assert java_json["pricing"]["greedy"]["highThreshold"] == 0.8
         assert java_json["pricing"]["greedy"]["lowThreshold"] == 0.2
 
+    def test_greedy_price_bounds_reach_java_json(self) -> None:
+        """The Load-Proportional price range is configurable; the minimum defaults to 0.30."""
+        data = {
+            "topology": "C",
+            "server_count": 20,
+            "pricing_model": "Greedy",
+            "greedy_config": {"minimumPrice": 0.0, "maximumPrice": 0.9},
+        }
+        java_json = json.loads(ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict(data)))
+        assert java_json["pricing"]["greedy"]["minimumPrice"] == 0.0
+        assert java_json["pricing"]["greedy"]["maximumPrice"] == 0.9
+
+        data["greedy_config"] = {"lowThreshold": 0.2}
+        java_json = json.loads(ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict(data)))
+        assert java_json["pricing"]["greedy"]["minimumPrice"] == 0.30
+        assert java_json["pricing"]["greedy"]["maximumPrice"] == 1.0
+
+        nested = ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {}, "pricing": {"model": "Greedy", "greedy": {"minimumPrice": 0.1}}}
+        )
+        assert nested.pricing.greedy.minimumPrice == 0.1
+        assert ConfigAdapter.to_legacy_dict(nested)["greedy_config"]["minimumPrice"] == 0.1
+
     def test_lyapunov_model_in_java_json(self):
         """Lyapunov pricing model must appear in Java JSON output."""
         data = {
