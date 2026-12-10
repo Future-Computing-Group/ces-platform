@@ -338,6 +338,20 @@ public class CesComputingNodePricingLifecycleTest {
         assertEquals(1.0f, context.node.getPrice(), 1e-6f);
     }
 
+    @Test
+    public void stackelbergReceivesQueuedMiOfMixedApplications() {
+        TestContext context = newTestContext();
+        RecordingStackelbergPricingAgent agent = new RecordingStackelbergPricingAgent();
+        context.node.prepareAccounting(agent, 100.0);
+        context.node.getTasksQueue().add(newTask(41, 1000.0));
+        context.node.getTasksQueue().add(newTask(42, 9000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        assertEquals(10_000.0, agent.actedQueueMi, 1e-9);
+    }
+
     private CesTask newTask(int id, double lengthMi) {
         CesTask task = new CesTask(id);
         task.setLength(lengthMi);
@@ -497,6 +511,7 @@ public class CesComputingNodePricingLifecycleTest {
         private double recordedPrice;
         private double recordedDemand;
         private double recordedQueue;
+        private double actedQueueMi = Double.NaN;
 
         private RecordingStackelbergPricingAgent() {
             super("test-server", 2, 0.0f, 1.0f, null);
@@ -507,6 +522,12 @@ public class CesComputingNodePricingLifecycleTest {
             this.recordedPrice = price;
             this.recordedDemand = demand;
             this.recordedQueue = queueLength;
+        }
+
+        @Override
+        public float act(float[] state, double clusterQueueMi) {
+            this.actedQueueMi = clusterQueueMi;
+            return super.act(state, clusterQueueMi);
         }
     }
 }

@@ -43,7 +43,8 @@ import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
  * online with sliding-window ridge regression (L2 penalty on slope coefficients
  * only). The regression operates on the per-node average queue length in tasks
  * (so β₁ absorbs the unit conversion); the congestion term γ·q/μ separately uses
- * the cluster-wide queue in MI to keep cost units consistent with D and μ.
+ * the cluster-wide queue in MI, as measured by the node, to keep cost units
+ * consistent with D and μ.
  *
  * @author Nam Do
  * @see PricingAgent
@@ -270,8 +271,29 @@ public class StackelbergPricingAgent extends PricingAgent {
         return actFromScaledQueue(scaledQueue);
     }
 
+    /**
+     * Computes the optimal price with the congestion term γ·q/μ evaluated on the
+     * cluster's queued work as measured by the node.
+     *
+     * @param state          Current state observation
+     * @param clusterQueueMi Total length (MI) of the tasks queued in the priced cluster
+     * @return Optimal price clipped to {@code [minPrice, maxPrice]}
+     */
+    public float act(float[] state, double clusterQueueMi) {
+        float scaledQueue = state != null && state.length > 0 ? state[0] : 0f;
+        return actFromScaledQueue(scaledQueue, clusterQueueMi);
+    }
+
     private float actFromScaledQueue(float scaledQueue) {
-        double avgQueueTasks = (queueScale > 0) ? scaledQueue / queueScale : scaledQueue;
+        return actFromScaledQueue(scaledQueue, toClusterQueueMi(toAvgQueueTasks(scaledQueue)));
+    }
+
+    private double toAvgQueueTasks(float scaledQueue) {
+        return (queueScale > 0) ? scaledQueue / queueScale : scaledQueue;
+    }
+
+    private float actFromScaledQueue(float scaledQueue, double queueMi) {
+        double avgQueueTasks = toAvgQueueTasks(scaledQueue);
 
         if (priceHistory.size() < MIN_OBSERVATIONS) {
             return coldStartPrice();
@@ -282,8 +304,6 @@ public class StackelbergPricingAgent extends PricingAgent {
 
         double a_q = getQueueDependentIntercept(avgQueueTasks);
         double b = getPriceElasticity();
-
-        double queueMi = toClusterQueueMi(avgQueueTasks);
 
         double mu = Math.max(1e-9, this.serviceRate);
         double gbOverMu = this.gamma * b / mu;
@@ -429,8 +449,9 @@ public class StackelbergPricingAgent extends PricingAgent {
 
     /**
      * Converts per-node average queue length (in tasks) to a cluster-wide
-     * queue length in MI. Falls back to a task length of 2000 MI if no
-     * application table is configured (matches Lyapunov agent behaviour).
+     * queue length in MI for callers that do not supply the queued MI. Uses the
+     * first application's task length, or 2000 MI if no application table is
+     * configured (matches Lyapunov agent behaviour).
      */
     private double toClusterQueueMi(double avgQueueTasks) {
         double taskLengthMi = lookupTaskLengthMi();

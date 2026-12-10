@@ -418,6 +418,30 @@ public class StackelbergPricingAgentTest {
         return prices;
     }
 
+    @Test
+    public void congestionTermUsesQueuedMiSuppliedByTheNode() throws Exception {
+        // Four queued tasks of mixed applications totalling 9000 MI. The legacy
+        // conversion would assume 4 tasks of the first application (or 2000 MI each).
+        double capacity = 100.0;
+        double mu = capacity * 5.0;
+        double gamma = 0.0005;
+        StackelbergPricingAgent.configure(capacity, false, 1.0f, 1.0f, 1, 0.0, 5.0, gamma);
+        StackelbergPricingAgent agent = new StackelbergPricingAgent("server-mixed", 2, 0.01f, 50.0f, null);
+        for (int i = 0; i < 15; i++) {
+            double p = 0.2 + (i % 5) * 0.1;
+            double q = 1.0 + (i % 3) * 2.0;
+            agent.recordObservation(p, 50.0 - 0.5 * q - 10.0 * p, q);
+        }
+
+        float observed = agent.act(new float[] {4.0f, 1.0f}, 9000.0);
+
+        double a = Math.max(0.1, (double) readField(agent, "estBeta0") + (double) readField(agent, "estBeta1") * 4.0);
+        double b = -(double) readField(agent, "estBeta2");
+        double gbm = gamma * b / mu;
+        double expected = ((a / b) * (1.0 + gbm) + gamma * 9000.0 / mu) / (2.0 + gbm);
+        assertEquals((float) expected, observed, 1e-4f);
+    }
+
     private static Object readField(Object target, String name) throws Exception {
         Field f = StackelbergPricingAgent.class.getDeclaredField(name);
         f.setAccessible(true);

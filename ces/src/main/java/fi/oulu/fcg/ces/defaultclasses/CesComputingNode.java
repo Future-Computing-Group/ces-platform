@@ -1000,6 +1000,8 @@ public class CesComputingNode extends CesExecutionNode {
 																							// has been exceeded
 					? agent.act(newState) // then get the new price by inputting the state into actor network
 					: agent.act(); // otherwise get a price that is uniformly sampled from the price range.
+		} else if (this.agent instanceof StackelbergPricingAgent stackelberg) {
+			newPrice = stackelberg.act(newStateValues, getClusterQueuedMi());
 		} else {
 			newPrice = agent.act(pricingSignals);
 		}
@@ -1345,6 +1347,15 @@ public class CesComputingNode extends CesExecutionNode {
 		if (!Double.isFinite(slotCapacityMi) || slotCapacityMi <= 0.0) {
 			throw new IllegalStateException("Provider pricing group must have positive slot capacity");
 		}
+		double queuedMi = getClusterQueuedMi();
+		return new float[] {
+				(float) Math.max(0.0, queuedMi / slotCapacityMi),
+				(float) Math.max(0.0, this.totalMIsInSlot / slotCapacityMi),
+		};
+	}
+
+	/** Total length (MI) of the tasks queued in this pricing group. */
+	protected double getClusterQueuedMi() {
 		double queuedMi = 0.0;
 		for (CesComputingNode node : this.getClusterMembers()) {
 			for (Task task : node.getTasksQueue()) {
@@ -1354,10 +1365,7 @@ public class CesComputingNode extends CesExecutionNode {
 		for (Task task : this.getTasksQueue()) {
 			queuedMi += task.getLength();
 		}
-		return new float[] {
-				(float) Math.max(0.0, queuedMi / slotCapacityMi),
-				(float) Math.max(0.0, this.totalMIsInSlot / slotCapacityMi),
-		};
+		return queuedMi;
 	}
 
 	/**
