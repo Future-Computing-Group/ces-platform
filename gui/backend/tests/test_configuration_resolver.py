@@ -302,3 +302,13 @@ def test_heterogeneous_request_without_reference_specs_is_rejected() -> None:
     request["heterogeneous"] = True
     with pytest.raises(ValueError, match="hetero_configs"):
         resolve_configuration(request)
+
+
+def test_grid_coverage_defaults_to_edge_datacentre_coverage() -> None:
+    from services.topology_generator import get_AP_locations_hex
+
+    request = _homogeneous_request(5)
+    request["edge_devices_range"] = 30
+    nodes = resolve_configuration(request).java_config["infrastructure"]["nodes"]
+    grid = [node for node in nodes if node["type"] in {"AP", "SERVER"}]
+    assert len(grid) == len(get_AP_locations_hex(1100, 1100, 48))

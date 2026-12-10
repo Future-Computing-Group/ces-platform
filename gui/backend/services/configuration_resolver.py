@@ -49,7 +49,7 @@ def resolve_configuration(request_data: Mapping[str, Any]) -> ResolvedConfigurat
     resolved = deployment.resolve_topology(
         width=int(data.get("map_width", config.map.width)),
         length=int(data.get("map_length", config.map.length)),
-        coverage=int(data.get("coverage_radius", config.map.edgeDevicesRange)),
+        coverage=int(data.get("coverage_radius", config.map.edgeDatacentersCoverage)),
         server_count=server_count,
         link_strategy=str(data.get("link_strategy", "tree")),
         placement_strategy=str(data.get("placement_strategy", "degree")),
