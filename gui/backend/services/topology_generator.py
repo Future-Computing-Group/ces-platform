@@ -113,28 +113,29 @@ class TreeLinkStrategy(LinkStrategy):
         return connections
 
 class MeshLinkStrategy(LinkStrategy):
-    def __init__(self, max_dist_factor=1.6, rng: RandomSource = random):
+    """Link every pair of access points closer than ``max_dist_factor * coverage``.
+
+    In the hexagonal grid of ``get_AP_locations_hex`` the nearest neighbours
+    are about ``sqrt(3) * coverage`` apart and the next ring ``3 * coverage``,
+    so the default factor of 2 links exactly the direct neighbours.
+    """
+
+    def __init__(self, coverage, max_dist_factor=2.0, rng: RandomSource = random):
+        self.coverage = coverage
         self.max_dist_factor = max_dist_factor
         self.rng = rng
 
     def generate_links(self, locations):
         if not locations: return []
-        # Simple proximity based mesh
-        # We assume coverage radius is a good baseline
-        # In hex grid, neighbors are roughly at 'coverage' distance
-        # 1.6 * coverage should catch direct neighbors
-        baseline_dist = 45 # Default coverage radius fallback
-        # Try to infer coverage from grid if possible or just use a fixed multiplier
-        
+        max_dist = self.coverage * self.max_dist_factor
         connections = []
         n = len(locations)
         for i in range(n):
             for j in range(i + 1, n):
                 dist = euc_dist(locations[i], locations[j])
-                if dist < baseline_dist * self.max_dist_factor:
+                if dist < max_dist:
                     connections.append([locations[i], locations[j]])
-        
-        # Ensure at least minimal connectivity (Tree fallback if mesh is too sparse? No, let's keep it simple)
+
         if not connections and n > 1:
             return TreeLinkStrategy(rng=self.rng).generate_links(locations)
         return connections
@@ -191,20 +192,29 @@ def generate_topology(
     coords = get_AP_locations_hex(width, length, coverage)
     rng: RandomSource = random.Random(seed) if seed is not None else random
     
-    # Select Link Strategy
+    if server_count > len(coords):
+        raise ValueError(
+            f"Requested {server_count} servers, but a {width} x {length} m map with "
+            f"{coverage} m coverage has only {len(coords)} access points"
+        )
+
     if link_strategy == 'mesh':
-        ls = MeshLinkStrategy(rng=rng)
-    else:
+        ls = MeshLinkStrategy(coverage, rng=rng)
+    elif link_strategy == 'tree':
         ls = TreeLinkStrategy(rng=rng)
-        
-    connections = ls.generate_links(coords)
-    
-    # Select Placement Strategy
+    else:
+        raise ValueError(f"Unknown link strategy {link_strategy!r}; expected tree or mesh")
+
     if placement_strategy == 'random':
         ps = RandomPlacementStrategy(rng=rng)
-    else:
+    elif placement_strategy == 'degree':
         ps = DegreePlacementStrategy(rng=rng)
-        
+    else:
+        raise ValueError(
+            f"Unknown placement strategy {placement_strategy!r}; expected degree or random"
+        )
+
+    connections = ls.generate_links(coords)
     servers = ps.place_servers(coords, connections, server_count)
-    
+
     return coords, servers, connections
