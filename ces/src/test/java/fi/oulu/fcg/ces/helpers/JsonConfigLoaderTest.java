@@ -968,6 +968,27 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void malformedLoadPatternsAreRejected() {
+        String[] rejected = {
+                "{\"loadPattern\":{\"intervals\":[60,60],\"multipliers\":[1.0]}}",
+                "{\"loadPattern\":{\"intervals\":[],\"multipliers\":[]}}",
+                "{\"loadPattern\":{\"intervals\":[60]}}",
+                "{\"loadPattern\":{\"intervals\":[0],\"multipliers\":[1.0]}}",
+                "{\"loadPattern\":{\"intervals\":[60],\"multipliers\":[-1.0]}}",
+                "{\"loadPattern\":{\"pattern\":\"2.0:30,bad\"}}",
+                "{\"loadPattern\":{\"pattern\":\"2.0:30:5\"}}",
+        };
+        for (String json : rejected) {
+            try {
+                loader.loadFromString(json);
+                fail("Expected the load pattern to be rejected: " + json);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("loadPattern"));
+            }
+        }
+    }
+
+    @Test
     public void testLoadApplications() {
         String json = "{" +
                 "  \"applications\": [" +

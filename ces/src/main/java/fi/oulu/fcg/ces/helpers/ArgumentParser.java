@@ -405,18 +405,8 @@ public class ArgumentParser {
                 }
 
                 if (cmd.hasOption("load-pattern")) {
-                        String patternStr = cmd.getOptionValue("load-pattern");
-						fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternName = "cli-custom";
-                        String[] pairs = patternStr.split(",");
-                        double[] multipliers = new double[pairs.length];
-                        double[] intervals = new double[pairs.length];
-                        for (int i = 0; i < pairs.length; i++) {
-                                String[] parts = pairs[i].split(":");
-                                multipliers[i] = Double.parseDouble(parts[0]);
-                                intervals[i] = Double.parseDouble(parts[1]);
-                        }
-                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternMultipliers = multipliers;
-                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternIntervals = intervals;
+                        JsonConfigLoader.parseLoadPattern(cmd.getOptionValue("load-pattern"), "--load-pattern");
+                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternName = "cli-custom";
                 }
         }
 

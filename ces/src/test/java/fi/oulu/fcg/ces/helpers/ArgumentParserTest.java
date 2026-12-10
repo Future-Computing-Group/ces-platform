@@ -113,6 +113,20 @@ public class ArgumentParserTest {
     }
 
     @Test
+    public void malformedCliLoadPatternIsRejected() throws IOException {
+        Path config = files.newFile("load-pattern.json").toPath();
+        Files.writeString(config, RUNNABLE);
+        for (String pattern : new String[]{"1.0", "2.0:30,bad", "1.0:-5"}) {
+            try {
+                new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), "--load-pattern", pattern});
+                fail("Expected --load-pattern to be rejected: " + pattern);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("--load-pattern"));
+            }
+        }
+    }
+
+    @Test
     public void helpDoesNotRequireAConfig() {
         assertFalse(new ArgumentParser().parseArguments(new String[]{"--help"}));
     }

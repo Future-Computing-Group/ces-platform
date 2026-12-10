@@ -1614,52 +1614,69 @@ public class JsonConfigLoader {
 			String name = loadPattern.get("pattern").getAsString().trim();
 			SimulationParameters.loadPatternName = name.isEmpty() ? "custom" : name;
 		}
-        if (loadPattern.has("intervals") && loadPattern.has("multipliers")) {
+        if (loadPattern.has("intervals") || loadPattern.has("multipliers")) {
+            if (!loadPattern.has("intervals") || !loadPattern.has("multipliers")) {
+                throw new IllegalArgumentException("loadPattern needs both intervals and multipliers");
+            }
             JsonArray intervals = loadPattern.getAsJsonArray("intervals");
             JsonArray multipliers = loadPattern.getAsJsonArray("multipliers");
-
             double[] intervalArr = new double[intervals.size()];
             double[] multiplierArr = new double[multipliers.size()];
-
             for (int i = 0; i < intervals.size(); i++) {
                 intervalArr[i] = intervals.get(i).getAsDouble();
             }
             for (int i = 0; i < multipliers.size(); i++) {
                 multiplierArr[i] = multipliers.get(i).getAsDouble();
             }
-
-            SimulationParameters.loadPatternIntervals = intervalArr;
-            SimulationParameters.loadPatternMultipliers = multiplierArr;
+            setLoadPattern(multiplierArr, intervalArr, "loadPattern");
         }
 
         // Alternative: Parse from colon-separated string (e.g., "1.0:60,2.0:30")
         if (loadPattern.has("pattern")) {
             String patternStr = loadPattern.get("pattern").getAsString();
             if (patternStr != null && patternStr.contains(":")) {
-                parseLoadPatternString(patternStr);
+                parseLoadPattern(patternStr, "loadPattern.pattern");
             }
         }
     }
 
     /**
-     * Parse load pattern from a string format like "1.0:60,2.0:30".
+     * Parses "multiplier:interval" pairs such as "1.0:60,2.0:30" into the load
+     * pattern, rejecting malformed pairs.
      */
-    private void parseLoadPatternString(String patternStr) {
-        if (patternStr == null || patternStr.isEmpty()) {
-            return;
-        }
-        String[] pairs = patternStr.split(",");
+    public static void parseLoadPattern(String patternStr, String source) {
+        String[] pairs = patternStr.split(",", -1);
         double[] multipliers = new double[pairs.length];
         double[] intervals = new double[pairs.length];
-
         for (int i = 0; i < pairs.length; i++) {
-            String[] parts = pairs[i].trim().split(":");
-            if (parts.length == 2) {
+            String[] parts = pairs[i].trim().split(":", -1);
+            try {
+                if (parts.length != 2) {
+                    throw new NumberFormatException();
+                }
                 multipliers[i] = Double.parseDouble(parts[0].trim());
                 intervals[i] = Double.parseDouble(parts[1].trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(source + " pair '" + pairs[i].trim()
+                        + "' is not multiplier:intervalSeconds");
             }
         }
+        setLoadPattern(multipliers, intervals, source);
+    }
 
+    /** Validates and installs one load pattern: equal non-empty lengths, positive intervals. */
+    private static void setLoadPattern(double[] multipliers, double[] intervals, String source) {
+        if (intervals.length == 0 || intervals.length != multipliers.length) {
+            throw new IllegalArgumentException(source + " needs as many multipliers as intervals (at least one)");
+        }
+        for (int i = 0; i < intervals.length; i++) {
+            if (!Double.isFinite(intervals[i]) || intervals[i] <= 0.0) {
+                throw new IllegalArgumentException(source + " intervals must be finite and positive");
+            }
+            if (!Double.isFinite(multipliers[i]) || multipliers[i] < 0.0) {
+                throw new IllegalArgumentException(source + " multipliers must be finite and non-negative");
+            }
+        }
         SimulationParameters.loadPatternMultipliers = multipliers;
         SimulationParameters.loadPatternIntervals = intervals;
     }
