@@ -3,6 +3,7 @@ import asyncio
 import posixpath
 import re
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import services.queue_manager as queue_manager
@@ -3077,19 +3078,22 @@ async def download_experiment_outputs(exp_id: str):
                 detail="Output directories exist but contain no files. The simulation may have failed or been stopped early.",
             )
 
-        # Create ZIP archive
-        zip_path = os.path.join(tempfile.gettempdir(), f"eisim_simulation_{exp_id}.zip")
-        if os.path.exists(zip_path):
+        # Create the ZIP archive at a unique path (concurrent downloads of one
+        # experiment must not share a file) and delete it once it is sent.
+        fd, zip_path = tempfile.mkstemp(prefix="eisim_simulation_", suffix=".zip")
+        os.close(fd)
+        try:
+            shutil.make_archive(zip_path[: -len(".zip")], "zip", temp_dir)
+
+            # Calculate SHA256 checksum
+            sha256_hash = hashlib.sha256()
+            with open(zip_path, "rb") as f:
+                for chunk in iter(lambda: f.read(8192), b""):
+                    sha256_hash.update(chunk)
+            checksum = sha256_hash.hexdigest()
+        except BaseException:
             os.remove(zip_path)
-
-        shutil.make_archive(zip_path.replace(".zip", ""), "zip", temp_dir)
-
-        # Calculate SHA256 checksum
-        sha256_hash = hashlib.sha256()
-        with open(zip_path, "rb") as f:
-            for chunk in iter(lambda: f.read(8192), b""):
-                sha256_hash.update(chunk)
-        checksum = sha256_hash.hexdigest()
+            raise
 
         # Return file with checksum header
         return FileResponse(
@@ -3097,6 +3101,7 @@ async def download_experiment_outputs(exp_id: str):
             filename=f"eisim_simulation_{exp_id}.zip",
             media_type="application/zip",
             headers={"X-Checksum-SHA256": checksum},
+            background=BackgroundTask(os.remove, zip_path),
         )
 
     finally:
