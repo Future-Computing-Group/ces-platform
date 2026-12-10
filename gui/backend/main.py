@@ -3350,7 +3350,7 @@ async def get_experiment_profit(exp_id: str):
         duration = config.get("duration", 60)  # duration is in minutes in config
 
         for pld in price_log_dirs:
-            csv_files = glob.glob(os.path.join(pld, "dc*_log.csv"))
+            csv_files = glob.glob(os.path.join(pld, "*_log.csv"))
             for f in csv_files:
                 try:
                     df = pd.read_csv(f)
