@@ -39,6 +39,21 @@ def test_network_model_requires_boolean(invalid):
         )
 
 
+@pytest.mark.parametrize("infrastructure", [None, {"serverCount": 2}])
+def test_json_topology_follows_the_declared_orchestration_algorithm(infrastructure):
+    data = {
+        "version": "1.0",
+        "simulation": {},
+        "orchestration": {"architectures": ["EDGE_ONLY"], "algorithms": ["HYBRID"]},
+    }
+    if infrastructure is not None:
+        data["infrastructure"] = infrastructure
+    config = ConfigAdapter.from_dict(data)
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["infrastructure"]["topology"] == "H"
+    assert java["orchestration"]["algorithms"] == ["HYBRID"]
+
+
 def test_network_model_defaults_to_serialization():
     config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {}})
     assert config.simulation.realisticNetworkModel is True

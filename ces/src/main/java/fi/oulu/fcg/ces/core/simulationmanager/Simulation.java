@@ -133,26 +133,6 @@ public class Simulation extends SimulationAbstract {
 		}
 		JsonConfigLoader.requireRunnable();
 
-		// Apply the optional CLI orchestration override.
-		if (fi.oulu.fcg.ces.CesSimulationParameters.topology != null) {
-			switch (fi.oulu.fcg.ces.CesSimulationParameters.topology) {
-				case "C":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "CENTRALIZED" };
-					break;
-				case "H":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "HYBRID" };
-					break;
-				case "D":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "DECENTRALIZED" };
-					break;
-				default:
-					SimLog.println("WARNING: Unknown topology '%s'. Keeping the JSON configuration algorithm.",
-							fi.oulu.fcg.ces.CesSimulationParameters.topology);
-			}
-			SimLog.println("Simulation dynamically overriding topology algorithm to: %s",
-					SimulationParameters.orchestrationAlgorithms[0]);
-		}
-
 		if (SimulationParameters.edgeDevicesIncrementationStepSize <= 0) {
 			SimulationParameters.edgeDevicesIncrementationStepSize = 1;
 		}

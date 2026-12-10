@@ -397,7 +397,11 @@ public class ArgumentParser {
 
 
                 if (cmd.hasOption("topology")) {
+                        // The command line overrides the configured orchestration algorithm.
                         CesSimulationParameters.topology = cmd.getOptionValue("topology");
+                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.orchestrationAlgorithms =
+                                        new String[] {JsonConfigLoader.topologyAlgorithm(
+                                                        CesSimulationParameters.topology, "--topology")};
                 }
 
                 if (cmd.hasOption("load-pattern")) {

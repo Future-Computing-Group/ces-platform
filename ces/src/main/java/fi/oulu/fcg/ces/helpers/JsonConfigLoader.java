@@ -254,6 +254,7 @@ public class JsonConfigLoader {
         if (config.has("orchestration")) {
             applyOrchestrationConfig(config.getAsJsonObject("orchestration"));
         }
+        reconcileTopology();
 
         // Logging configuration
         if (config.has("logging")) {
@@ -1088,6 +1089,7 @@ public class JsonConfigLoader {
         // Topology
         if (infra.has("topology")) {
             CesSimulationParameters.topology = infra.get("topology").getAsString();
+            topologyAlgorithm(CesSimulationParameters.topology, "infrastructure.topology");
         }
 
         // Server count
@@ -1953,6 +1955,41 @@ public class JsonConfigLoader {
         }
         if (orch.has("algorithms")) {
             SimulationParameters.orchestrationAlgorithms = nonEmptyStrings(orch, "algorithms");
+        }
+    }
+
+    /**
+     * Maps a control topology (C, H, D or the algorithm name) to its orchestration
+     * algorithm and rejects any other value.
+     */
+    public static String topologyAlgorithm(String topology, String source) {
+        String value = topology == null ? "" : topology.trim().toUpperCase();
+        switch (value) {
+            case "C": case "CENTRALIZED": return "CENTRALIZED";
+            case "H": case "HYBRID": return "HYBRID";
+            case "D": case "DECENTRALIZED": return "DECENTRALIZED";
+            default:
+                throw new IllegalArgumentException(source + " must be C, H or D (CENTRALIZED, HYBRID or "
+                        + "DECENTRALIZED), got '" + topology + "'");
+        }
+    }
+
+    /**
+     * infrastructure.topology names the single orchestration algorithm: it supplies
+     * orchestration.algorithms when that is absent and must agree with it otherwise.
+     */
+    private static void reconcileTopology() {
+        if (CesSimulationParameters.topology == null) {
+            return;
+        }
+        String algorithm = topologyAlgorithm(CesSimulationParameters.topology, "infrastructure.topology");
+        String[] declared = SimulationParameters.orchestrationAlgorithms;
+        if (declared == null) {
+            SimulationParameters.orchestrationAlgorithms = new String[] {algorithm};
+        } else if (declared.length != 1 || !algorithm.equals(declared[0])) {
+            throw new IllegalArgumentException("infrastructure.topology '" + CesSimulationParameters.topology
+                    + "' (" + algorithm + ") disagrees with orchestration.algorithms "
+                    + java.util.Arrays.toString(declared));
         }
     }
 

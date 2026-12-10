@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -93,6 +94,21 @@ public class ArgumentParserTest {
             } catch (IllegalArgumentException e) {
                 assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
             }
+        }
+    }
+
+    @Test
+    public void cliTopologyOverridesTheAlgorithmsAndRejectsUnknownLetters() throws IOException {
+        Path config = files.newFile("topology.json").toPath();
+        Files.writeString(config, RUNNABLE);
+        assertTrue(new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), "--topology", "H"}));
+        assertArrayEquals(new String[]{"HYBRID"},
+                fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.orchestrationAlgorithms);
+        try {
+            new ArgumentParser().parseArguments(new String[]{"--config", config.toString(), "--topology", "X"});
+            fail("Expected an unknown --topology letter to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("--topology"));
         }
     }
 

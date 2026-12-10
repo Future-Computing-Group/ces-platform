@@ -443,6 +443,29 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void infrastructureTopologyMustAgreeWithOrchestrationAlgorithms() {
+        loader.loadFromString("{\"infrastructure\":{\"topology\":\"H\"}}");
+        assertArrayEquals(new String[] {"HYBRID"}, SimulationParameters.orchestrationAlgorithms);
+        loader.loadFromString("{\"infrastructure\":{\"topology\":\"D\"},"
+                + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"DECENTRALIZED\"]}}");
+        assertArrayEquals(new String[] {"DECENTRALIZED"}, SimulationParameters.orchestrationAlgorithms);
+
+        String[] rejected = {
+                "{\"infrastructure\":{\"topology\":\"C\"},"
+                        + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"HYBRID\"]}}",
+                "{\"infrastructure\":{\"topology\":\"X\"}}",
+        };
+        for (String json : rejected) {
+            try {
+                loader.loadFromString(json);
+                fail("Expected the topology to be rejected: " + json);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("infrastructure.topology"));
+            }
+        }
+    }
+
+    @Test
     public void testLoadCloudContinuumAndFixedPricingConfig() {
         String json = "{" +
                 "\"infrastructure\": {\"cloud\": {" +

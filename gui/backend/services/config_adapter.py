@@ -1764,6 +1764,15 @@ class ConfigAdapter:
             config.orchestration = dict(data["orchestration"])
             config.orchestration.setdefault("enabled", True)
             config.orchestration.setdefault("deployment", "EDGE")
+        # The simulator requires infrastructure.topology to name the single
+        # orchestration algorithm, so derive it when the input leaves it out.
+        algorithms = config.orchestration.get("algorithms") or []
+        if not (data.get("infrastructure") or {}).get("topology") and len(algorithms) == 1:
+            code = {"CENTRALIZED": "C", "HYBRID": "H", "DECENTRALIZED": "D"}.get(
+                str(algorithms[0]).upper()
+            )
+            if code:
+                config.infrastructure.topology = code
 
         # Ensure at least one application so Java's applicationList is never empty
         if not config.applications:
