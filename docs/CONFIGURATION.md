@@ -11,6 +11,8 @@ The JSON describes simulation settings, network links, infrastructure, applicati
 
 The single-provider Load-Proportional arm (`pricing.model: LOAD_PROPORTIONAL`) reads `pricing.greedy.lowThreshold` (default 0.30), `highThreshold` (default 0.70), `minimumPrice` (default 0.30) and `maximumPrice` (default 1.00). Prices are normalised to $[0, 1]$, and $0 \le$ `minimumPrice` $\le$ `maximumPrice` $\le 1$ is required. The load signal is $\max(q, d)$, where $q$ is the MI queued in the pricing group and $d$ the MI admitted in the previous pricing interval, both divided by the MI the group can serve in one interval (total MIPS times `economics.pricingIntervalSeconds`). The price is `minimumPrice` up to the low threshold, rises linearly to `maximumPrice` at the high threshold, and stays there above it. The default `minimumPrice` of 0.30 keeps the floor that earlier releases applied without a configuration key.
 
+`simulation.parallelSimulation` runs scenarios concurrently in one JVM and defaults to `false`. It is rejected with Stackelberg or Lyapunov pricing, whose agents receive per-node capacity and cost through shared static configuration.
+
 Set `simulation.seed` explicitly. Preserve the input JSON and software/runtime identity with each result. A seed alone cannot reproduce a run after the implementation or native dependencies change.
 
 The backend's bundled server presets are in `gui/backend/config/heter_server_configs.json`. They preserve the existing platform defaults. Do not assume that homogeneous and heterogeneous presets always have equal total capacity: the 20-server presets differ. For a controlled comparison, specify resources explicitly and verify the aggregate capacity before running.

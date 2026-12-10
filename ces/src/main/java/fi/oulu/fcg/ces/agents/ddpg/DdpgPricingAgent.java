@@ -678,7 +678,7 @@ public class DdpgPricingAgent extends PricingAgent {
 	 * once per update and is saved with the model, so the bias correction follows
 	 * the number of updates this network has received.
 	 */
-	private static void applyUpdater(MultiLayerNetwork network, Gradient gradient) {
+	private void applyUpdater(MultiLayerNetwork network, Gradient gradient) {
 		int iteration = network.getIterationCount();
 		network.getUpdater().update(network, gradient, iteration, network.getEpochCount(), batchSize,
 				LayerWorkspaceMgr.noWorkspaces());

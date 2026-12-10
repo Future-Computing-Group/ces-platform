@@ -958,6 +958,24 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void parallelSimulationIsRefusedForAgentsConfiguredThroughSharedStatics() {
+        for (String model : new String[] {"STACKELBERG", "LYAPUNOV"}) {
+            try {
+                loader.loadFromString("{\"simulation\":{\"parallelSimulation\":true},"
+                        + "\"pricing\":{\"model\":\"" + model + "\"}}");
+                fail("Expected parallelSimulation to be refused for " + model);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("parallelSimulation"));
+            }
+        }
+        loader.loadFromString("{\"simulation\":{\"parallelSimulation\":true},"
+                + "\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}");
+        assertTrue(SimulationParameters.parallelism_enabled);
+        loader.loadFromString("{\"simulation\":{},\"pricing\":{\"model\":\"STACKELBERG\"}}");
+        assertFalse(SimulationParameters.parallelism_enabled);
+    }
+
+    @Test
     public void unknownPricingTokensAreRejectedAtParse() {
         for (String token : new String[] {"STANDARD_STACKELBERG", "Standard Stackelberg", "LYAPUNOVV", "Stakelberg"}) {
             try {

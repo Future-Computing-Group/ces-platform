@@ -279,6 +279,15 @@ public class JsonConfigLoader {
         if (config.has("logging")) {
             applyLoggingConfig(config.getAsJsonObject("logging"));
         }
+
+        // Stackelberg and Lyapunov agents receive per-node capacity and cost through
+        // static configure() calls consumed by the next constructor; concurrent
+        // scenarios would race on those values.
+        if (SimulationParameters.parallelism_enabled
+                && (CesSimulationParameters.useStackelberg || CesSimulationParameters.useLyapunov)) {
+            throw new IllegalArgumentException("simulation.parallelSimulation=true is not supported with "
+                    + "Stackelberg or Lyapunov pricing; run the scenarios sequentially");
+        }
     }
 
     /**
@@ -296,10 +305,9 @@ public class JsonConfigLoader {
             CesSimulationParameters.seed = sim.get("seed").getAsLong();
         }
 
-        // Parallelism
-        if (sim.has("parallelSimulation")) {
-            SimulationParameters.parallelism_enabled = sim.get("parallelSimulation").getAsBoolean();
-        }
+        // Parallelism (default false, re-applied on every load)
+        SimulationParameters.parallelism_enabled = sim.has("parallelSimulation")
+                && sim.get("parallelSimulation").getAsBoolean();
 
         // Initialize the link
         // model instead of inheriting Java's false default or a previous run.
