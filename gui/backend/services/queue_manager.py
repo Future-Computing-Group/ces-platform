@@ -136,7 +136,8 @@ def _default_case_id(config: Dict[str, Any]) -> str:
     devices = int(config.get("device_count", 1000) or 1000)
     duration = int(config.get("duration", 60) or 60)
     iterations = int(config.get("iterations", 1) or 1)
-    seed = int(config.get("seed", 42) or 42)
+    seed = config.get("seed")
+    seed = 42 if seed is None else int(seed)
     mode = _safe_path_component(config.get("execution_mode", "eval"), max_len=16)
     hetero = "hetero" if bool(config.get("heterogeneous")) else "homo"
     return f"t{topo}_s{servers}_d{devices}_{hetero}_{duration}m_it{iterations}_seed{seed}_{mode}_{model}"

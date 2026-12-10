@@ -97,3 +97,10 @@ def test_ssh_alias_does_not_require_an_explicit_user() -> None:
     ssh = queue_manager._build_remote_ssh({"target_host": "my-cluster", "use_ssh_config": True})
     assert ssh is not None
     assert ssh["target_ssh"] == "my-cluster"
+
+
+def test_case_id_keeps_seed_zero():
+    from services.queue_manager import _default_case_id
+
+    assert "_seed0_" in _default_case_id({"seed": 0})
+    assert "_seed42_" in _default_case_id({})
