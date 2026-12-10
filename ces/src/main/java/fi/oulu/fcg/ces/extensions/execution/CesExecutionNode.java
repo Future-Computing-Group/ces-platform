@@ -123,6 +123,11 @@ public class CesExecutionNode extends LocationAwareNode {
             if (!spec.has("workerLifecycle") || spec.has("httpWorkerLifecycle")
                     || !spec.get("httpTransport").isJsonObject())
                 throw new IllegalArgumentException("HTTP transport requires the canonical workerLifecycle");
+            // The HTTP extension times execution itself and would ignore these profiles.
+            if (spec.has("serviceTimeProfile") || spec.has("serviceTimeProfiles")
+                    || spec.has("processCpuTimeProfile") || spec.has("processCpuTimeProfiles"))
+                throw new IllegalArgumentException(
+                        "HTTP transport does not support service or process CPU time profiles");
             var lifecycle = WorkerLifecycleNodeExtension.validateConfiguration(spec, numberOfCPUCores,
                     this::hasUnusedIndependentWorkers, true);
             var transport = HttpTransportConfig.parse(spec.getAsJsonObject("httpTransport"), lifecycle.workers());

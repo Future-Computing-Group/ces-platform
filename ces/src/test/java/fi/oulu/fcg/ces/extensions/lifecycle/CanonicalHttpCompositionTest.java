@@ -60,6 +60,18 @@ public class CanonicalHttpCompositionTest {
         try {node.configureExecutionResources(spec);fail();}catch(IllegalArgumentException expected){}
         assertEquals(2,node.freeCores());
     }
+    @Test public void rejectsServiceAndProcessCpuProfilesItWouldIgnore() {
+        Clock clock=new Clock();Manager manager=new Manager(clock);
+        for (String key : List.of("serviceTimeProfile","serviceTimeProfiles",
+                "processCpuTimeProfile","processCpuTimeProfiles")) {
+            var node=new TestNode(manager,2,2);
+            var spec=config(2,0,0,0,0,0);spec.add("httpTransport",transport());
+            spec.add(key,new JsonObject());
+            try {node.configureExecutionResources(spec);fail(key+" accepted under httpTransport");}
+            catch(IllegalArgumentException expected){}
+            assertEquals(2,node.freeCores());
+        }
+    }
     @Test public void requiresExplicitTransportInsteadOfRelaxingAnalyticalGuard() {
         Clock clock=new Clock();Manager manager=new Manager(clock);var node=new TestNode(manager,2,2);
         var spec=config(2,0,0,0,0,0);
