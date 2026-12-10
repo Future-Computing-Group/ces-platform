@@ -222,11 +222,6 @@ public class JsonConfigLoader {
             applyPricingConfig(config.getAsJsonObject("pricing"));
         }
 
-        // Execution parameters
-        if (config.has("execution")) {
-            applyExecutionConfig(config.getAsJsonObject("execution"));
-        }
-
         // Path parameters
         if (config.has("paths")) {
             applyPathsConfig(config.getAsJsonObject("paths"));
@@ -255,6 +250,11 @@ public class JsonConfigLoader {
             applyOrchestrationConfig(config.getAsJsonObject("orchestration"));
         }
         reconcileTopology();
+
+        // Execution parameters (after orchestration: iterations limits its combinations)
+        if (config.has("execution")) {
+            applyExecutionConfig(config.getAsJsonObject("execution"));
+        }
 
         // Logging configuration
         if (config.has("logging")) {
@@ -1570,27 +1570,26 @@ public class JsonConfigLoader {
         if (execution.has("train")) {
             CesSimulationParameters.train = execution.get("train").getAsBoolean();
         }
-        
-        // Iterations count
+        if (execution.has("mode")) {
+            // Read by the container entrypoint to select its train and eval stages.
+            fi.oulu.fcg.ces.core.simulationmanager.SimLog.println(
+                    "Note: execution.mode is not read by the simulator; execution.train selects training");
+        }
+
+        // One iteration runs only the first configured orchestration combination; the
+        // simulator has no other iteration count (the container entrypoint sends 1).
         if (execution.has("iterations")) {
-            int iterCount = execution.get("iterations").getAsInt();
-            // In PureEdgeSim, iterations are often controlled by orchestration combinations.
-            // If iterations is 1, we ensure we only have 1 orchestration combo.
-            if (iterCount == 1) {
-                if (SimulationParameters.orchestrationAlgorithms == null || SimulationParameters.orchestrationAlgorithms.length == 0) {
-                     SimulationParameters.orchestrationAlgorithms = new String[]{"CENTRALIZED"};
-                } else if (SimulationParameters.orchestrationAlgorithms.length > 1) {
-                     SimulationParameters.orchestrationAlgorithms = new String[]{SimulationParameters.orchestrationAlgorithms[0]};
-                }
-                
-                if (SimulationParameters.orchestrationArchitectures == null || SimulationParameters.orchestrationArchitectures.length == 0) {
-                     SimulationParameters.orchestrationArchitectures = new String[]{"EDGE_ONLY"};
-                } else if (SimulationParameters.orchestrationArchitectures.length > 1) {
-                     SimulationParameters.orchestrationArchitectures = new String[]{SimulationParameters.orchestrationArchitectures[0]};
-                }
-                
-                // Also ensure single device scenario
-                SimulationParameters.minNumberOfEdgeDevices = SimulationParameters.maxNumberOfEdgeDevices;
+            if (execution.get("iterations").getAsInt() != 1) {
+                throw new IllegalArgumentException("execution.iterations must be 1 or omitted; omit it to run "
+                        + "every orchestration combination");
+            }
+            if (SimulationParameters.orchestrationAlgorithms != null) {
+                SimulationParameters.orchestrationAlgorithms =
+                        new String[] {SimulationParameters.orchestrationAlgorithms[0]};
+            }
+            if (SimulationParameters.orchestrationArchitectures != null) {
+                SimulationParameters.orchestrationArchitectures =
+                        new String[] {SimulationParameters.orchestrationArchitectures[0]};
             }
         }
     }

@@ -405,6 +405,31 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void executionIterationsOneKeepsTheFirstOrchestrationCombination() {
+        loader.loadFromString("{\"execution\":{\"iterations\":1},\"orchestration\":{"
+                + "\"architectures\":[\"EDGE_ONLY\",\"EDGE_AND_CLOUD\"],"
+                + "\"algorithms\":[\"CENTRALIZED\",\"HYBRID\"]}}");
+        assertArrayEquals(new String[] {"EDGE_ONLY"}, SimulationParameters.orchestrationArchitectures);
+        assertArrayEquals(new String[] {"CENTRALIZED"}, SimulationParameters.orchestrationAlgorithms);
+
+        loader.loadFromString("{\"orchestration\":{\"architectures\":[\"EDGE_ONLY\",\"EDGE_AND_CLOUD\"],"
+                + "\"algorithms\":[\"CENTRALIZED\"]}}");
+        assertEquals(2, SimulationParameters.orchestrationArchitectures.length);
+    }
+
+    @Test
+    public void executionIterationsOtherThanOneAreRejected() {
+        for (String value : new String[] {"0", "2"}) {
+            try {
+                loader.loadFromString("{\"execution\":{\"iterations\":" + value + "}}");
+                fail("Expected execution.iterations " + value + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("execution.iterations"));
+            }
+        }
+    }
+
+    @Test
     public void testLoadInfrastructureConfig() {
         String json = "{" +
                 "  \"infrastructure\": {" +
