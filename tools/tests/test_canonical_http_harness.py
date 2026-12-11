@@ -148,6 +148,15 @@ def test_agent_evidence_reports_verified_pinning() -> None:
     )
     assert unverified["controlPlane"]["sharesWorkerCpu"] is True
     assert unverified["controlPlane"]["pinningVerified"] is False
+    empty_affinity = build_agent_evidence(
+        workers=2,
+        exclusivity=exclusivity,
+        worker_cpus=[0, 1],
+        control_cpus=[2, 3],
+        control_thread_affinity={},
+    )
+    assert empty_affinity["controlPlane"]["pinningVerified"] is False
+    assert empty_affinity["controlPlane"]["actualCpuAffinity"] is None
     unpinned = build_agent_evidence(workers=2, exclusivity=exclusivity)
     assert unpinned["applicationWorker"]["pinnedCpus"] is None
     assert unpinned["controlPlane"]["pinningVerified"] is None

@@ -29,7 +29,7 @@ def build_agent_evidence(
     records the control-plane pinning as verified.
     """
     pinned = control_cpus is not None
-    verified = pinned and control_thread_affinity is not None
+    verified = pinned and bool(control_thread_affinity)
     return {
         "schema": "ces-physical-agent-evidence/v2",
         "createdAtUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),

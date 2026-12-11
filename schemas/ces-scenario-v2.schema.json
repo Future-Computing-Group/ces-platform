@@ -43,6 +43,11 @@
         "execution": { "$ref": "#/$defs/execution" },
         "networkConfig": {
           "type": "object",
+          "properties": {
+            "energy": { "$ref": "#/$defs/networkEnergy" },
+            "applicationTransportOverhead": { "$ref": "#/$defs/applicationTransportOverhead" },
+            "transportProtocol": { "$ref": "#/$defs/transportProtocol" }
+          },
           "additionalProperties": { "$ref": "#/$defs/networkLink" }
         },
         "placement": { "$ref": "#/$defs/placement" }
