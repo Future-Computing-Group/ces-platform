@@ -148,6 +148,10 @@ def _convert_to_json_config(config: dict) -> dict:
         },
     }
 
+    eval_seed_override = _get(config, "evaluation_seed", "evaluationSeed")
+    if eval_seed_override is not None:
+        result["simulation"]["evaluationSeed"] = int(eval_seed_override)
+
     print(f"_convert_to_json_config: pricing_model={pricing}", flush=True)
 
     infra_src = config.get("infrastructure", {})
@@ -1195,10 +1199,12 @@ def _run_json_config_mode(config: dict) -> int:
         config.get("execution") if isinstance(config.get("execution"), dict) else {}
     )
     default_action = "eval" if execution_section.get("train") is False else "both"
-    action = config.get(
-        "action",
-        config.get("execution_mode", execution_section.get("mode", default_action)),
-    )
+    raw_action = config.get("action")
+    if raw_action is None:
+        raw_action = config.get("execution_mode")
+    if raw_action is None:
+        raw_action = execution_section.get("mode")
+    action = default_action if raw_action is None else raw_action
 
     if action not in ("train", "eval", "both"):
         print(
@@ -1245,13 +1251,7 @@ def _run_json_config_mode(config: dict) -> int:
     )
 
     # Non-RL models don't have a meaningful train stage in this pipeline.
-    if pricing_upper in (
-        "GREEDY",
-        "LOAD-PROPORTIONAL",
-        "LOAD_PROPORTIONAL",
-        "LYAPUNOV",
-        "STACKELBERG",
-    ) and action in ("train", "both"):
+    if not is_rl and action in ("train", "both"):
         print(
             f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True
         )
@@ -1273,12 +1273,25 @@ def _run_json_config_mode(config: dict) -> int:
         if isinstance(json_config.get("simulation"), dict)
         else {}
     )
-    eval_seed = int(simulation_config.get("evaluationSeed", seed + 100))
-    # Training round r uses seed + r - 1; the evaluation seed must lie outside.
+    raw_eval_seed = simulation_config.get("evaluationSeed")
+    try:
+        eval_seed = seed + 100 if raw_eval_seed is None else int(raw_eval_seed)
+    except (TypeError, ValueError):
+        print(
+            f"CES configuration error: simulation.evaluationSeed must be an integer, "
+            f"got {raw_eval_seed!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+    # Training round r uses seed + r - 1; the evaluation seed must lie outside
+    # whenever evaluation will run against those training rounds.
     training_seed_range = None
     if action in ("train", "both") and is_rl:
         training_seed_range = [seed, seed + training_rounds - 1]
-        if _evaluation_seed_is_a_training_seed(eval_seed, training_seed_range):
+        if action == "both" and _evaluation_seed_is_a_training_seed(
+            eval_seed, training_seed_range
+        ):
             return 2
 
     # Training rounds (DDPG only): iterations controls number of sequential training rounds.
@@ -1377,10 +1390,11 @@ def _run_json_config_mode(config: dict) -> int:
             round_cfg = deepcopy(json_config)
             # The first warmupRounds rounds use the configured randomDecisionSteps;
             # later rounds use postWarmupRandomDecisionSteps.
-            if round_idx >= warmup_rounds and isinstance(
-                round_cfg.get("pricing", {}).get("ddpg"), dict
-            ):
-                round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = schedule[
+            if round_idx >= warmup_rounds:
+                round_pricing = round_cfg.setdefault("pricing", {})
+                if not isinstance(round_pricing.get("ddpg"), dict):
+                    round_pricing["ddpg"] = {}
+                round_pricing["ddpg"]["randomDecisionSteps"] = schedule[
                     "postWarmupRandomDecisionSteps"
                 ]
             round_random_decision_steps = (
@@ -1684,23 +1698,35 @@ def _run_json_config_mode(config: dict) -> int:
                     )
                     return 1
 
+            model_dir = Path(_append_stage_dir(model_base, model_src).rstrip("/"))
+            checkpoint_meta = _read_checkpoint_metadata(model_dir)
             if training_seed_range is None:
                 # Eval-only: use the training seeds recorded with the model.
-                recorded = _read_checkpoint_metadata(
-                    Path(_append_stage_dir(model_base, model_src).rstrip("/"))
-                ).get("training_seed_range")
+                recorded = checkpoint_meta.get("training_seed_range")
                 training_seed_range = recorded if isinstance(recorded, list) else None
                 if _evaluation_seed_is_a_training_seed(eval_seed, training_seed_range):
                     return 2
 
             # Ensure evaluation is deterministic by disabling random warmup steps
-            if isinstance(json_config.get("pricing", {}).get("ddpg"), dict):
-                json_config["pricing"]["ddpg"]["randomDecisionSteps"] = 0
+            eval_pricing = json_config.setdefault("pricing", {})
+            if not isinstance(eval_pricing.get("ddpg"), dict):
+                eval_pricing["ddpg"] = {}
+            eval_pricing["ddpg"]["randomDecisionSteps"] = 0
+
+            model_state_sha256 = checkpoint_meta.get("state_sha256")
+            if not model_state_sha256:
+                state_records = _checkpoint_state_file_records(model_dir)
+                if state_records:
+                    model_state_sha256 = _checkpoint_state_digest(state_records)
+            model_last_completed_round = checkpoint_meta.get("last_completed_round")
 
             print(
                 f"Eval will load DDPG actor from: {model_src} (randomDecisionSteps=0)",
                 flush=True,
             )
+        else:
+            model_state_sha256 = None
+            model_last_completed_round = None
 
         # Resume: skip eval if it already completed on a previous run.
         eval_out_base = json_config.get("paths", {}).get(
@@ -1711,6 +1737,10 @@ def _run_json_config_mode(config: dict) -> int:
             "config_sha256": config_sha256,
             "model_source": model_src,
         }
+        if is_rl:
+            eval_identity["model_state_sha256"] = model_state_sha256
+            if model_last_completed_round is not None:
+                eval_identity["model_last_completed_round"] = model_last_completed_round
         if _eval_is_complete(eval_out_base, eval_identity):
             print(
                 f"RESUME: eval_final already complete for this configuration and seed "
@@ -1766,6 +1796,14 @@ def _run_json_config_mode(config: dict) -> int:
         flush=True,
     )
     print(f"{'='*60}", flush=True)
+
+    if not stages_run and exit_code == 0:
+        print(
+            f"CES configuration error: mode {action!r} ran no stage for pricing model {pricing!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
 
     return exit_code
 

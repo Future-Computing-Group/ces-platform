@@ -1142,6 +1142,104 @@ class TestDdpgResumeAndEval:
         )
         assert set(seen[0]["pricing"]["ddpg"]) == {"randomDecisionSteps"}
 
+    def test_extending_training_rounds_reruns_eval_final(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            entrypoint, "_use_direct_json_config", lambda cfg: copy.deepcopy(cfg)
+        )
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+        seen = []
+        training_stage = self._fake_training_stage(tmp_path, seen)
+        eval_runs = []
+
+        def fake_run_json_stage(*args, **kwargs):
+            if kwargs["stage_dir"] == "eval_final":
+                eval_runs.append(kwargs["run_seed"])
+                out = tmp_path / "outputs" / "eval_final" / "timestamp"
+                out.mkdir(parents=True, exist_ok=True)
+                (out / "Sequential_simulation.csv").write_text("done")
+                return 0
+            return training_stage(*args, **kwargs)
+
+        monkeypatch.setattr(entrypoint, "_run_json_stage", fake_run_json_stage)
+
+        assert (
+            entrypoint._run_json_config_mode(
+                self._make_config(tmp_path, mode="both", iterations=2)
+            )
+            == 0
+        )
+        assert eval_runs == [142]
+
+        # Re-running with the same round count skips eval_final.
+        assert (
+            entrypoint._run_json_config_mode(
+                self._make_config(tmp_path, mode="both", iterations=2)
+            )
+            == 0
+        )
+        assert eval_runs == [142]
+
+        # Extending to 3 rounds updates checkpoint metadata and must re-run eval_final.
+        assert (
+            entrypoint._run_json_config_mode(
+                self._make_config(tmp_path, mode="both", iterations=3)
+            )
+            == 0
+        )
+        assert eval_runs == [142, 142]
+
+    def test_fixed_pricing_train_mode_runs_eval_only(self, tmp_path, monkeypatch):
+        config = self._make_config(tmp_path, model="Fixed", mode="train")
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        seen = []
+
+        def fake_run_json_stage(*args, **kwargs):
+            seen.append((kwargs["stage_dir"], kwargs["train"]))
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_json_stage", fake_run_json_stage)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert seen == [("eval_final", False)]
+
+    def test_ddpg_train_only_allows_more_than_100_rounds_without_explicit_eval_seed(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="train", iterations=105)
+        monkeypatch.setattr(entrypoint, "_use_direct_json_config", lambda cfg: cfg)
+        monkeypatch.setattr(entrypoint, "_copy_model_snapshot", lambda src, dst: None)
+        seen = []
+        monkeypatch.setattr(
+            entrypoint, "_run_json_stage", self._fake_training_stage(tmp_path, seen)
+        )
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert len(seen) == 105
+
+    def test_null_mode_and_omitted_ddpg_section_apply_defaults(
+        self, tmp_path, monkeypatch
+    ):
+        config = self._make_config(tmp_path, mode="eval")
+        config["execution"] = {"train": False, "mode": None}
+        config["pricing"].pop("ddpg", None)
+        monkeypatch.setattr(
+            entrypoint, "_use_direct_json_config", lambda cfg: copy.deepcopy(cfg)
+        )
+        checkpoint = tmp_path / "models" / "checkpoint" / "server-0"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "actor.zip").write_text("actor")
+        seen_configs = []
+
+        def fake_run_java(args):
+            seen_configs.append(json.loads(Path(args[-1]).read_text()))
+            return 0
+
+        monkeypatch.setattr(entrypoint, "_run_java", fake_run_java)
+
+        assert entrypoint._run_json_config_mode(config) == 0
+        assert seen_configs[0]["execution"]["train"] is False
+        assert seen_configs[0]["pricing"]["ddpg"]["randomDecisionSteps"] == 0
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
