@@ -1652,7 +1652,7 @@ async def _run_remote_simulation(
                         "python3 - <<'PY'\n"
                         "import json\n"
                         "from pathlib import Path\n"
-                        f"root = Path({pretrained_base!r})\n"
+                        f"root = Path({pretrained_base!r}).expanduser()\n"
                         f"wanted = {wanted_digest!r}\n"
                         "matches = []\n"
                         "for meta_path in sorted(root.glob('*/checkpoint/checkpoint_metadata.json')):\n"

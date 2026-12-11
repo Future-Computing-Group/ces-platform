@@ -1649,7 +1649,7 @@ class ConfigAdapter:
                         **cls_data
                     )
 
-            if "deviceClasses" in infra:
+            if infra.get("deviceClasses") is not None:
                 config.infrastructure.deviceClasses = (
                     ConfigAdapter._parse_device_classes(infra["deviceClasses"])
                 )
@@ -2455,10 +2455,7 @@ class ConfigAdapter:
                 and parsed.simulation.evaluationSeed < 0
             ):
                 return False, "Evaluation seed must be non-negative"
-            if pricing_model == DDPG and str(parsed.execution.mode).strip().lower() in (
-                "train",
-                "both",
-            ):
+            if pricing_model == DDPG and str(parsed.execution.mode).strip().lower() == "both":
                 # The container trains round r with seed + r - 1.
                 first_seed = parsed.simulation.seed
                 last_seed = first_seed + max(1, int(parsed.execution.iterations)) - 1
@@ -2472,6 +2469,26 @@ class ConfigAdapter:
                         False,
                         f"Evaluation seed {eval_seed} is one of the DDPG training seeds "
                         f"{first_seed}..{last_seed}; set evaluation_seed outside this range",
+                    )
+            if parsed.pricing.greedy is not None:
+                greedy = parsed.pricing.greedy
+                if (
+                    not math.isfinite(greedy.lowThreshold)
+                    or not math.isfinite(greedy.highThreshold)
+                    or not (0.0 <= greedy.lowThreshold <= greedy.highThreshold <= 1.0)
+                ):
+                    return (
+                        False,
+                        "Load-Proportional thresholds must be finite with 0 <= lowThreshold <= highThreshold <= 1",
+                    )
+                if (
+                    not math.isfinite(greedy.minimumPrice)
+                    or not math.isfinite(greedy.maximumPrice)
+                    or not (0.0 <= greedy.minimumPrice <= greedy.maximumPrice <= 1.0)
+                ):
+                    return (
+                        False,
+                        "Load-Proportional prices must be finite with 0 <= minimumPrice <= maximumPrice <= 1",
                     )
             if cloud.count < 0:
                 return False, "Cloud count must be non-negative"

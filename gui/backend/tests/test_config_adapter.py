@@ -375,6 +375,7 @@ def test_evaluation_seed_is_explicit_and_defaults_to_common_offset():
         ({}, False),
         ({"evaluation_seed": 191}, False),
         ({"evaluation_seed": 192}, True),
+        ({"execution_mode": "train"}, True),
         ({"execution_mode": "eval"}, True),
         ({"pricing_model": "Lyapunov"}, True),
         ({"iterations": 100}, True),
@@ -1230,3 +1231,21 @@ def test_named_load_pattern_is_materialised():
     assert java["loadPattern"]["pattern"] == "burst"
     assert len(java["loadPattern"]["multipliers"]) == len(java["loadPattern"]["intervals"]) > 1
     assert sum(java["loadPattern"]["intervals"]) == pytest.approx(600)
+
+
+def test_json_format_null_device_classes_keeps_defaults():
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {}, "infrastructure": {"deviceClasses": None}}
+    )
+    assert config.infrastructure.deviceClasses
+
+
+def test_load_proportional_inverted_price_range_is_rejected():
+    ok, message = ConfigAdapter.validate(
+        {
+            "pricing_model": "Load-Proportional",
+            "greedy_config": {"minimumPrice": 0.8, "maximumPrice": 0.2},
+        }
+    )
+    assert ok is False
+    assert "minimumPrice" in message

@@ -335,3 +335,24 @@ def test_calibration_device_counts_use_the_simulators_largest_remainder(
     ]
     calibration = resolve_configuration(request).java_config["workloadCalibration"]
     assert calibration["applicationDeviceCounts"] == expected
+
+
+def test_json_format_heterogeneous_infrastructure_resolves_server_classes() -> None:
+    request = {
+        "version": "2.0",
+        "simulation": {"duration": 10, "seed": 7},
+        "infrastructure": {
+            "topology": "C",
+            "serverCount": 4,
+            "heterogeneous": True,
+            "deviceCount": 40,
+            "serverClasses": {
+                "fast": {"cores": 16, "mips": 40000, "ram": 64000, "storage": 500000, "count": 2},
+                "small": {"cores": 8, "mips": 20000, "ram": 32000, "storage": 250000, "count": 2},
+            },
+        },
+    }
+    java = resolve_configuration(request).java_config
+    servers = [n for n in java["infrastructure"]["nodes"] if n["type"] == "SERVER"]
+    assert len(servers) == 4
+    assert sorted(n["serverClass"] for n in servers) == ["fast", "fast", "small", "small"]

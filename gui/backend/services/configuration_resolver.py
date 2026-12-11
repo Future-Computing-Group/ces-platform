@@ -464,7 +464,7 @@ def _server_class_sequence(
     seed: int,
 ) -> list[str] | None:
     """Return the seeded class order used by both review and execution."""
-    if bool(data.get("heterogeneous", False)):
+    if bool(data.get("heterogeneous", config.infrastructure.heterogeneous)):
         raw_specs = data.get("hetero_configs")
         if not isinstance(raw_specs, Mapping) or not raw_specs:
             raw_specs = config.infrastructure.serverClasses
@@ -513,4 +513,7 @@ def _server_class_sequence(
 
     if "baseline" in config.infrastructure.serverClasses:
         return ["baseline"] * server_count
+    if len(config.infrastructure.serverClasses) == 1:
+        only_class = next(iter(config.infrastructure.serverClasses))
+        return [only_class] * server_count
     return None

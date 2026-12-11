@@ -182,11 +182,26 @@ class StackelbergConfig(BaseModel):
 
 
 class LoadProportionalConfig(BaseModel):
-    lowThreshold: float = 0.30
-    highThreshold: float = 0.70
+    lowThreshold: float = Field(default=0.30, ge=0, le=1)
+    highThreshold: float = Field(default=0.70, ge=0, le=1)
     # Single-provider posted-price range; 0.30 keeps the former built-in floor.
     minimumPrice: float = Field(default=0.30, ge=0, le=1)
     maximumPrice: float = Field(default=1.00, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def validate_ordered_bounds(self) -> "LoadProportionalConfig":
+        if not (
+            math.isfinite(self.lowThreshold)
+            and math.isfinite(self.highThreshold)
+            and math.isfinite(self.minimumPrice)
+            and math.isfinite(self.maximumPrice)
+        ):
+            raise ValueError("load-proportional bounds must be finite")
+        if self.lowThreshold > self.highThreshold:
+            raise ValueError("lowThreshold must be <= highThreshold")
+        if self.minimumPrice > self.maximumPrice:
+            raise ValueError("minimumPrice must be <= maximumPrice")
+        return self
 
 
 class FixedPricingConfig(BaseModel):
@@ -911,6 +926,40 @@ class ConfigRequest(BaseModel):
         return canonical
 
     pretrained_model_remote_path: Optional[str] = None
+    resume_run_remote_path: Optional[str] = None
+    resume_run_local_path: Optional[str] = None
+
+    @field_validator("backend_target")
+    @classmethod
+    def reject_inline_backend_target_secrets(
+        cls, value: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        if not isinstance(value, dict):
+            return value
+        _nested_cred_keys = (
+            "apptainer_registry_username",
+            "apptainer_registry_password",
+            "apptainerregistryusername",
+            "apptainerregistrypassword",
+        )
+        def _walk(obj: Any) -> None:
+            if isinstance(obj, dict):
+                for key, item in obj.items():
+                    lowered = str(key).lower()
+                    if (
+                        lowered in _nested_cred_keys
+                        or any(marker in lowered for marker in _SECRET_KEY_MARKERS)
+                    ) and item:
+                        raise ValueError(
+                            f"inline credentials ({key!r}) are not accepted in backend_target; "
+                            "configure apptainer_authfile or target-side credentials instead"
+                        )
+                    _walk(item)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _walk(item)
+        _walk(value)
+        return value
 
     @field_validator(
         "container_digest",
@@ -987,7 +1036,7 @@ class ConfigRequest(BaseModel):
             or slo.maxOperationalCarbonRateGco2PerHour is not None
         ):
             raise ValueError("carbon SLOs require carbon accounting to be enabled")
-        if self.device_classes:
+        if self.device_classes is not None:
             total = sum(spec.percentage for spec in self.device_classes.values())
             if total != 100:
                 raise ValueError(
@@ -3157,7 +3206,7 @@ async def get_experiment_comparison_data(exp_id: str, other_ids: str = ""):
         profit_data = await get_experiment_profit(eid)
 
         results[eid] = {
-            "config": experiment.get("config", {}),
+            "config": _redact_secrets(experiment.get("config", {})),
             "metrics": metrics.get("data", {}),
             "profit": profit_data.get("data", []),
             "status": experiment.get("status"),

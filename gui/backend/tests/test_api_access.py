@@ -87,3 +87,77 @@ def test_unvalidated_batch_enqueue_endpoint_is_removed():
 
     assert response.status_code in {404, 405}
     add.assert_not_called()
+
+
+def test_inline_credentials_inside_backend_target_are_rejected():
+    from unittest.mock import AsyncMock, patch
+
+    payload = {
+        "topology": "C",
+        "server_count": 6,
+        "backend_target": {
+            "name": "cluster",
+            "apptainerRegistryPassword": "secret-value",
+        },
+    }
+    with patch("main.queue_manager.enqueue_experiment", new=AsyncMock(return_value="x")) as add:
+        response = client.post("/api/queue", json=payload)
+
+    assert response.status_code == 422
+    assert "backend_target" in response.text
+    add.assert_not_called()
+
+
+def test_comparison_endpoint_redacts_stored_secrets():
+    from unittest.mock import AsyncMock, patch
+
+    experiment = {
+        "id": "exp-secret",
+        "status": "completed",
+        "config": {
+            "topology": "C",
+            "apptainer_registry_password": "hunter2",
+            "backend_target": {"name": "cluster", "apiToken": "tok-123"},
+        },
+    }
+    with patch("main.queue_manager.get_experiment_status", new=AsyncMock(return_value=dict(experiment))), \
+         patch("main.get_experiment_summary_metrics", new=AsyncMock(return_value={"data": {}})), \
+         patch("main.get_experiment_profit", new=AsyncMock(return_value={"data": []})):
+        response = client.get("/api/queue/exp-secret/comparison")
+
+    assert response.status_code == 200
+    assert "hunter2" not in response.text
+    assert "tok-123" not in response.text
+
+
+def test_resume_run_paths_are_accepted_and_empty_device_classes_rejected():
+    from unittest.mock import AsyncMock, patch
+
+    with patch("main.queue_manager.enqueue_experiment", new=AsyncMock(return_value="exp-1")):
+        ok_resp = client.post(
+            "/api/queue",
+            json={
+                "topology": "C",
+                "server_count": 6,
+                "resume_run_remote_path": "/remote/runs/run_001",
+                "resume_run_local_path": "/local/runs/run_001",
+            },
+        )
+        empty_dc_resp = client.post(
+            "/api/queue",
+            json={"topology": "C", "server_count": 6, "device_classes": {}},
+        )
+        inverted_lp_resp = client.post(
+            "/api/queue",
+            json={
+                "topology": "C",
+                "server_count": 6,
+                "pricing_model": "Load-Proportional",
+                "greedy_config": {"minimumPrice": 0.8, "maximumPrice": 0.2},
+            },
+        )
+
+    assert ok_resp.status_code == 200
+    assert empty_dc_resp.status_code == 422
+    assert inverted_lp_resp.status_code == 422
+    assert "minimumPrice" in inverted_lp_resp.text
