@@ -544,4 +544,17 @@ public class StackelbergPricingAgentTest {
             assertTrue("Price with seed " + seed + " must be valid", price >= 0.1f && price <= 1.0f);
         }
     }
+
+    @Test
+    public void zeroCapacityProducesFiniteBoundedPrice() {
+        StackelbergPricingAgent.configure(0.0, false, 1.0f, 1.0f, 1, 0.1, 5.0, 0.0);
+        StackelbergPricingAgent agent = new StackelbergPricingAgent("zero-cap", 2, 0.1f, 1.0f, null);
+        for (int i = 0; i < 12; i++) {
+            double p = 0.1 + 0.05 * i;
+            agent.recordObservation(p, 100.0 - 50.0 * p, 0.0);
+        }
+        float price = agent.act(new float[] {0.0f, 0.0f}, Double.NaN);
+        assertTrue("Price must be finite and within [minPrice, maxPrice], got " + price,
+                Float.isFinite(price) && price >= 0.1f && price <= 1.0f);
+    }
 }

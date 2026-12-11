@@ -55,6 +55,10 @@ public abstract class LocationAwareNode extends EnergyAwareNode {
 	protected void connectWith(ComputingNode closestEdgeDataCenter) {
 		getCurrentUpLink().setDst(closestEdgeDataCenter);
 		getCurrentDownLink().setSrc(closestEdgeDataCenter);
+		if (SimulationParameters.enableOrchestrators && !isOrchestrator()
+				&& "EDGE".equals(SimulationParameters.deployOrchestrators)) {
+			this.orchestrator = closestEdgeDataCenter;
+		}
 
 		if (getCurrentWiFiLink().getDst() != ComputingNode.NULL && getMobilityModel()
 				.distanceTo(getCurrentWiFiLink().getDst()) >= SimulationParameters.edgeDataCentersRange) {
@@ -64,6 +68,12 @@ public abstract class LocationAwareNode extends EnergyAwareNode {
 
 	@Override
 	public ComputingNode getOrchestrator() {
+		if (SimulationParameters.enableOrchestrators && !isOrchestrator()
+				&& "EDGE".equals(SimulationParameters.deployOrchestrators)
+				&& getMobilityModel() != null && getMobilityModel().isMobile()) {
+			orchestrator = getMobilityModel().getClosestEdgeDataCenter();
+			return orchestrator;
+		}
 		if (orchestrator == ComputingNode.NULL && SimulationParameters.enableOrchestrators) {
 			if ("".equals(SimulationParameters.deployOrchestrators)
 					|| ("CLOUD".equals(SimulationParameters.deployOrchestrators))) {

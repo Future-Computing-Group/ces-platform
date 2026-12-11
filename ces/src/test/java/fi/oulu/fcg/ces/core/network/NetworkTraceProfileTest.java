@@ -66,6 +66,19 @@ public class NetworkTraceProfileTest {
                     new double[] {0.001, -0.002}, new double[] {1e6, 2e6}));
     }
 
+    @Test
+    public void rejectsNonFiniteOrNegativeServiceInputs() {
+        NetworkTraceProfile loop = new NetworkTraceProfile(
+                1.0, NetworkTraceProfile.ReplayMode.LOOP, 0,
+                new double[] {0.0, 0.0}, new double[] {10.0, 100.0});
+        expectIllegalArgument(() -> loop.secondsToServe(Double.NaN, 10.0));
+        expectIllegalArgument(() -> loop.secondsToServe(0.0, Double.POSITIVE_INFINITY));
+        expectIllegalArgument(() -> loop.secondsToServe(0.0, -1.0));
+        expectIllegalArgument(() -> loop.bitsBetween(Double.NaN, 1.0));
+        assertEquals(0.0, loop.secondsToServe(0.0, 0.0), 0.0);
+        assertEquals(0.0, loop.bitsBetween(2.0, 1.0), 0.0);
+    }
+
     private void expectIllegalArgument(Runnable action) {
         try {
             action.run();

@@ -1015,6 +1015,8 @@ public class JsonConfigLoaderTest {
                 {"\"Lyapunov\",\"lyapunov\":{\"ceilingFactor\":-1.0}", "pricing.lyapunov.ceilingFactor"},
                 {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":8,\"windowSize\":4}",
                         "pricing.lyapunov.windowSize"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":60}",
+                        "pricing.lyapunov.windowSize"},
                 {"\"Stackelberg\",\"stackelberg\":{\"gamma\":-1.0}", "pricing.stackelberg.gamma"},
                 {"\"DDPG\",\"ddpg\":{\"randomDecisionSteps\":-1}", "pricing.ddpg.randomDecisionSteps"},
                 {"\"DDPG\",\"ddpg\":{\"replayBufferSize\":0}", "pricing.ddpg.replayBufferSize"},
@@ -1363,6 +1365,37 @@ public class JsonConfigLoaderTest {
         assertTrue(SimulationParameters.parallelism_enabled);
         loader.loadFromString("{\"simulation\":{},\"pricing\":{\"model\":\"STACKELBERG\"}}");
         assertFalse(SimulationParameters.parallelism_enabled);
+
+        // Switching to Stackelberg/Lyapunov after loading a parallel config (as CLI flags do)
+        // must still be refused by requireRunnable().
+        loader.loadFromString("{\"simulation\":{\"batchSize\":1,\"parallelSimulation\":true},"
+                + "\"applications\":[{\"type\":\"app\",\"usagePercentage\":100,\"taskLength\":1000,"
+                + "\"rate\":1,\"latency\":5,\"containerSizeMin\":10,\"containerSizeMax\":20,"
+                + "\"requestSizeMin\":10,\"requestSizeMax\":20,\"resultRatioMin\":0.1,\"resultRatioMax\":0.2}],"
+                + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"CENTRALIZED\"]},"
+                + "\"pricing\":{\"model\":\"DDPG\"}}");
+        CesSimulationParameters.useStackelberg = true;
+        try {
+            JsonConfigLoader.requireRunnable();
+            fail("Expected requireRunnable to refuse parallelSimulation with Stackelberg");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("parallelSimulation"));
+        } finally {
+            CesSimulationParameters.useStackelberg = false;
+            SimulationParameters.parallelism_enabled = false;
+        }
+    }
+
+    @Test
+    public void greedyPriceBoundsResetAcrossLoads() {
+        loader.loadFromString("{\"pricing\":{\"model\":\"Load-Proportional\","
+                + "\"greedy\":{\"minimumPrice\":0.15,\"maximumPrice\":0.75}}}");
+        assertEquals(0.15f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(0.75f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
+
+        loader.loadFromString("{\"pricing\":{\"model\":\"DDPG\"}}");
+        assertEquals(0.30f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(1.00f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
     }
 
     @Test

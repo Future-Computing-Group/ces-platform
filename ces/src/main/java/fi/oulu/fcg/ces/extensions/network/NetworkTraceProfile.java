@@ -95,6 +95,12 @@ public final class NetworkTraceProfile {
 
     /** Bits a link following this trace carries over [start, end], split at sample boundaries. */
     public double bitsBetween(double start, double end) {
+        if (!Double.isFinite(start) || !Double.isFinite(end)) {
+            throw new IllegalArgumentException("Trace interval bounds must be finite");
+        }
+        if (end <= start) {
+            return 0.0;
+        }
         double bits = 0.0;
         for (double t = start; t < end; ) {
             double next = Math.min(end, sampleEnd(t));
@@ -106,6 +112,12 @@ public final class NetworkTraceProfile {
 
     /** Seconds from start until a link following this trace has carried the given bits. */
     public double secondsToServe(double start, double bits) {
+        if (!Double.isFinite(start) || !Double.isFinite(bits) || bits < 0.0) {
+            throw new IllegalArgumentException("Trace service inputs must be finite with bits >= 0");
+        }
+        if (bits == 0.0) {
+            return 0.0;
+        }
         double t = start;
         double remaining = bits;
         while (true) {

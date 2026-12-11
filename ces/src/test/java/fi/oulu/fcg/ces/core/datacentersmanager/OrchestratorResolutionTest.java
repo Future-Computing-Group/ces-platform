@@ -118,4 +118,41 @@ public class OrchestratorResolutionTest {
 
 		assertSame(orchestrator, orchestrator.getOrchestrator());
 	}
+
+	@Test
+	public void clearingOrchestratorFlagRestoresDeploymentResolution() {
+		SimulationParameters.deployOrchestrators = "EDGE";
+		ComputingNode edge = node(TYPES.EDGE_DATACENTER, 10, false);
+		nodes.getEdgeOnlyList().add(edge);
+		ComputingNode device = node(TYPES.EDGE_DEVICE, 0, true);
+		device.getMobilityModel().generatePath();
+		assertSame(device, device.getOrchestrator());
+
+		device.setAsOrchestrator(false);
+		assertSame(edge, device.getOrchestrator());
+	}
+
+	@Test
+	public void mobileEdgeDeploymentUpdatesOrchestratorAfterHandover() {
+		SimulationParameters.deployOrchestrators = "EDGE";
+		ComputingNode first = node(TYPES.EDGE_DATACENTER, 10, false);
+		ComputingNode second = node(TYPES.EDGE_DATACENTER, 200, false);
+		nodes.getEdgeOnlyList().add(first);
+		nodes.getEdgeOnlyList().add(second);
+
+		CesExecutionNode mobile = new CesExecutionNode(manager, 1_000, 1, 10_000, 4_096);
+		mobile.setType(TYPES.EDGE_DEVICE);
+		mobile.setAsOrchestrator(false);
+		ComputingNode[] current = {first};
+		mobile.setMobilityModel(new DefaultMobilityModel(manager, new Location(10, 0)) {
+			@Override
+			public ComputingNode getClosestEdgeDataCenter() {
+				return current[0];
+			}
+		}.setMobile(true));
+
+		assertSame(first, mobile.getOrchestrator());
+		current[0] = second;
+		assertSame(second, mobile.getOrchestrator());
+	}
 }

@@ -324,6 +324,8 @@ public class JsonConfigLoader {
         CesSimulationParameters.lyapunovWindowSize = 50;
         CesSimulationParameters.greedyLowThreshold = 0.30f;
         CesSimulationParameters.greedyHighThreshold = 0.70f;
+        CesSimulationParameters.greedyMinimumPrice = 0.30f;
+        CesSimulationParameters.greedyMaximumPrice = 1.00f;
         CesSimulationParameters.randomDecisionSteps = 0;
         CesSimulationParameters.replayBufferSize = 2000;
         CesSimulationParameters.batchSize = 128;
@@ -353,6 +355,11 @@ public class JsonConfigLoader {
         }
         if (SimulationParameters.orchestrationAlgorithms == null) {
             throw new IllegalArgumentException("orchestration.algorithms is required");
+        }
+        if (SimulationParameters.parallelism_enabled
+                && (CesSimulationParameters.useStackelberg || CesSimulationParameters.useLyapunov)) {
+            throw new IllegalArgumentException("simulation.parallelSimulation=true is not supported with "
+                    + "Stackelberg or Lyapunov pricing; run the scenarios sequentially");
         }
     }
 
@@ -903,7 +910,8 @@ public class JsonConfigLoader {
             for (int node = 0; nodes != null && node < nodes.size(); node++) {
                 JsonObject item = nodes.get(node).getAsJsonObject();
                 if (item.has("type") && "SERVER".equalsIgnoreCase(item.get("type").getAsString())
-                        && item.has("providerId") && id.equals(item.get("providerId").getAsString())) {
+                        && item.has("providerId") && !item.get("providerId").isJsonNull()
+                        && id.equals(item.get("providerId").getAsString())) {
                     owned++;
                 }
             }
@@ -1632,7 +1640,11 @@ public class JsonConfigLoader {
         }
         if (lyapunov.has("windowSize")) {
             CesSimulationParameters.lyapunovWindowSize = (int) inRange(lyapunov.get("windowSize").getAsInt(),
-                    CesSimulationParameters.lyapunovMinObservations, Integer.MAX_VALUE, p + "windowSize");
+                    1, Integer.MAX_VALUE, p + "windowSize");
+        }
+        if (CesSimulationParameters.lyapunovWindowSize < CesSimulationParameters.lyapunovMinObservations) {
+            throw new IllegalArgumentException(p + "windowSize (" + CesSimulationParameters.lyapunovWindowSize
+                    + ") must be >= " + p + "minObservations (" + CesSimulationParameters.lyapunovMinObservations + ")");
         }
     }
 

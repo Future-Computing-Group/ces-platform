@@ -231,7 +231,7 @@ public class StackelbergPricingAgent extends PricingAgent {
         this.serviceRate = this.serverCapacity * this.slotDurationSeconds;
         this.defaultIntercept = 0.7 * this.serviceRate;
         this.defaultElasticity = this.defaultIntercept / (maxPrice > 0.0f ? maxPrice : 1.0);
-        this.minElasticity = MIN_ELASTICITY_RATIO * this.defaultElasticity;
+        this.minElasticity = Math.max(1e-9, MIN_ELASTICITY_RATIO * this.defaultElasticity);
 
         this.priceHistory = new ArrayDeque<>();
         this.demandHistory = new ArrayDeque<>();
@@ -281,7 +281,8 @@ public class StackelbergPricingAgent extends PricingAgent {
      */
     public float act(float[] state, double clusterQueueMi) {
         float scaledQueue = state != null && state.length > 0 ? state[0] : 0f;
-        return actFromScaledQueue(scaledQueue, clusterQueueMi);
+        double safeQueueMi = Double.isFinite(clusterQueueMi) ? Math.max(0.0, clusterQueueMi) : 0.0;
+        return actFromScaledQueue(scaledQueue, safeQueueMi);
     }
 
     private float actFromScaledQueue(float scaledQueue) {
@@ -514,7 +515,8 @@ public class StackelbergPricingAgent extends PricingAgent {
 
     /** Lower end of the exploration range: max(minPrice, k), or minPrice when k reaches maxPrice. */
     private double explorationLow() {
-        double pLow = Math.min(maxPrice, Math.max(minPrice, (float) marginalCost));
+        double safeMarginal = Double.isFinite(marginalCost) ? marginalCost : minPrice;
+        double pLow = Math.min(maxPrice, Math.max(minPrice, (float) safeMarginal));
         return maxPrice - pLow < PRICE_SPREAD_EPSILON ? minPrice : pLow;
     }
 

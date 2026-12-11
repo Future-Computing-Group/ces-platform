@@ -168,6 +168,8 @@ public abstract class AbstractNode extends SimEntity implements ComputingNode {
 		this.isOrchestrator = isOrchestrator;
 		if (isOrchestrator)
 			this.orchestrator = this;
+		else if (this.orchestrator == this)
+			this.orchestrator = ComputingNode.NULL;
 	}
 
 	/**
