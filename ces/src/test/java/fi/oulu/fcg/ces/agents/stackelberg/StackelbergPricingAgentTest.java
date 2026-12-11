@@ -1,13 +1,18 @@
 package fi.oulu.fcg.ces.agents.stackelberg;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.nd4j.linalg.factory.Nd4j;
 import org.nd4j.linalg.api.ndarray.INDArray;
 
+import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
+import fi.oulu.fcg.ces.core.taskgenerator.Application;
+
 import java.lang.reflect.Field;
 import java.util.Deque;
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.Assert.assertEquals;
@@ -15,12 +20,20 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 
 public class StackelbergPricingAgentTest {
+    private List<Application> savedApplicationList;
 
     @Before
     public void setUp() {
+        savedApplicationList = SimulationParameters.applicationList;
+        SimulationParameters.applicationList = null;
         // Grounded model defaults gamma = 0, default energy cost per MI = 0.0
         StackelbergPricingAgent.configure(1000.0, false, 1.0f, 1.0f, 1, 0.0);
         StackelbergPricingAgent.setGamma(0.0);
+    }
+
+    @After
+    public void tearDown() {
+        SimulationParameters.applicationList = savedApplicationList;
     }
 
     @Test

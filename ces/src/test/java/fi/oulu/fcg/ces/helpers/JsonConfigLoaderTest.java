@@ -15,6 +15,7 @@ import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
 import fi.oulu.fcg.ces.core.simulationmanager.SimLog;
 import fi.oulu.fcg.ces.defaultclasses.CesComputingNode;
 import fi.oulu.fcg.ces.defaultclasses.CesSimulationManager;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -58,10 +59,17 @@ public class JsonConfigLoaderTest {
     }
 
     private JsonConfigLoader loader;
+    private java.util.List<fi.oulu.fcg.ces.core.taskgenerator.Application> savedApplicationList;
 
     @Before
     public void setUp() {
+        savedApplicationList = SimulationParameters.applicationList;
         loader = new JsonConfigLoader();
+    }
+
+    @After
+    public void tearDown() {
+        SimulationParameters.applicationList = savedApplicationList;
     }
 
     @Test
