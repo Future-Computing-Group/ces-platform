@@ -12,9 +12,10 @@
     "version": { "const": "2.0" },
     "simulation": {
       "type": "object",
-      "required": ["duration", "seed", "evaluationSeed", "waitForAllTasks"],
+      "required": ["duration", "seed", "evaluationSeed", "waitForAllTasks", "batchSize"],
       "properties": {
         "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "batchSize": { "type": "integer", "minimum": 1, "description": "Tasks scheduled per batch; the simulator rejects a configuration without it." },
         "seed": { "type": "integer", "minimum": 0 },
         "evaluationSeed": { "type": "integer", "minimum": 0 },
         "waitForAllTasks": { "const": true },
@@ -112,6 +113,11 @@
     "placement": { "$ref": "ces-scenario-v2.schema.json#/$defs/placement" },
     "network": {
       "type": "object",
+      "properties": {
+        "energy": { "$ref": "ces-scenario-v2.schema.json#/$defs/networkEnergy" },
+        "applicationTransportOverhead": { "$ref": "ces-scenario-v2.schema.json#/$defs/applicationTransportOverhead" },
+        "transportProtocol": { "$ref": "ces-scenario-v2.schema.json#/$defs/transportProtocol" }
+      },
       "additionalProperties": {
         "$ref": "ces-scenario-v2.schema.json#/$defs/networkLink"
       }

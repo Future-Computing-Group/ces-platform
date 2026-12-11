@@ -9,6 +9,7 @@ import time as _time
 import shutil
 import errno
 import csv
+import re
 import hashlib
 import uuid
 from copy import deepcopy
@@ -30,16 +31,41 @@ def _get(config: dict, *keys, default=None):
     return default
 
 
-def _get_ddpg(config: dict, key: str, default=None):
-    ddpg = config.get("ddpg_config") or {}
-    # Try camelCase then snake_case
-    camel = "".join(
-        w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_"))
-    )
-    for k in (key, camel, key.replace("_", "")):
-        if k in ddpg and ddpg[k] is not None:
-            return ddpg[k]
-    return config.get(f"ddpg_{key}", default)
+# Simulator DDPG keys (camelCase) and their flat legacy spellings. Only keys the
+# caller sets are passed on, so the simulator's own defaults apply to the rest.
+_DDPG_KEYS = {
+    "randomDecisionSteps": "random_decision_steps",
+    "replayBufferSize": "replay_buffer_size",
+    "batchSize": "batch_size",
+    "discountFactor": "discount_factor",
+    "learningRateActor": "learning_rate_actor",
+    "learningRateCritic": "learning_rate_critic",
+    "tau": "tau",
+    "modelUpdates": "model_updates",
+    "noiseSD": "noise_sd",
+    "noiseDecay": "noise_decay",
+}
+
+
+def _legacy_ddpg_config(config: dict) -> dict:
+    source = config.get("ddpg_config") or {}
+    result = {}
+    for camel, snake in _DDPG_KEYS.items():
+        value = _get(source, camel, snake, default=config.get(f"ddpg_{snake}"))
+        if value is not None:
+            result[camel] = value
+    return result
+
+
+_PRICING_MODELS = {
+    "DDPG": "DDPG",
+    "STACKELBERG": "Stackelberg",
+    "LYAPUNOV": "Lyapunov",
+    "GREEDY": "Load-Proportional",
+    "LOADPROPORTIONAL": "Load-Proportional",
+    "FIXED": "Fixed",
+    "FIXEDPRICE": "Fixed",
+}
 
 
 def _canonicalize_pricing_model(value, default="DDPG"):
@@ -47,17 +73,12 @@ def _canonicalize_pricing_model(value, default="DDPG"):
     if not raw:
         return default
     token = raw.upper().replace(" ", "").replace("_", "").replace("-", "")
-    if token == "GREEDY" or token == "LOADPROPORTIONAL":
-        return "Load-Proportional"
-    if token == "STACKELBERG":
-        return "Stackelberg"
-    if token == "STANDARDSTACKELBERG":
-        return "STANDARD_STACKELBERG"
-    if token == "LYAPUNOV":
-        return "Lyapunov"
-    if token == "DDPG":
-        return "DDPG"
-    return raw
+    if token not in _PRICING_MODELS:
+        raise ValueError(
+            f"Unknown pricing model {raw!r}; expected one of "
+            "DDPG, Stackelberg, Lyapunov, Load-Proportional (Greedy), Fixed."
+        )
+    return _PRICING_MODELS[token]
 
 
 def _java_pricing_model_token(value, default="DDPG"):
@@ -98,19 +119,19 @@ def _convert_to_json_config(config: dict) -> dict:
         },
         "pricing": {
             "model": _canonicalize_pricing_model(pricing, default="DDPG"),
-            "ddpg": {
-                "randomDecisionSteps": _get_ddpg(config, "random_decision_steps", 1),
-                "learningRateActor": _get_ddpg(config, "learning_rate_actor", 0.0001),
-                "learningRateCritic": _get_ddpg(config, "learning_rate_critic", 0.001),
-                "discountFactor": _get_ddpg(config, "discount_factor", 0.99),
-                "batchSize": _get_ddpg(config, "batch_size", 64),
-            },
+            "ddpg": _legacy_ddpg_config(config),
             "greedy": {
                 "highThreshold": _get(
                     greedy_cfg, "highThreshold", "high_threshold", default=0.70
                 ),
                 "lowThreshold": _get(
                     greedy_cfg, "lowThreshold", "low_threshold", default=0.30
+                ),
+                "minimumPrice": _get(
+                    greedy_cfg, "minimumPrice", "minimum_price", default=0.30
+                ),
+                "maximumPrice": _get(
+                    greedy_cfg, "maximumPrice", "maximum_price", default=1.00
                 ),
             },
             "lyapunov": {
@@ -126,6 +147,10 @@ def _convert_to_json_config(config: dict) -> dict:
             "modelFolder": f"{CONTAINER_DATA_ROOT}/ces_models/",
         },
     }
+
+    eval_seed_override = _get(config, "evaluation_seed", "evaluationSeed")
+    if eval_seed_override is not None:
+        result["simulation"]["evaluationSeed"] = int(eval_seed_override)
 
     print(f"_convert_to_json_config: pricing_model={pricing}", flush=True)
 
@@ -325,6 +350,16 @@ def _expected_price_log_count(json_config: dict) -> int:
     return 1
 
 
+_PARALLEL_SIMULATION_CSV = re.compile(r"Parallel_simulation_\d+\.csv")
+
+
+def _is_simulation_csv(name: str) -> bool:
+    """Return True for the main results CSV of a sequential or parallel run."""
+    return name == "Sequential_simulation.csv" or bool(
+        _PARALLEL_SIMULATION_CSV.fullmatch(name)
+    )
+
+
 def _iter_round_price_logs(output_dir: Path):
     """Yield price log CSV files under Pricelogs_* directories for a round output tree."""
     for csv_path in output_dir.rglob("*_log.csv"):
@@ -357,6 +392,32 @@ def _last_numeric_value_in_first_csv_column(csv_path: Path):
     return last_value
 
 
+def _config_digest(json_config: dict) -> str:
+    """
+    SHA-256 of the configuration that determines a trained agent.
+
+    Run-control keys (paths, execution mode, train flag, round count) and the
+    evaluation seed are excluded, so a training run, its resumption with more
+    rounds and its evaluation share one digest.
+    """
+    identity = deepcopy(json_config)
+    for key in ("paths", "action", "execution_mode", "iterations", "train"):
+        identity.pop(key, None)
+    if isinstance(identity.get("execution"), dict):
+        for key in ("mode", "train", "iterations"):
+            identity["execution"].pop(key, None)
+    if isinstance(identity.get("simulation"), dict):
+        identity["simulation"].pop("evaluationSeed", None)
+    payload = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _metadata_matches(metadata: dict, expected_metadata: dict | None) -> bool:
+    if not expected_metadata:
+        return True
+    return all(metadata.get(key) == value for key, value in expected_metadata.items())
+
+
 def _round_completion_evidence(output_base: str, stage_dir: str) -> dict:
     """
     Collect output evidence for one training round.
@@ -373,7 +434,9 @@ def _round_completion_evidence(output_base: str, stage_dir: str) -> dict:
             "max_terminal_sim_time_s": None,
         }
 
-    sequential_csv_count = sum(1 for _ in output_dir.rglob("Sequential_simulation.csv"))
+    sequential_csv_count = sum(
+        1 for path in output_dir.rglob("*.csv") if _is_simulation_csv(path.name)
+    )
     max_terminal_sim_time_s = None
     price_log_csv_count = 0
     for log_csv in _iter_round_price_logs(output_dir):
@@ -399,19 +462,36 @@ def _round_is_complete(
     *,
     expected_terminal_sim_time_s: float = 3600.0,
     expected_price_logs: int = 0,
+    expected_metadata: dict | None = None,
 ) -> bool:
     """
     Return True if a training round has already been completed.
     Used for job resume after Slurm preemption or OOM kill.
 
-    A round is considered complete when Sequential_simulation.csv exists.
+    A round is considered complete when its results CSV exists
+    (Sequential_simulation.csv, or Parallel_simulation_<id>.csv).
     If expected_price_logs is positive, price logs must also exist and reach the
     terminal simulation time. This lets logless training rounds resume correctly
     while keeping strict checks for stages that intentionally save price logs.
+    With expected_metadata (for example the round seed and configuration digest),
+    the round's round_metadata.json must record the same values.
     """
     evidence = _round_completion_evidence(output_base, stage_dir)
     if not evidence["output_exists"]:
         return False
+    if expected_metadata:
+        try:
+            recorded = json.loads(
+                _round_output_metadata_path(output_base, stage_dir).read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, ValueError):
+            return False
+        if not isinstance(recorded, dict) or not _metadata_matches(
+            recorded, expected_metadata
+        ):
+            return False
     if evidence["sequential_csv_count"] <= 0:
         return False
     if expected_price_logs <= 0:
@@ -429,8 +509,15 @@ def _last_contiguous_completed_round(
     *,
     expected_terminal_sim_time_s: float,
     expected_price_logs: int,
+    base_seed: int | None = None,
+    config_sha256: str | None = None,
 ) -> int:
-    """Return the highest contiguous completed round from round 1."""
+    """
+    Return the highest contiguous completed round from round 1.
+
+    With base_seed and config_sha256, a round counts only if its metadata records
+    the seed base_seed + round - 1 and the same configuration digest.
+    """
     last_complete = 0
     for round_no in range(1, training_rounds + 1):
         stage_dir = f"train_round_{round_no:03d}"
@@ -440,11 +527,20 @@ def _last_contiguous_completed_round(
             stage_dir,
             expected_terminal_sim_time_s=expected_terminal_sim_time_s,
             expected_price_logs=expected_price_logs,
+            expected_metadata=_round_identity(base_seed, round_no, config_sha256),
         ):
             last_complete = round_no
             continue
         break
     return last_complete
+
+
+def _round_identity(
+    base_seed: int | None, round_no: int, config_sha256: str | None
+) -> dict | None:
+    if base_seed is None or config_sha256 is None:
+        return None
+    return {"seed": base_seed + round_no - 1, "config_sha256": config_sha256}
 
 
 def _checkpoint_metadata_path(checkpoint_dir: Path) -> Path:
@@ -598,10 +694,14 @@ def _checkpoint_state_digest(records: list[dict]) -> str:
 
 
 def _validate_checkpoint_manifest(
-    checkpoint_dir: Path, expected_round: int | None = None
+    checkpoint_dir: Path,
+    expected_round: int | None = None,
+    expected_metadata: dict | None = None,
 ) -> bool:
     metadata = _read_checkpoint_metadata(checkpoint_dir)
     if metadata.get("status") != "completed" or not metadata.get("generation_id"):
+        return False
+    if not _metadata_matches(metadata, expected_metadata):
         return False
     if expected_round is not None:
         try:
@@ -640,6 +740,7 @@ def _checkpoint_state_is_complete(
     *,
     require_manifest: bool = False,
     expected_round: int | None = None,
+    expected_metadata: dict | None = None,
 ) -> bool:
     evidence = _ddpg_checkpoint_evidence(checkpoint_dir)
     structurally_complete = (
@@ -651,7 +752,9 @@ def _checkpoint_state_is_complete(
     metadata_exists = _checkpoint_metadata_path(checkpoint_dir).is_file()
     if require_manifest or metadata_exists:
         return _validate_checkpoint_manifest(
-            checkpoint_dir, expected_round=expected_round
+            checkpoint_dir,
+            expected_round=expected_round,
+            expected_metadata=expected_metadata,
         )
     return True
 
@@ -663,6 +766,8 @@ def _restore_checkpoint_for_preceding_round(
     *,
     expected_terminal_sim_time_s: float,
     expected_price_logs: int,
+    base_seed: int | None = None,
+    config_sha256: str | None = None,
 ) -> bool:
     """
     Restore checkpoint to the model state of the round immediately before resume.
@@ -680,11 +785,13 @@ def _restore_checkpoint_for_preceding_round(
         _append_stage_dir(model_base, "checkpoint_last_complete").rstrip("/")
     )
     required_stage_dir = f"train_round_{preceding_round:03d}"
+    expected_metadata = _round_identity(base_seed, preceding_round, config_sha256)
 
     if _checkpoint_state_is_complete(
         checkpoint_last_complete_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: restoring checkpoint from checkpoint_last_complete "
@@ -701,12 +808,14 @@ def _restore_checkpoint_for_preceding_round(
         round_snapshot_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ) and _round_is_complete(
         model_base,
         output_base,
         required_stage_dir,
         expected_terminal_sim_time_s=expected_terminal_sim_time_s,
         expected_price_logs=expected_price_logs,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: restoring checkpoint from {required_stage_dir} snapshot.",
@@ -719,6 +828,7 @@ def _restore_checkpoint_for_preceding_round(
         checkpoint_dir,
         require_manifest=True,
         expected_round=preceding_round,
+        expected_metadata=expected_metadata,
     ):
         print(
             f"RESUME: using existing checkpoint metadata (round {preceding_round}).",
@@ -878,18 +988,57 @@ def _resume_start_round() -> int:
     return max(1, value)
 
 
-def _eval_is_complete(output_base: str) -> bool:
+# Container-only DDPG training schedule keys under pricing.ddpg. They are read
+# here and removed before the configuration reaches the simulator.
+_DDPG_SCHEDULE_DEFAULTS = {
+    "warmupRounds": 4,
+    "postWarmupRandomDecisionSteps": 1,
+    "trainingPriceLogRounds": [100],
+}
+
+
+def _ddpg_training_schedule(json_config: dict) -> dict:
+    """Return the validated DDPG training schedule; raise ValueError if invalid."""
+    ddpg = json_config.get("pricing", {}).get("ddpg")
+    ddpg = ddpg if isinstance(ddpg, dict) else {}
+    schedule = {
+        key: ddpg.get(key, default) for key, default in _DDPG_SCHEDULE_DEFAULTS.items()
+    }
+
+    def _is_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    for key in ("warmupRounds", "postWarmupRandomDecisionSteps"):
+        if not _is_int(schedule[key]) or schedule[key] < 0:
+            raise ValueError(f"pricing.ddpg.{key} must be a non-negative integer")
+    rounds = schedule["trainingPriceLogRounds"]
+    if not isinstance(rounds, list) or not all(_is_int(r) and r >= 1 for r in rounds):
+        raise ValueError(
+            "pricing.ddpg.trainingPriceLogRounds must be a list of round numbers >= 1"
+        )
+    return schedule
+
+
+def _eval_is_complete(output_base: str, expected_metadata: dict) -> bool:
     """
-    Return True if the eval_final output directory already contains results,
-    meaning the evaluation pass was previously completed successfully.
+    Return True if eval_final holds a completed evaluation of this run: its
+    metadata records completion with the expected values (seed, configuration
+    digest, model source) and a results CSV exists under it.
     """
     eval_output = Path(_append_stage_dir(output_base, "eval_final").rstrip("/"))
-    if not eval_output.exists():
+    try:
+        recorded = json.loads(
+            _round_output_metadata_path(output_base, "eval_final").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
         return False
-    # The Java simulation writes at least one CSV file to the output folder.
-    for _ in eval_output.glob("*.csv"):
-        return True
-    return False
+    if not isinstance(recorded, dict) or recorded.get("status") != "completed":
+        return False
+    if not _metadata_matches(recorded, expected_metadata):
+        return False
+    return any(_is_simulation_csv(path.name) for path in eval_output.rglob("*.csv"))
 
 
 def _run_json_stage(
@@ -946,6 +1095,10 @@ def _run_json_stage(
             java_json_config.get("pricing", {}).get("model"),
             default="DDPG",
         )
+        java_ddpg = java_json_config["pricing"].get("ddpg")
+        if isinstance(java_ddpg, dict):
+            for key in _DDPG_SCHEDULE_DEFAULTS:
+                java_ddpg.pop(key, None)
 
         with open(config_file.name, "w") as rewritten:
             json.dump(java_json_config, rewritten, indent=2)
@@ -994,6 +1147,35 @@ def _run_json_stage(
             pass
 
 
+def _is_structured_config(config: dict) -> bool:
+    """
+    Return True for a structured simulator configuration (it has `version` or a
+    `simulation` section), which is used as-is; flat legacy dictionaries are
+    converted by _convert_to_json_config.
+    """
+    return isinstance(config, dict) and (
+        "version" in config or isinstance(config.get("simulation"), dict)
+    )
+
+
+def _evaluation_seed_is_a_training_seed(eval_seed: int, seed_range) -> bool:
+    """Print a configuration error and return True if eval_seed is in seed_range."""
+    if not (
+        isinstance(seed_range, list)
+        and len(seed_range) == 2
+        and seed_range[0] <= eval_seed <= seed_range[1]
+    ):
+        return False
+    print(
+        f"CES configuration error: evaluation seed {eval_seed} is one of the DDPG "
+        f"training seeds {seed_range[0]}..{seed_range[1]} (seed + round - 1); set "
+        "simulation.evaluationSeed outside this range.",
+        file=sys.stderr,
+        flush=True,
+    )
+    return True
+
+
 def _run_json_config_mode(config: dict) -> int:
     """
     Run simulation using JSON config mode.
@@ -1002,15 +1184,7 @@ def _run_json_config_mode(config: dict) -> int:
     Detects whether the config is a proper JSON config (from ConfigAdapter)
     or a legacy flat dict, and handles each appropriately.
     """
-    # Detect if this is a proper JSON config (has 'version' and nested 'pricing' dict)
-    is_proper_json = (
-        isinstance(config, dict)
-        and ("version" in config or "simulation" in config)
-        and isinstance(config.get("pricing"), dict)
-        and "model" in config["pricing"]
-    )
-
-    if is_proper_json:
+    if _is_structured_config(config):
         json_config = _use_direct_json_config(config)
         print(
             f"Config format: proper JSON (version={config.get('version')})", flush=True
@@ -1019,18 +1193,27 @@ def _run_json_config_mode(config: dict) -> int:
         json_config = _convert_to_json_config(config)
         print(f"Config format: legacy flat dict (converted to JSON)", flush=True)
 
-    # Extract action/mode — handle both flat and nested formats
-    action = config.get(
-        "action",
-        config.get(
-            "execution_mode",
-            (
-                config.get("execution", {}).get("mode", "both")
-                if isinstance(config.get("execution"), dict)
-                else "both"
-            ),
-        ),
+    # Extract action/mode (flat and nested formats). Without an
+    # explicit mode, execution.train=false selects evaluation only.
+    execution_section = (
+        config.get("execution") if isinstance(config.get("execution"), dict) else {}
     )
+    default_action = "eval" if execution_section.get("train") is False else "both"
+    raw_action = config.get("action")
+    if raw_action is None:
+        raw_action = config.get("execution_mode")
+    if raw_action is None:
+        raw_action = execution_section.get("mode")
+    action = default_action if raw_action is None else raw_action
+
+    if action not in ("train", "eval", "both"):
+        print(
+            f"CES configuration error: execution mode must be train, eval or both, "
+            f"got {action!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
 
     # Extract seed — handle both flat and nested formats
     seed = int(
@@ -1055,6 +1238,8 @@ def _run_json_config_mode(config: dict) -> int:
         default="DDPG",
     )
 
+    config_sha256 = _config_digest(json_config)
+
     # Determine pricing model from the final JSON config
     pricing = json_config.get("pricing", {}).get("model", "DDPG")
     pricing_upper = pricing.upper()
@@ -1066,14 +1251,7 @@ def _run_json_config_mode(config: dict) -> int:
     )
 
     # Non-RL models don't have a meaningful train stage in this pipeline.
-    if pricing_upper in (
-        "GREEDY",
-        "LOAD-PROPORTIONAL",
-        "LOAD_PROPORTIONAL",
-        "LYAPUNOV",
-        "STACKELBERG",
-        "STANDARD_STACKELBERG",
-    ) and action in ("train", "both"):
+    if not is_rl and action in ("train", "both"):
         print(
             f"Note: {pricing} is non-RL. Forcing evaluation-only execution.", flush=True
         )
@@ -1090,6 +1268,32 @@ def _run_json_config_mode(config: dict) -> int:
     except Exception:
         training_rounds = 1
 
+    simulation_config = (
+        json_config.get("simulation")
+        if isinstance(json_config.get("simulation"), dict)
+        else {}
+    )
+    raw_eval_seed = simulation_config.get("evaluationSeed")
+    try:
+        eval_seed = seed + 100 if raw_eval_seed is None else int(raw_eval_seed)
+    except (TypeError, ValueError):
+        print(
+            f"CES configuration error: simulation.evaluationSeed must be an integer, "
+            f"got {raw_eval_seed!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+    # Training round r uses seed + r - 1; the evaluation seed must lie outside
+    # whenever evaluation will run against those training rounds.
+    training_seed_range = None
+    if action in ("train", "both") and is_rl:
+        training_seed_range = [seed, seed + training_rounds - 1]
+        if action == "both" and _evaluation_seed_is_a_training_seed(
+            eval_seed, training_seed_range
+        ):
+            return 2
+
     # Training rounds (DDPG only): iterations controls number of sequential training rounds.
     if action in ("train", "both") and is_rl:
         print(f"{'='*60}", flush=True)
@@ -1099,7 +1303,12 @@ def _run_json_config_mode(config: dict) -> int:
         )
         print(f"{'='*60}", flush=True)
         ddpg_cfg = json_config.get("pricing", {}).get("ddpg", {})
-        warmup_rounds = 4
+        try:
+            schedule = _ddpg_training_schedule(json_config)
+        except ValueError as exc:
+            print(f"CES configuration error: {exc}", file=sys.stderr, flush=True)
+            return 2
+        warmup_rounds = schedule["warmupRounds"]
         output_base = json_config.get("paths", {}).get(
             "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
         )
@@ -1117,7 +1326,8 @@ def _run_json_config_mode(config: dict) -> int:
         expected_price_logs = 0
 
         print(
-            f"Round completion criteria: Sequential_simulation.csv required. "
+            f"Round completion criteria: results CSV (Sequential_simulation.csv or "
+            f"Parallel_simulation_<id>.csv) required. "
             f"Intermediate training price logs are intentionally optional "
             f"(terminal sim time target: {expected_terminal_sim_time_s:.1f}s).",
             flush=True,
@@ -1129,6 +1339,8 @@ def _run_json_config_mode(config: dict) -> int:
             training_rounds,
             expected_terminal_sim_time_s=expected_terminal_sim_time_s,
             expected_price_logs=expected_price_logs,
+            base_seed=seed,
+            config_sha256=config_sha256,
         )
         first_incomplete_round = last_contiguous_complete + 1
         print(
@@ -1164,6 +1376,8 @@ def _run_json_config_mode(config: dict) -> int:
                 first_incomplete_round - 1,
                 expected_terminal_sim_time_s=expected_terminal_sim_time_s,
                 expected_price_logs=expected_price_logs,
+                base_seed=seed,
+                config_sha256=config_sha256,
             ):
                 return 1
 
@@ -1174,15 +1388,24 @@ def _run_json_config_mode(config: dict) -> int:
             stage_dir = f"train_round_{round_no:03d}"
             stage_label = f"training round {round_no}/{training_rounds}"
             round_cfg = deepcopy(json_config)
-            # Match legacy scripts: first four rounds use configured warmup; rounds >=5 use R=1.
-            if round_idx >= warmup_rounds and isinstance(
-                round_cfg.get("pricing", {}).get("ddpg"), dict
-            ):
-                round_cfg["pricing"]["ddpg"]["randomDecisionSteps"] = 1
+            # The first warmupRounds rounds use the configured randomDecisionSteps;
+            # later rounds use postWarmupRandomDecisionSteps.
+            if round_idx >= warmup_rounds:
+                round_pricing = round_cfg.setdefault("pricing", {})
+                if not isinstance(round_pricing.get("ddpg"), dict):
+                    round_pricing["ddpg"] = {}
+                round_pricing["ddpg"]["randomDecisionSteps"] = schedule[
+                    "postWarmupRandomDecisionSteps"
+                ]
+            round_random_decision_steps = (
+                round_cfg.get("pricing", {}).get("ddpg", {}).get("randomDecisionSteps")
+                if isinstance(round_cfg.get("pricing", {}).get("ddpg"), dict)
+                else None
+            )
 
-            save_training_logs = round_no == 100
+            save_training_logs = round_no in schedule["trainingPriceLogRounds"]
             # Disable intensive logs for intermediate training rounds to conserve files and space.
-            # Keep train_round_100 logs for convergence/price inspection when that round exists.
+            # Keep logs for the trainingPriceLogRounds (default: round 100) for price inspection.
             round_cfg.setdefault("logging", {})["saveLog"] = save_training_logs
             round_cfg.setdefault("logging", {})["deepLogging"] = False
             if save_training_logs:
@@ -1193,7 +1416,9 @@ def _run_json_config_mode(config: dict) -> int:
 
             if round_no == 1 and isinstance(ddpg_cfg, dict):
                 print(
-                    f"DDPG warmup rounds=1..{warmup_rounds} randomDecisionSteps={ddpg_cfg.get('randomDecisionSteps', 'unset')}",
+                    f"DDPG warmup rounds=1..{warmup_rounds} randomDecisionSteps={ddpg_cfg.get('randomDecisionSteps', 'unset')}; "
+                    f"later rounds randomDecisionSteps={schedule['postWarmupRandomDecisionSteps']}; "
+                    f"price-log rounds={schedule['trainingPriceLogRounds']}",
                     flush=True,
                 )
             print(f"{'='*60}", flush=True)
@@ -1267,6 +1492,12 @@ def _run_json_config_mode(config: dict) -> int:
                     "stage_dir": stage_dir,
                     "stage_label": stage_label,
                     "seed": round_seed,
+                    "config_sha256": config_sha256,
+                    "training_seed_range": training_seed_range,
+                    "evaluation_seed": eval_seed,
+                    "warmup_rounds": warmup_rounds,
+                    "random_decision_steps": round_random_decision_steps,
+                    "save_training_logs": save_training_logs,
                     "expected_terminal_sim_time_s": expected_terminal_sim_time_s,
                     "observed_terminal_sim_time_s": evidence.get(
                         "max_terminal_sim_time_s"
@@ -1363,7 +1594,7 @@ def _run_json_config_mode(config: dict) -> int:
             # Post-round cleanup to reduce file footprint and quota pressure.
             # We recursively find all files in the round output directory.
             # We keep ONLY:
-            #   1) Sequential_simulation.csv
+            #   1) Sequential_simulation.csv or Parallel_simulation_<id>.csv
             #   2) Pricelogs_*/*_log.csv
             #   3) round_metadata.json
             # Everything else is deleted to reduce quota pressure.
@@ -1384,7 +1615,7 @@ def _run_json_config_mode(config: dict) -> int:
                 for root, dirs, files in os.walk(str(round_output_dir), topdown=False):
                     for file in files:
                         keep_file = False
-                        if file == "Sequential_simulation.csv":
+                        if _is_simulation_csv(file):
                             keep_file = True
                         elif (
                             file == "round_metadata.json"
@@ -1424,8 +1655,6 @@ def _run_json_config_mode(config: dict) -> int:
 
     # Evaluation run
     if action in ("eval", "both"):
-        simulation_config = json_config.get("simulation", {})
-        eval_seed = int(simulation_config.get("evaluationSeed", seed + 100))
 
         # For DDPG "both" mode: training saves actor/critic to train_round_N/.
         # The eval stage must load models from the LAST training round, not from
@@ -1469,22 +1698,53 @@ def _run_json_config_mode(config: dict) -> int:
                     )
                     return 1
 
+            model_dir = Path(_append_stage_dir(model_base, model_src).rstrip("/"))
+            checkpoint_meta = _read_checkpoint_metadata(model_dir)
+            if training_seed_range is None:
+                # Eval-only: use the training seeds recorded with the model.
+                recorded = checkpoint_meta.get("training_seed_range")
+                training_seed_range = recorded if isinstance(recorded, list) else None
+                if _evaluation_seed_is_a_training_seed(eval_seed, training_seed_range):
+                    return 2
+
             # Ensure evaluation is deterministic by disabling random warmup steps
-            if isinstance(json_config.get("pricing", {}).get("ddpg"), dict):
-                json_config["pricing"]["ddpg"]["randomDecisionSteps"] = 0
+            eval_pricing = json_config.setdefault("pricing", {})
+            if not isinstance(eval_pricing.get("ddpg"), dict):
+                eval_pricing["ddpg"] = {}
+            eval_pricing["ddpg"]["randomDecisionSteps"] = 0
+
+            model_state_sha256 = checkpoint_meta.get("state_sha256")
+            if not model_state_sha256:
+                state_records = _checkpoint_state_file_records(model_dir)
+                if state_records:
+                    model_state_sha256 = _checkpoint_state_digest(state_records)
+            model_last_completed_round = checkpoint_meta.get("last_completed_round")
 
             print(
                 f"Eval will load DDPG actor from: {model_src} (randomDecisionSteps=0)",
                 flush=True,
             )
+        else:
+            model_state_sha256 = None
+            model_last_completed_round = None
 
         # Resume: skip eval if it already completed on a previous run.
         eval_out_base = json_config.get("paths", {}).get(
             "outputFolder", f"{CONTAINER_DATA_ROOT}/ces_output/"
         )
-        if _eval_is_complete(eval_out_base):
+        eval_identity = {
+            "seed": eval_seed,
+            "config_sha256": config_sha256,
+            "model_source": model_src,
+        }
+        if is_rl:
+            eval_identity["model_state_sha256"] = model_state_sha256
+            if model_last_completed_round is not None:
+                eval_identity["model_last_completed_round"] = model_last_completed_round
+        if _eval_is_complete(eval_out_base, eval_identity):
             print(
-                f"RESUME: eval_final already complete (CSV found in {eval_out_base}eval_final/). Skipping.",
+                f"RESUME: eval_final already complete for this configuration and seed "
+                f"({eval_out_base}eval_final/). Skipping.",
                 flush=True,
             )
             return exit_code
@@ -1506,6 +1766,22 @@ def _run_json_config_mode(config: dict) -> int:
         if exit_code != 0:
             print(f"Evaluation failed with exit code {exit_code}", flush=True)
         else:
+            _write_round_output_metadata(
+                eval_out_base,
+                "eval_final",
+                {
+                    **eval_identity,
+                    "status": "completed",
+                    "stage_dir": "eval_final",
+                    "evaluation_seed": eval_seed,
+                    "training_seed_range": training_seed_range,
+                    "pricing_model": pricing,
+                    "entrypoint_version": ENTRYPOINT_VERSION,
+                    "updated_utc": _time.strftime(
+                        "%Y-%m-%dT%H:%M:%SZ", _time.gmtime()
+                    ),
+                },
+            )
             print("Evaluation completed successfully.", flush=True)
 
     # Final summary
@@ -1520,6 +1796,14 @@ def _run_json_config_mode(config: dict) -> int:
         flush=True,
     )
     print(f"{'='*60}", flush=True)
+
+    if not stages_run and exit_code == 0:
+        print(
+            f"CES configuration error: mode {action!r} ran no stage for pricing model {pricing!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
 
     return exit_code
 
@@ -1539,6 +1823,9 @@ def main() -> None:
             config = json.loads(config_json)
         if not isinstance(config, dict):
             raise ValueError("CES configuration must be a JSON object.")
+        pricing_section = config.get("pricing") if isinstance(config.get("pricing"), dict) else {}
+        for pricing_value in (config.get("pricing_model"), pricing_section.get("model")):
+            _canonicalize_pricing_model(pricing_value)
     except (OSError, ValueError) as exc:
         print(f"CES configuration error: {exc}", file=sys.stderr, flush=True)
         exit_code = 2

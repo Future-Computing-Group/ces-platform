@@ -17,7 +17,6 @@ from services.pricing_model import (
     STACKELBERG,
     LOAD_PROPORTIONAL,
     LYAPUNOV,
-    STANDARD_STACKELBERG,
     FIXED,
     canonicalize_pricing_model,
     java_pricing_model_token,
@@ -121,6 +120,8 @@ class LoadProportionalConfig:
 
     lowThreshold: float = 0.30
     highThreshold: float = 0.70
+    minimumPrice: float = 0.30
+    maximumPrice: float = 1.00
 
 
 GreedyConfig = LoadProportionalConfig
@@ -531,6 +532,43 @@ class NetworkConfig:
     variability: Optional[LinkVariability] = None
     upVariability: Optional[LinkVariability] = None
     downVariability: Optional[LinkVariability] = None
+
+
+@dataclass
+class NetworkEnergyConfig:
+    """Network energy coefficients in Wh per bit; 0 leaves that energy uncounted."""
+
+    wanWhPerBit: float = 0.0
+    manWhPerBit: float = 0.0
+    ethernetWhPerBit: float = 0.0
+    wifiDeviceTransmissionWhPerBit: float = 0.0
+    wifiDeviceReceptionWhPerBit: float = 0.0
+    wifiAccessPointTransmissionWhPerBit: float = 0.0
+    wifiAccessPointReceptionWhPerBit: float = 0.0
+    cellularDeviceTransmissionWhPerBit: float = 0.0
+    cellularDeviceReceptionWhPerBit: float = 0.0
+    cellularBaseStationUplinkWhPerBit: float = 0.0
+    cellularBaseStationDownlinkWhPerBit: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name, value in asdict(self).items():
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                raise ValueError(
+                    f"network.energy.{name} must be a finite, non-negative number of Wh per bit"
+                )
+            setattr(self, name, float(value))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "NetworkEnergyConfig":
+        unknown = sorted(set(data) - set(cls.__dataclass_fields__))
+        if unknown:
+            raise ValueError(f"network.energy has unknown coefficients: {', '.join(unknown)}")
+        return cls(**data)
 
 
 def _link_variability_error(variability: Optional[LinkVariability]) -> Optional[str]:
@@ -1196,6 +1234,7 @@ class SimConfig:
             "ethernet": NetworkConfig(bandwidth=1000, latency=0.005),
         }
     )
+    networkEnergy: NetworkEnergyConfig = field(default_factory=NetworkEnergyConfig)
     infrastructure: InfrastructureConfig = field(default_factory=InfrastructureConfig)
     pricing: PricingConfig = field(default_factory=PricingConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
@@ -1312,8 +1351,10 @@ def _load_heter_server_configs() -> dict:
 def _load_hetero_server_specs(n_servers: int) -> dict:
     """Load heterogeneous server specs for a given server count.
 
-    Looks up ``server_specs_<n>`` in the reference config. Falls back to the
-    nearest available count if the exact key is missing.
+    Looks up ``server_specs_<n>`` in the reference config. A count without a
+    reference spec is rejected: the class counts of another size would not
+    sum to ``n_servers`` and its per-server capacity would break the
+    constant-aggregate-capacity design.
     """
     cfg = _load_heter_server_configs()
     key = f"server_specs_{n_servers}"
@@ -1321,12 +1362,14 @@ def _load_hetero_server_specs(n_servers: int) -> dict:
         return cfg[key]
     if not any(k.startswith("server_specs_") for k in cfg):
         return _fallback_heterogeneous_specs(n_servers)
-    # Fallback: nearest available server_specs_*
     available = sorted(
         int(k.split("_")[-1]) for k in cfg if k.startswith("server_specs_")
     )
-    nearest = min(available, key=lambda x: abs(x - n_servers))
-    return cfg[f"server_specs_{nearest}"]
+    raise ValueError(
+        f"No reference heterogeneous server specs for {n_servers} servers "
+        f"(available: {', '.join(map(str, available))}); pass hetero_configs "
+        "with class counts that sum to server_count"
+    )
 
 
 def _load_homo_server_spec(n_servers: int) -> dict:
@@ -1437,6 +1480,37 @@ class ConfigAdapter:
         return CloudRegion(accessVariability=variability, **value)
 
     @staticmethod
+    def _parse_device_classes(data: dict[str, Any]) -> dict[str, DeviceSpec]:
+        """Parse a device mix that replaces the default device classes.
+
+        The Java generator creates ``deviceCount * percentage / 100`` devices
+        per class with integer arithmetic, so percentages must be integers
+        that sum to 100.
+        """
+        classes: dict[str, DeviceSpec] = {}
+        for cls_name, cls_data in data.items():
+            spec = DeviceSpec(**cls_data)
+            percentage = spec.percentage
+            if (
+                isinstance(percentage, bool)
+                or not isinstance(percentage, (int, float))
+                or not 0 <= percentage <= 100
+                or percentage != int(percentage)
+            ):
+                raise ValueError(
+                    f"device class percentage for {cls_name!r} must be an "
+                    f"integer in [0, 100]; received {percentage!r}"
+                )
+            spec.percentage = int(percentage)
+            classes[cls_name] = spec
+        total = sum(spec.percentage for spec in classes.values())
+        if total != 100:
+            raise ValueError(
+                f"device class percentages must sum to 100; received {total}"
+            )
+        return classes
+
+    @staticmethod
     def _parse_topology_link(data: dict[str, Any]) -> TopologyLink:
         value = dict(data)
         variability = ConfigAdapter._parse_variability(value.pop("variability", None))
@@ -1537,6 +1611,8 @@ class ConfigAdapter:
             for key in ["wan", "wifi", "cellular", "man", "ethernet"]:
                 if key in net:
                     config.network[key] = ConfigAdapter._parse_network_config(net[key])
+            if "energy" in net:
+                config.networkEnergy = NetworkEnergyConfig.from_dict(net["energy"])
 
         if "economics" in data:
             config.economics = EconomicsConfig(**data["economics"])
@@ -1573,11 +1649,10 @@ class ConfigAdapter:
                         **cls_data
                     )
 
-            if "deviceClasses" in infra:
-                for cls_name, cls_data in infra["deviceClasses"].items():
-                    config.infrastructure.deviceClasses[cls_name] = DeviceSpec(
-                        **cls_data
-                    )
+            if infra.get("deviceClasses") is not None:
+                config.infrastructure.deviceClasses = (
+                    ConfigAdapter._parse_device_classes(infra["deviceClasses"])
+                )
 
             if "nodes" in infra:
                 for node_data in infra["nodes"]:
@@ -1617,6 +1692,8 @@ class ConfigAdapter:
                 pricing.greedy = LoadProportionalConfig(
                     lowThreshold=g.get("lowThreshold", 0.30),
                     highThreshold=g.get("highThreshold", 0.70),
+                    minimumPrice=g.get("minimumPrice", 0.30),
+                    maximumPrice=g.get("maximumPrice", 1.00),
                 )
 
             if "stackelberg" in p:
@@ -1687,6 +1764,15 @@ class ConfigAdapter:
             config.orchestration = dict(data["orchestration"])
             config.orchestration.setdefault("enabled", True)
             config.orchestration.setdefault("deployment", "EDGE")
+        # The simulator requires infrastructure.topology to name the single
+        # orchestration algorithm, so derive it when the input leaves it out.
+        algorithms = config.orchestration.get("algorithms") or []
+        if not (data.get("infrastructure") or {}).get("topology") and len(algorithms) == 1:
+            code = {"CENTRALIZED": "C", "HYBRID": "H", "DECENTRALIZED": "D"}.get(
+                str(algorithms[0]).upper()
+            )
+            if code:
+                config.infrastructure.topology = code
 
         # Ensure at least one application so Java's applicationList is never empty
         if not config.applications:
@@ -1807,12 +1893,11 @@ class ConfigAdapter:
                     ConfigAdapter._parse_topology_link(link_data)
                 )
 
-        if "device_classes" in data:
-            for cls_name, cls_data in data["device_classes"].items():
-                config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
-        elif "deviceClasses" in data:
-            for cls_name, cls_data in data["deviceClasses"].items():
-                config.infrastructure.deviceClasses[cls_name] = DeviceSpec(**cls_data)
+        device_classes = data.get("device_classes", data.get("deviceClasses"))
+        if device_classes is not None:
+            config.infrastructure.deviceClasses = ConfigAdapter._parse_device_classes(
+                device_classes
+            )
 
         # Server classes from hetero_configs or homo_config
         if data.get("heterogeneous") and data.get("hetero_configs"):
@@ -1916,6 +2001,8 @@ class ConfigAdapter:
             config.pricing.greedy = LoadProportionalConfig(
                 lowThreshold=gc.get("lowThreshold", gc.get("low_threshold", 0.30)),
                 highThreshold=gc.get("highThreshold", gc.get("high_threshold", 0.70)),
+                minimumPrice=gc.get("minimumPrice", gc.get("minimum_price", 0.30)),
+                maximumPrice=gc.get("maximumPrice", gc.get("maximum_price", 1.00)),
             )
 
         # Stackelberg config
@@ -1956,29 +2043,14 @@ class ConfigAdapter:
             ConfigAdapter._parse_load_pattern_string(lp, str(java_lp))
         else:
             # Materialize named load patterns into concrete intervals/multipliers so
-            # Java always receives an actionable configuration.
-            try:
-                from services.stress_test_manager import (
-                    LoadPattern as StressLoadPattern,
-                    get_load_pattern_config,
-                )
+            # Java always receives an actionable configuration. An unknown name
+            # raises instead of running steady load under the requested label.
+            from services.stress_test_manager import get_load_pattern_config
 
-                duration_minutes = max(1, int(config.simulation.duration))
-                pattern_enum = StressLoadPattern(load_pattern)
-                pattern_cfg = get_load_pattern_config(pattern_enum, duration_minutes)
-
-                multipliers = (
-                    pattern_cfg.get("task_rate_multiplier")
-                    or pattern_cfg.get("multipliers")
-                    or []
-                )
-                intervals = pattern_cfg.get("intervals") or []
-                if multipliers and intervals and len(multipliers) == len(intervals):
-                    lp.multipliers = [float(m) for m in multipliers]
-                    lp.intervals = [float(i) for i in intervals]
-            except Exception:
-                # Keep pattern-only config if mapping fails; downstream defaults apply.
-                pass
+            duration_minutes = max(1, int(config.simulation.duration))
+            pattern_cfg = get_load_pattern_config(load_pattern, duration_minutes)
+            lp.multipliers = [float(m) for m in pattern_cfg["task_rate_multiplier"]]
+            lp.intervals = [float(i) for i in pattern_cfg["intervals"]]
 
         config.loadPattern = lp
 
@@ -2063,10 +2135,13 @@ class ConfigAdapter:
             },
             "placement": ConfigAdapter._placement_dict(config.placement),
             "network": {
-                name: {
-                    key: value for key, value in asdict(nc).items() if value is not None
-                }
-                for name, nc in config.network.items()
+                **{
+                    name: {
+                        key: value for key, value in asdict(nc).items() if value is not None
+                    }
+                    for name, nc in config.network.items()
+                },
+                "energy": asdict(config.networkEnergy),
             },
             "economics": asdict(config.economics),
             "decision": asdict(config.decision),
@@ -2121,6 +2196,7 @@ class ConfigAdapter:
                 "mode": config.execution.mode,
                 "train": config.execution.train,
                 "iterations": config.execution.iterations,
+                "forcedDestinationTier": config.execution.forcedDestinationTier,
             },
             "paths": {
                 "outputFolder": config.paths.outputFolder,
@@ -2260,6 +2336,8 @@ class ConfigAdapter:
         result["greedy_config"] = {
             "lowThreshold": config.pricing.greedy.lowThreshold,
             "highThreshold": config.pricing.greedy.highThreshold,
+            "minimumPrice": config.pricing.greedy.minimumPrice,
+            "maximumPrice": config.pricing.greedy.maximumPrice,
         }
 
         # Stackelberg config
@@ -2343,7 +2421,6 @@ class ConfigAdapter:
                 LOAD_PROPORTIONAL,
                 LYAPUNOV,
                 FIXED,
-                STANDARD_STACKELBERG,
             ]
             if pricing_model not in valid_models:
                 return (
@@ -2378,6 +2455,41 @@ class ConfigAdapter:
                 and parsed.simulation.evaluationSeed < 0
             ):
                 return False, "Evaluation seed must be non-negative"
+            if pricing_model == DDPG and str(parsed.execution.mode).strip().lower() == "both":
+                # The container trains round r with seed + r - 1.
+                first_seed = parsed.simulation.seed
+                last_seed = first_seed + max(1, int(parsed.execution.iterations)) - 1
+                eval_seed = (
+                    parsed.simulation.evaluationSeed
+                    if parsed.simulation.evaluationSeed is not None
+                    else first_seed + 100
+                )
+                if first_seed <= eval_seed <= last_seed:
+                    return (
+                        False,
+                        f"Evaluation seed {eval_seed} is one of the DDPG training seeds "
+                        f"{first_seed}..{last_seed}; set evaluation_seed outside this range",
+                    )
+            if parsed.pricing.greedy is not None:
+                greedy = parsed.pricing.greedy
+                if (
+                    not math.isfinite(greedy.lowThreshold)
+                    or not math.isfinite(greedy.highThreshold)
+                    or not (0.0 <= greedy.lowThreshold <= greedy.highThreshold <= 1.0)
+                ):
+                    return (
+                        False,
+                        "Load-Proportional thresholds must be finite with 0 <= lowThreshold <= highThreshold <= 1",
+                    )
+                if (
+                    not math.isfinite(greedy.minimumPrice)
+                    or not math.isfinite(greedy.maximumPrice)
+                    or not (0.0 <= greedy.minimumPrice <= greedy.maximumPrice <= 1.0)
+                ):
+                    return (
+                        False,
+                        "Load-Proportional prices must be finite with 0 <= minimumPrice <= maximumPrice <= 1",
+                    )
             if cloud.count < 0:
                 return False, "Cloud count must be non-negative"
             if min(cloud.cores, cloud.mips, cloud.ram, cloud.storage) <= 0:
@@ -2719,6 +2831,12 @@ class ConfigAdapter:
 
         # Build ordered list of server coords in iteration order so that we can
         # assign sequential server indices reliably.
+        if server_classes is not None and len(server_classes) != n_servers:
+            raise ValueError(
+                f"Server class sequence has {len(server_classes)} entries for "
+                f"{n_servers} servers"
+            )
+
         server_set = set(servers)
         server_order: List[Tuple[float, float]] = [c for c in coords if c in server_set]
         server_rank: Dict[Tuple[float, float], int] = {
@@ -2726,8 +2844,6 @@ class ConfigAdapter:
         }
 
         coord_to_id: Dict[Tuple[float, float], str] = {}
-        server_class_idx = 0
-
         for i, coord in enumerate(coords):
             is_server = coord in server_set
             node_type = "SERVER" if is_server else "AP"
@@ -2737,12 +2853,7 @@ class ConfigAdapter:
                 node_id = f"server-{s_idx}"
 
                 # Assign server class
-                server_class = None
-                if server_classes:
-                    server_class = server_classes[
-                        server_class_idx % len(server_classes)
-                    ]
-                server_class_idx += 1 if is_server else 0
+                server_class = server_classes[s_idx] if server_classes else None
 
                 # --- topology-aware cluster / head logic ---
                 if topology in ("C", "CENTRALIZED"):

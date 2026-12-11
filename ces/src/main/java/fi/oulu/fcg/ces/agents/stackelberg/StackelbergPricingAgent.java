@@ -43,7 +43,8 @@ import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
  * online with sliding-window ridge regression (L2 penalty on slope coefficients
  * only). The regression operates on the per-node average queue length in tasks
  * (so β₁ absorbs the unit conversion); the congestion term γ·q/μ separately uses
- * the cluster-wide queue in MI to keep cost units consistent with D and μ.
+ * the cluster-wide queue in MI, as measured by the node, to keep cost units
+ * consistent with D and μ.
  *
  * @author Nam Do
  * @see PricingAgent
@@ -74,17 +75,20 @@ public class StackelbergPricingAgent extends PricingAgent {
     /** Minimum observations before using OLS (cold-start otherwise) */
     private static final int MIN_OBSERVATIONS = 10;
 
-    /** Default price sensitivity used before OLS converges */
-    private static final double DEFAULT_ELASTICITY = 0.01;
-
     /** Minimum demand intercept to prevent numerical instability */
     private static final double MIN_INTERCEPT = 0.1;
 
-    /** Minimum price sensitivity to prevent division by near-zero */
-    private static final double MIN_ELASTICITY = 0.001;
+    /** Price-sensitivity floor as a fraction of the default sensitivity */
+    private static final double MIN_ELASTICITY_RATIO = 1e-3;
 
     /** Regularization coefficient λ for ridge regression on slope coefficients */
     private static final double REGULARIZATION_LAMBDA = 0.01;
+
+    /** Smallest price spread treated as price variation */
+    private static final double PRICE_SPREAD_EPSILON = 1e-6;
+
+    /** Smallest demand spread (MI) treated as demand variation */
+    private static final double DEMAND_SPREAD_EPSILON = 1e-6;
 
     /** Minimum price floor */
     private static final float MIN_PRICE_FLOOR = 0.0f;
@@ -98,6 +102,13 @@ public class StackelbergPricingAgent extends PricingAgent {
     /** History of cluster-wide queue length observations (MI) */
     private final Deque<Double> queueHistory;
 
+    /**
+     * Whether the window cannot reveal the price response: every price is the same,
+     * or every demand is the same (for example zero demand above the choke price).
+     * The next price is then a seeded exploration draw.
+     */
+    private boolean priceResponseUnobservable;
+
     /** Current estimated demand intercept coefficient β₀ */
     private double estBeta0;
 
@@ -109,6 +120,15 @@ public class StackelbergPricingAgent extends PricingAgent {
 
     /** Default demand intercept used before OLS converges */
     private double defaultIntercept;
+
+    /**
+     * Default price sensitivity b₀ (MI per unit price) used before the first valid
+     * fit: demand falls from the default intercept to zero at {@code maxPrice}.
+     */
+    private double defaultElasticity;
+
+    /** Price-sensitivity floor (MI per unit price), scaled with capacity */
+    private double minElasticity;
 
     /** Scale factor applied to queue length in state representation */
     private float queueScale;
@@ -129,10 +149,6 @@ public class StackelbergPricingAgent extends PricingAgent {
     private static int pendingClusterSize = 1;
     private static double pendingEnergyCostPerMi = 0.0;
     private static double pendingGamma = 0.0;
-
-    /** Cold-start exploration parameters */
-    private static final double COLD_START_PPREF = 0.01;
-    private static final double COLD_START_CEILING_MULTIPLE = 3.0;
 
     /**
      * Set the server configuration before instantiation (full form with γ).
@@ -214,6 +230,8 @@ public class StackelbergPricingAgent extends PricingAgent {
 
         this.serviceRate = this.serverCapacity * this.slotDurationSeconds;
         this.defaultIntercept = 0.7 * this.serviceRate;
+        this.defaultElasticity = this.defaultIntercept / (maxPrice > 0.0f ? maxPrice : 1.0);
+        this.minElasticity = Math.max(1e-9, MIN_ELASTICITY_RATIO * this.defaultElasticity);
 
         this.priceHistory = new ArrayDeque<>();
         this.demandHistory = new ArrayDeque<>();
@@ -221,7 +239,7 @@ public class StackelbergPricingAgent extends PricingAgent {
 
         this.estBeta0 = this.defaultIntercept;
         this.estBeta1 = 0.0;
-        this.estBeta2 = -DEFAULT_ELASTICITY;
+        this.estBeta2 = -this.defaultElasticity;
 
         System.out.println("StackelbergPricingAgent initialized for " + serverName
                 + " | capacity=" + this.serverCapacity
@@ -253,20 +271,40 @@ public class StackelbergPricingAgent extends PricingAgent {
         return actFromScaledQueue(scaledQueue);
     }
 
+    /**
+     * Computes the optimal price with the congestion term γ·q/μ evaluated on the
+     * cluster's queued work as measured by the node.
+     *
+     * @param state          Current state observation
+     * @param clusterQueueMi Total length (MI) of the tasks queued in the priced cluster
+     * @return Optimal price clipped to {@code [minPrice, maxPrice]}
+     */
+    public float act(float[] state, double clusterQueueMi) {
+        float scaledQueue = state != null && state.length > 0 ? state[0] : 0f;
+        double safeQueueMi = Double.isFinite(clusterQueueMi) ? Math.max(0.0, clusterQueueMi) : 0.0;
+        return actFromScaledQueue(scaledQueue, safeQueueMi);
+    }
+
     private float actFromScaledQueue(float scaledQueue) {
-        double avgQueueTasks = (queueScale > 0) ? scaledQueue / queueScale : scaledQueue;
+        return actFromScaledQueue(scaledQueue, toClusterQueueMi(toAvgQueueTasks(scaledQueue)));
+    }
+
+    private double toAvgQueueTasks(float scaledQueue) {
+        return (queueScale > 0) ? scaledQueue / queueScale : scaledQueue;
+    }
+
+    private float actFromScaledQueue(float scaledQueue, double queueMi) {
+        double avgQueueTasks = toAvgQueueTasks(scaledQueue);
 
         if (priceHistory.size() < MIN_OBSERVATIONS) {
             return coldStartPrice();
         }
+        if (priceResponseUnobservable) {
+            return explorationPrice();
+        }
 
         double a_q = getQueueDependentIntercept(avgQueueTasks);
         double b = getPriceElasticity();
-        if (b < MIN_ELASTICITY) {
-            b = MIN_ELASTICITY;
-        }
-
-        double queueMi = toClusterQueueMi(avgQueueTasks);
 
         double mu = Math.max(1e-9, this.serviceRate);
         double gbOverMu = this.gamma * b / mu;
@@ -336,14 +374,10 @@ public class StackelbergPricingAgent extends PricingAgent {
             return;
         }
 
-        double minP = Double.MAX_VALUE;
-        double maxP = -Double.MAX_VALUE;
-        for (double p : priceHistory) {
-            if (p < minP) minP = p;
-            if (p > maxP) maxP = p;
-        }
-        if (maxP - minP < 1e-6) {
-            return; // collinearity guard – keep previous estimates
+        priceResponseUnobservable = spread(priceHistory) < PRICE_SPREAD_EPSILON
+                || spread(demandHistory) < DEMAND_SPREAD_EPSILON;
+        if (priceResponseUnobservable) {
+            return; // keep previous estimates and re-explore
         }
 
         double[] y = new double[n];
@@ -382,11 +416,24 @@ public class StackelbergPricingAgent extends PricingAgent {
         }
 
         double[] beta = solve3x3(XtX, Xty);
-        if (beta != null) {
+        // A singular fit, or demand that does not fall with price, has no interior
+        // optimum; keep the last valid estimates (initially the defaults).
+        if (beta != null && Double.isFinite(beta[0]) && Double.isFinite(beta[1])
+                && Double.isFinite(beta[2]) && beta[2] < 0.0) {
             this.estBeta0 = beta[0];
             this.estBeta1 = beta[1];
             this.estBeta2 = beta[2];
         }
+    }
+
+    private static double spread(Deque<Double> values) {
+        double min = Double.MAX_VALUE;
+        double max = -Double.MAX_VALUE;
+        for (double v : values) {
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+        }
+        return max - min;
     }
 
     /** a(q) = β₀ + β₁·q, floored at MIN_INTERCEPT. q is in whatever unit was recorded. */
@@ -395,16 +442,17 @@ public class StackelbergPricingAgent extends PricingAgent {
         return Math.max(MIN_INTERCEPT, a_q);
     }
 
-    /** b = −β₂, floored at MIN_ELASTICITY. */
+    /** b = −β₂, floored at the capacity-scaled minimum elasticity. */
     private double getPriceElasticity() {
         double b = -estBeta2;
-        return Math.max(MIN_ELASTICITY, b);
+        return Math.max(this.minElasticity, b);
     }
 
     /**
      * Converts per-node average queue length (in tasks) to a cluster-wide
-     * queue length in MI. Falls back to a task length of 2000 MI if no
-     * application table is configured (matches Lyapunov agent behaviour).
+     * queue length in MI for callers that do not supply the queued MI. Uses the
+     * first application's task length, or 2000 MI if no application table is
+     * configured (matches Lyapunov agent behaviour).
      */
     private double toClusterQueueMi(double avgQueueTasks) {
         double taskLengthMi = lookupTaskLengthMi();
@@ -440,22 +488,36 @@ public class StackelbergPricingAgent extends PricingAgent {
     }
 
     /**
-     * Cold-start exploration price. Ramps linearly from a low price (marginal cost
-     * or {@code minPrice}) to a high price ({@code 3 · p_pref}) over the first
-     * {@code MIN_OBSERVATIONS} slots so the OLS sees price variance.
+     * Cold-start exploration price. Ramps linearly from the marginal cost (or
+     * {@code minPrice}, whichever is higher) to {@code maxPrice} over the first
+     * {@code MIN_OBSERVATIONS} slots so the OLS sees the configured price range.
+     * When the marginal cost reaches {@code maxPrice} the ramp starts at
+     * {@code minPrice}.
      */
     private float coldStartPrice() {
         int step = priceHistory.size();
-        double pLow = Math.max(minPrice, (float) marginalCost);
-        double pHigh = Math.min(maxPrice, COLD_START_CEILING_MULTIPLE * COLD_START_PPREF);
-
-        if (pHigh <= pLow) {
-            pHigh = Math.min(maxPrice, pLow + COLD_START_PPREF);
-        }
-
+        double pLow = explorationLow();
         double fraction = (MIN_OBSERVATIONS > 1) ? (double) step / (MIN_OBSERVATIONS - 1) : 0.5;
-        double price = pLow + fraction * (pHigh - pLow);
+        double price = pLow + fraction * (maxPrice - pLow);
         return (float) Math.max(minPrice, Math.min(maxPrice, price));
+    }
+
+    /**
+     * Re-exploration price used when the window cannot reveal the price response:
+     * a uniform draw over the cold-start range from the agent's seeded
+     * random stream, so runs with the same seed stay reproducible.
+     */
+    private float explorationPrice() {
+        double pLow = explorationLow();
+        double price = pLow + this.random.nextDouble() * (maxPrice - pLow);
+        return (float) Math.max(minPrice, Math.min(maxPrice, price));
+    }
+
+    /** Lower end of the exploration range: max(minPrice, k), or minPrice when k reaches maxPrice. */
+    private double explorationLow() {
+        double safeMarginal = Double.isFinite(marginalCost) ? marginalCost : minPrice;
+        double pLow = Math.min(maxPrice, Math.max(minPrice, (float) safeMarginal));
+        return maxPrice - pLow < PRICE_SPREAD_EPSILON ? minPrice : pLow;
     }
 
     private static double determinant3x3(double[][] M) {

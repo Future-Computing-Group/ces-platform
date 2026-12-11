@@ -39,6 +39,21 @@ def test_network_model_requires_boolean(invalid):
         )
 
 
+@pytest.mark.parametrize("infrastructure", [None, {"serverCount": 2}])
+def test_json_topology_follows_the_declared_orchestration_algorithm(infrastructure):
+    data = {
+        "version": "1.0",
+        "simulation": {},
+        "orchestration": {"architectures": ["EDGE_ONLY"], "algorithms": ["HYBRID"]},
+    }
+    if infrastructure is not None:
+        data["infrastructure"] = infrastructure
+    config = ConfigAdapter.from_dict(data)
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["infrastructure"]["topology"] == "H"
+    assert java["orchestration"]["algorithms"] == ["HYBRID"]
+
+
 def test_network_model_defaults_to_serialization():
     config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {}})
     assert config.simulation.realisticNetworkModel is True
@@ -354,6 +369,33 @@ def test_evaluation_seed_is_explicit_and_defaults_to_common_offset():
     assert explicit_json["simulation"]["evaluationSeed"] == 900
 
 
+@pytest.mark.parametrize(
+    "request_fields,valid",
+    [
+        ({}, False),
+        ({"evaluation_seed": 191}, False),
+        ({"evaluation_seed": 192}, True),
+        ({"execution_mode": "train"}, True),
+        ({"execution_mode": "eval"}, True),
+        ({"pricing_model": "Lyapunov"}, True),
+        ({"iterations": 100}, True),
+    ],
+)
+def test_ddpg_evaluation_seed_must_lie_outside_training_seeds(request_fields, valid):
+    # 150 training rounds use seeds 42..191; the default evaluation seed is 142.
+    request = {
+        "seed": 42,
+        "iterations": 150,
+        "execution_mode": "both",
+        "pricing_model": "DDPG",
+        **request_fields,
+    }
+    ok, message = ConfigAdapter.validate(request)
+    assert ok is valid, message
+    if not valid:
+        assert "training seeds" in message
+
+
 def test_device_classes_parsing():
     """Test parsing of edge device classes in JSON format."""
     data = {
@@ -383,6 +425,99 @@ def test_device_classes_parsing():
     assert config.infrastructure.deviceClasses["smartphone"].mips == 6000
     assert config.infrastructure.deviceClasses["tablet"].percentage == 50
     assert config.infrastructure.deviceClasses["tablet"].mobility is True
+
+
+_SENSOR_CLASS = {
+    "percentage": 100,
+    "cores": 2,
+    "mips": 1200,
+    "ram": 1024,
+    "storage": 8000,
+    "battery": True,
+    "batteryCapacity": 10,
+    "idleConsumption": 0.5,
+    "maxConsumption": 2.5,
+    "mobility": False,
+    "speed": 0,
+}
+
+
+def test_frontend_device_classes_replace_defaults_in_java_json():
+    """A custom device mix replaces the four default classes instead of joining them."""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    response = TestClient(app).post(
+        "/api/config/generate",
+        json={
+            "topology": "C",
+            "server_count": 6,
+            "seed": 42,
+            "device_classes": {"sensor": dict(_SENSOR_CLASS)},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    device_classes = response.json()["config"]["infrastructure"]["deviceClasses"]
+    assert set(device_classes) == {"sensor"}
+    assert device_classes["sensor"]["percentage"] == 100
+    assert device_classes["sensor"]["mips"] == 1200
+
+
+@pytest.mark.parametrize("key", ["device_classes", "deviceClasses"])
+def test_legacy_device_classes_replace_defaults(key):
+    config = ConfigAdapter.from_dict({key: {"sensor": dict(_SENSOR_CLASS)}})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert set(java["infrastructure"]["deviceClasses"]) == {"sensor"}
+
+
+def test_json_device_classes_replace_defaults():
+    config = ConfigAdapter.from_dict(
+        {
+            "version": "1.0",
+            "simulation": {},
+            "infrastructure": {"deviceClasses": {"sensor": dict(_SENSOR_CLASS)}},
+        }
+    )
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert set(java["infrastructure"]["deviceClasses"]) == {"sensor"}
+
+
+@pytest.mark.parametrize(
+    "percentages",
+    [[50, 40], [33.5, 66.5], [True, 99]],
+    ids=["sum-not-100", "fractional", "boolean"],
+)
+@pytest.mark.parametrize("json_format", [False, True])
+def test_device_class_percentages_must_be_integers_summing_to_100(
+    percentages, json_format
+):
+    classes = {
+        f"class{i}": {**_SENSOR_CLASS, "percentage": pct}
+        for i, pct in enumerate(percentages)
+    }
+    data = (
+        {"version": "1.0", "simulation": {}, "infrastructure": {"deviceClasses": classes}}
+        if json_format
+        else {"device_classes": classes}
+    )
+    with pytest.raises(ValueError, match="device class percentage"):
+        ConfigAdapter.from_dict(data)
+
+
+def test_integral_float_device_class_percentages_are_emitted_as_integers():
+    classes = {
+        "a": {**_SENSOR_CLASS, "percentage": 30.0},
+        "b": {**_SENSOR_CLASS, "percentage": 70.0},
+    }
+    java = json.loads(
+        ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict({"device_classes": classes}))
+    )
+    assert [c["percentage"] for c in java["infrastructure"]["deviceClasses"].values()] == [30, 70]
+    assert all(
+        type(c["percentage"]) is int
+        for c in java["infrastructure"]["deviceClasses"].values()
+    )
 
 
 @pytest.mark.parametrize("heterogeneous", [False, True])
@@ -703,6 +838,12 @@ def test_validation_logic():
     assert is_valid is False
     assert "pricing model" in msg
 
+    # Standard Stackelberg has no agent of its own and is not a valid model
+    no_agent_pricing = {**valid_data, "pricing_model": "STANDARD_STACKELBERG"}
+    is_valid, msg = ConfigAdapter.validate(no_agent_pricing)
+    assert is_valid is False
+    assert "pricing model" in msg
+
 
 def test_ddpg_validation_defaults_match_java_baseline():
     """Validation defaults should not drift from the Java/config-adapter DDPG baseline."""
@@ -865,6 +1006,29 @@ class TestPricingModelPreservation:
         assert java_json["pricing"]["greedy"]["highThreshold"] == 0.8
         assert java_json["pricing"]["greedy"]["lowThreshold"] == 0.2
 
+    def test_greedy_price_bounds_reach_java_json(self) -> None:
+        """The Load-Proportional price range is configurable; the minimum defaults to 0.30."""
+        data = {
+            "topology": "C",
+            "server_count": 20,
+            "pricing_model": "Greedy",
+            "greedy_config": {"minimumPrice": 0.0, "maximumPrice": 0.9},
+        }
+        java_json = json.loads(ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict(data)))
+        assert java_json["pricing"]["greedy"]["minimumPrice"] == 0.0
+        assert java_json["pricing"]["greedy"]["maximumPrice"] == 0.9
+
+        data["greedy_config"] = {"lowThreshold": 0.2}
+        java_json = json.loads(ConfigAdapter.to_json_for_java(ConfigAdapter.from_dict(data)))
+        assert java_json["pricing"]["greedy"]["minimumPrice"] == 0.30
+        assert java_json["pricing"]["greedy"]["maximumPrice"] == 1.0
+
+        nested = ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {}, "pricing": {"model": "Greedy", "greedy": {"minimumPrice": 0.1}}}
+        )
+        assert nested.pricing.greedy.minimumPrice == 0.1
+        assert ConfigAdapter.to_legacy_dict(nested)["greedy_config"]["minimumPrice"] == 0.1
+
     def test_lyapunov_model_in_java_json(self):
         """Lyapunov pricing model must appear in Java JSON output."""
         data = {
@@ -1000,3 +1164,88 @@ def test_resource_profile_and_v3_trace_survive_adapter():
 def test_invalid_cpu_profile_rejected(profile):
     with pytest.raises(ValueError):
         ServerSpec(cores=2, cpuSharing=profile)
+
+
+NETWORK_ENERGY_KEYS = (
+    "wanWhPerBit", "manWhPerBit", "ethernetWhPerBit",
+    "wifiDeviceTransmissionWhPerBit", "wifiDeviceReceptionWhPerBit",
+    "wifiAccessPointTransmissionWhPerBit", "wifiAccessPointReceptionWhPerBit",
+    "cellularDeviceTransmissionWhPerBit", "cellularDeviceReceptionWhPerBit",
+    "cellularBaseStationUplinkWhPerBit", "cellularBaseStationDownlinkWhPerBit",
+)
+
+
+def test_network_energy_is_recorded_as_explicit_zero_by_default():
+    config = ConfigAdapter.from_dict({"version": "1.0", "simulation": {}})
+    energy = json.loads(ConfigAdapter.to_json_for_java(config))["network"]["energy"]
+    assert energy == {key: 0.0 for key in NETWORK_ENERGY_KEYS}
+
+
+def test_network_energy_survives_resolved_configuration():
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {}, "network": {"energy": {"wanWhPerBit": 2e-9}}}
+    )
+    energy = json.loads(ConfigAdapter.to_json_for_java(config))["network"]["energy"]
+    assert energy["wanWhPerBit"] == 2e-9
+    assert all(energy[key] == 0.0 for key in NETWORK_ENERGY_KEYS if key != "wanWhPerBit")
+
+
+@pytest.mark.parametrize(
+    "energy",
+    [{"wanWhPerBit": -1e-9}, {"wanWhPerBit": float("inf")}, {"wanWhPerBit": "high"}, {"wan": 1e-9}],
+)
+def test_invalid_network_energy_fails_before_execution(energy):
+    with pytest.raises(ValueError, match="network.energy"):
+        ConfigAdapter.from_dict(
+            {"version": "1.0", "simulation": {}, "network": {"energy": energy}}
+        )
+
+
+def test_topology_server_classes_must_cover_every_server_exactly():
+    config = SimConfig()
+    servers = [(0.0, 0.0), (10.0, 0.0)]
+    with pytest.raises(ValueError, match="2 servers"):
+        ConfigAdapter.from_topology_data(
+            config, coords=servers, servers=servers, connections=[],
+            server_classes=["A", "B", "C"],
+        )
+
+
+def test_forced_destination_tier_reaches_java_configuration():
+    config = ConfigAdapter.from_dict({"forced_destination_tier": "CLOUD"})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["execution"]["forcedDestinationTier"] == "CLOUD"
+
+    resolved = ConfigAdapter.from_dict(java)
+    assert resolved.execution.forcedDestinationTier == "CLOUD"
+
+
+def test_unknown_load_pattern_is_rejected():
+    with pytest.raises(ValueError, match="bursty"):
+        ConfigAdapter.from_dict({"load_pattern": "bursty"})
+
+
+def test_named_load_pattern_is_materialised():
+    config = ConfigAdapter.from_dict({"load_pattern": "Burst", "duration": 10})
+    java = json.loads(ConfigAdapter.to_json_for_java(config))
+    assert java["loadPattern"]["pattern"] == "burst"
+    assert len(java["loadPattern"]["multipliers"]) == len(java["loadPattern"]["intervals"]) > 1
+    assert sum(java["loadPattern"]["intervals"]) == pytest.approx(600)
+
+
+def test_json_format_null_device_classes_keeps_defaults():
+    config = ConfigAdapter.from_dict(
+        {"version": "1.0", "simulation": {}, "infrastructure": {"deviceClasses": None}}
+    )
+    assert config.infrastructure.deviceClasses
+
+
+def test_load_proportional_inverted_price_range_is_rejected():
+    ok, message = ConfigAdapter.validate(
+        {
+            "pricing_model": "Load-Proportional",
+            "greedy_config": {"minimumPrice": 0.8, "maximumPrice": 0.2},
+        }
+    )
+    assert ok is False
+    assert "minimumPrice" in message

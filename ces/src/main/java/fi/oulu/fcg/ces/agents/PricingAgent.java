@@ -49,20 +49,19 @@ public abstract class PricingAgent {
 	 */
 	protected String directory;
 
-	// Copying the hyperparameters from CesSimulationParameters (mainly to
-	// simplify / shorten references to them)
-	// Note that all pricing agents get the same hyperparameters
-	protected static String modelFolder = CesSimulationParameters.modelFolder;
-	protected static boolean train = CesSimulationParameters.train;
-	protected static int replayBufferSize = CesSimulationParameters.replayBufferSize;
-	protected static int batchSize = CesSimulationParameters.batchSize;
-	protected static float discountFactor = CesSimulationParameters.discountFactor;
-	protected static float learningRateActor = CesSimulationParameters.learningRateActor;
-	protected static float learningRateCritic = CesSimulationParameters.learningRateCritic;
-	protected static float tau = CesSimulationParameters.tau;
-	protected static float modelUpdates = CesSimulationParameters.modelUpdates;
-	protected static float noiseSD = CesSimulationParameters.noiseSD;
-	protected static float noiseDecay = CesSimulationParameters.noiseDecay;
+	// Hyperparameters copied from CesSimulationParameters when the agent is
+	// constructed, so every agent uses the configuration loaded for its own run
+	protected final String modelFolder;
+	protected final boolean train;
+	protected final int replayBufferSize;
+	protected final int batchSize;
+	protected final float discountFactor;
+	protected final float learningRateActor;
+	protected final float learningRateCritic;
+	protected final float tau;
+	protected final float modelUpdates;
+	protected final float noiseSD;
+	protected final float noiseDecay;
 
 	/**
 	 * Initialize a pricing agent.
@@ -77,6 +76,17 @@ public abstract class PricingAgent {
 	 */
 	public PricingAgent(String serverName, int stateSpaceDim, float minPrice, float maxPrice,
 			SimulationManager simulationManager) {
+		this.modelFolder = CesSimulationParameters.modelFolder;
+		this.train = CesSimulationParameters.train;
+		this.replayBufferSize = CesSimulationParameters.replayBufferSize;
+		this.batchSize = CesSimulationParameters.batchSize;
+		this.discountFactor = CesSimulationParameters.discountFactor;
+		this.learningRateActor = CesSimulationParameters.learningRateActor;
+		this.learningRateCritic = CesSimulationParameters.learningRateCritic;
+		this.tau = CesSimulationParameters.tau;
+		this.modelUpdates = CesSimulationParameters.modelUpdates;
+		this.noiseSD = CesSimulationParameters.noiseSD;
+		this.noiseDecay = CesSimulationParameters.noiseDecay;
 		this.serverName = serverName;
 		this.stateSpaceDim = stateSpaceDim;
 		this.minPrice = minPrice;

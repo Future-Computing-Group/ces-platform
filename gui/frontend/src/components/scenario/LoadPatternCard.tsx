@@ -11,12 +11,9 @@ type Point = { time: string; val: number };
 export const LOAD_PATTERN_OPTIONS: Array<{ value: string; label: string }> = [
     { value: 'steady', label: 'Steady (constant)' },
     { value: 'ramp_up', label: 'Ramp up' },
-    { value: 'ramp_down', label: 'Ramp down' },
     { value: 'burst', label: 'Temporal bursts' },
     { value: 'sustained_overload', label: 'Sustained overload' },
-    { value: 'sawtooth', label: 'Sawtooth' },
     { value: 'peak_hours', label: 'Peak hours' },
-    { value: 'random', label: 'Stochastic' },
 ];
 
 /** Relative load multiplier over the run, used only for the preview chart. */
@@ -24,8 +21,6 @@ export function getPatternPreviewData(pattern: string): Point[] {
     switch (pattern) {
         case 'ramp_up':
             return [{ time: '0%', val: 0.25 }, { time: '25%', val: 0.5 }, { time: '50%', val: 0.75 }, { time: '100%', val: 1.0 }];
-        case 'ramp_down':
-            return [{ time: '0%', val: 1.0 }, { time: '25%', val: 0.75 }, { time: '50%', val: 0.5 }, { time: '100%', val: 0.25 }];
         case 'burst':
             return [
                 { time: '0%', val: 1.0 }, { time: '20%', val: 1.0 }, { time: '21%', val: 3.0 }, { time: '40%', val: 3.0 },
@@ -37,20 +32,10 @@ export function getPatternPreviewData(pattern: string): Point[] {
                 { time: '0%', val: 1.0 }, { time: '10%', val: 1.0 }, { time: '11%', val: 3.0 },
                 { time: '90%', val: 3.0 }, { time: '91%', val: 1.0 }, { time: '100%', val: 1.0 },
             ];
-        case 'sawtooth':
-            return [
-                { time: '0%', val: 0.5 }, { time: '12.5%', val: 1.5 }, { time: '25%', val: 0.5 }, { time: '37.5%', val: 1.5 },
-                { time: '50%', val: 0.5 }, { time: '62.5%', val: 1.5 }, { time: '75%', val: 0.5 }, { time: '100%', val: 1.5 },
-            ];
         case 'peak_hours':
             return [
                 { time: '0%', val: 0.3 }, { time: '15%', val: 1.5 }, { time: '30%', val: 0.8 }, { time: '45%', val: 0.6 },
                 { time: '60%', val: 1.2 }, { time: '75%', val: 1.8 }, { time: '90%', val: 0.5 }, { time: '100%', val: 0.3 },
-            ];
-        case 'random':
-            return [
-                { time: '0%', val: 0.7 }, { time: '15%', val: 1.3 }, { time: '30%', val: 0.9 }, { time: '45%', val: 1.5 },
-                { time: '60%', val: 0.5 }, { time: '75%', val: 1.2 }, { time: '90%', val: 0.8 }, { time: '100%', val: 1.4 },
             ];
         default:
             return [{ time: '0%', val: 1.0 }, { time: '100%', val: 1.0 }];

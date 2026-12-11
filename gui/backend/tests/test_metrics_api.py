@@ -1388,3 +1388,24 @@ class TestTargetCheckEndpoint:
 # Run tests if executed directly
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_completed_profit_reads_java_server_price_logs(client, temp_output_dir):
+    """Java writes Pricelogs_<scenario>/<serverName>_log.csv, e.g. server-0_log.csv."""
+    exp_id = "exp-profit-server-logs"
+    pricelogs = os.path.join(temp_output_dir, "Pricelogs_scenario")
+    os.makedirs(pricelogs)
+    for name, profits in (("server-0", (1.0, 2.0)), ("server-1", (3.0, 4.0))):
+        with open(os.path.join(pricelogs, f"{name}_log.csv"), "w") as handle:
+            handle.write("SimTime,Profit\n")
+            handle.writelines(f"{t},{p}\n" for t, p in zip((10, 20), profits))
+    experiment = {"id": exp_id, "status": "completed", "config": {}, "output_dirs": ["x"]}
+
+    with patch("main.queue_manager.get_experiment_status", new=AsyncMock(return_value=experiment)), \
+         patch("main._resolve_latest_eval_run_dir", return_value=temp_output_dir):
+        response = client.get(f"/api/queue/{exp_id}/profit")
+
+    assert response.json() == {
+        "status": "success",
+        "data": [{"time": 10.0, "profit": 4.0}, {"time": 20.0, "profit": 10.0}],
+    }

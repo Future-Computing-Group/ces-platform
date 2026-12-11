@@ -450,3 +450,22 @@ def test_resolved_config_round_trips_through_conversion_without_location_loss() 
     assert "cli_args" not in body
     assert body["config"]["placement"] == generated["placement"]
     assert body["legacy"]["placement"] == generated["placement"]
+
+
+def test_unknown_pricing_model_is_rejected_with_422() -> None:
+    for token in ("STANDARD_STACKELBERG", "LYAPUNOVV", "Stakelberg"):
+        payload = {"topology": "C", "server_count": 2, "pricing_model": token}
+        response = client.post("/api/config/generate", json=payload)
+        assert response.status_code == 422, token
+        assert "pricing model" in response.text, token
+
+
+def test_accepted_pricing_models_are_canonicalized_in_config_request() -> None:
+    for token, expected in (
+        ("DDPG", "DDPG"),
+        ("stackelberg", "Stackelberg"),
+        ("Greedy", "Load-Proportional"),
+        ("LYAPUNOV", "Lyapunov"),
+        ("FIXED", "Fixed"),
+    ):
+        assert ConfigRequest(topology="C", server_count=2, pricing_model=token).pricing_model == expected

@@ -20,6 +20,8 @@
  **/
 package fi.oulu.fcg.ces.core.datacentersmanager;
 
+import java.util.List;
+
 import fi.oulu.fcg.ces.core.locationmanager.MobilityModel;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import fi.oulu.fcg.ces.core.simulationmanager.SimulationManager;
@@ -53,6 +55,10 @@ public abstract class LocationAwareNode extends EnergyAwareNode {
 	protected void connectWith(ComputingNode closestEdgeDataCenter) {
 		getCurrentUpLink().setDst(closestEdgeDataCenter);
 		getCurrentDownLink().setSrc(closestEdgeDataCenter);
+		if (SimulationParameters.enableOrchestrators && !isOrchestrator()
+				&& "EDGE".equals(SimulationParameters.deployOrchestrators)) {
+			this.orchestrator = closestEdgeDataCenter;
+		}
 
 		if (getCurrentWiFiLink().getDst() != ComputingNode.NULL && getMobilityModel()
 				.distanceTo(getCurrentWiFiLink().getDst()) >= SimulationParameters.edgeDataCentersRange) {
@@ -62,11 +68,20 @@ public abstract class LocationAwareNode extends EnergyAwareNode {
 
 	@Override
 	public ComputingNode getOrchestrator() {
+		if (SimulationParameters.enableOrchestrators && !isOrchestrator()
+				&& "EDGE".equals(SimulationParameters.deployOrchestrators)
+				&& getMobilityModel() != null && getMobilityModel().isMobile()) {
+			orchestrator = getMobilityModel().getClosestEdgeDataCenter();
+			return orchestrator;
+		}
 		if (orchestrator == ComputingNode.NULL && SimulationParameters.enableOrchestrators) {
 			if ("".equals(SimulationParameters.deployOrchestrators)
 					|| ("CLOUD".equals(SimulationParameters.deployOrchestrators))) {
-				orchestrator = simulationManager.getDataCentersManager().getComputingNodesGenerator().getCloudOnlyList()
-						.get(0);
+				List<ComputingNode> clouds = simulationManager.getDataCentersManager().getComputingNodesGenerator()
+						.getCloudOnlyList();
+				if (clouds.isEmpty())
+					throw new IllegalStateException("orchestration.deployment CLOUD requires a cloud node");
+				orchestrator = clouds.get(0);
 			} else if ("EDGE".equals(SimulationParameters.deployOrchestrators)) {
 				orchestrator = getMobilityModel().getClosestEdgeDataCenter();
 			} else if ("MIST".equals(SimulationParameters.deployOrchestrators)) {

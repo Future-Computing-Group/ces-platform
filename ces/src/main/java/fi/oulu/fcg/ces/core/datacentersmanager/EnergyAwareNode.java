@@ -54,10 +54,14 @@ public abstract class EnergyAwareNode extends NetworkingNode {
 		if (elapsed < 0 || !Double.isFinite(elapsed)) {
 			throw new IllegalStateException("Energy meter clock moved backwards or became nonfinite");
 		}
-		double cores = getNumberOfCPUCores();
-		double occupancy = cores > 0 ? getRunningTasksCount() / cores : 0;
-		energyModel.integrateComputeEnergy(elapsed, occupancy);
+		energyModel.integrateComputeEnergy(elapsed, activeCoreFraction());
 		lastEnergyTime = end;
+	}
+
+	/** Fraction of cores executing CPU work since the last occupancy change. */
+	protected double activeCoreFraction() {
+		double cores = getNumberOfCPUCores();
+		return cores > 0 ? Math.min(getRunningTasksCount(), cores) / cores : 0;
 	}
 
 	@Override

@@ -1,3 +1,5 @@
+import pytest
+
 from services.configuration_resolver import resolve_configuration
 
 
@@ -246,3 +248,111 @@ def test_symmetric_heterogeneity_rejects_unpaired_class_counts() -> None:
         assert "even count" in str(error)
     else:
         raise AssertionError("Unpaired class counts must fail before simulation")
+
+
+def _homogeneous_request(server_count: int) -> dict:
+    return {
+        "topology": "C",
+        "server_count": server_count,
+        "heterogeneous": False,
+        "device_count": 100,
+        "seed": 7,
+    }
+
+
+def test_homogeneous_request_without_homo_config_uses_reference_capacity() -> None:
+    # Constant aggregate capacity: 20 x 15 x 20000 = 50 x 9 x 13333.3 MI/s.
+    for server_count in (20, 50):
+        config = resolve_configuration(_homogeneous_request(server_count)).java_config
+        servers = [
+            node for node in config["infrastructure"]["nodes"] if node["type"] == "SERVER"
+        ]
+        assert len(servers) == server_count
+        assert {node["serverClass"] for node in servers} == {"baseline"}
+        assert config["workloadCalibration"]["edgeCapacityMiPerSecond"] == pytest.approx(6e6)
+
+
+def test_calibration_rejects_servers_without_capacity() -> None:
+    from services.config_adapter import SimConfig, TopologyNode
+    from services.configuration_resolver import _apply_workload_calibration
+
+    config = SimConfig()
+    config.infrastructure.nodes = [TopologyNode(id="server-0", x=0, y=0, type="SERVER")]
+    with pytest.raises(ValueError, match="unresolved compute capacity"):
+        _apply_workload_calibration(config)
+
+
+def test_reference_heterogeneous_counts_match_the_resolved_servers() -> None:
+    request = _homogeneous_request(50)
+    request["heterogeneous"] = True
+    config = resolve_configuration(request).java_config
+    servers = [
+        node["serverClass"] for node in config["infrastructure"]["nodes"]
+        if node["type"] == "SERVER"
+    ]
+    classes = config["infrastructure"]["serverClasses"]
+    assert len(servers) == 50
+    assert {name: servers.count(name) for name in classes} == {
+        name: spec["count"] for name, spec in classes.items()
+    }
+
+
+def test_heterogeneous_request_without_reference_specs_is_rejected() -> None:
+    request = _homogeneous_request(30)
+    request["heterogeneous"] = True
+    with pytest.raises(ValueError, match="hetero_configs"):
+        resolve_configuration(request)
+
+
+def test_grid_coverage_defaults_to_edge_datacentre_coverage() -> None:
+    from services.topology_generator import get_AP_locations_hex
+
+    request = _homogeneous_request(5)
+    request["edge_devices_range"] = 30
+    nodes = resolve_configuration(request).java_config["infrastructure"]["nodes"]
+    grid = [node for node in nodes if node["type"] in {"AP", "SERVER"}]
+    assert len(grid) == len(get_AP_locations_hex(1100, 1100, 48))
+
+
+@pytest.mark.parametrize(
+    ("devices", "shares", "expected"),
+    [
+        (1000, {"a": 65.4, "b": 34.6}, {"a": 654, "b": 346}),
+        # Quotas 501.5, 200.6 and 300.9: the two remaining devices go to c, then b.
+        (1003, {"a": 50, "b": 20, "c": 30}, {"a": 501, "b": 201, "c": 301}),
+    ],
+)
+def test_calibration_device_counts_use_the_simulators_largest_remainder(
+    devices: int, shares: dict[str, float], expected: dict[str, int]
+) -> None:
+    # The task generator splits the devices between applications by their usage
+    # percentages with the largest-remainder method.
+    request = _homogeneous_request(5)
+    request["device_count"] = devices
+    request["applications"] = [
+        {"name": name, "usagePercentage": share, "taskLength": 2000}
+        for name, share in shares.items()
+    ]
+    calibration = resolve_configuration(request).java_config["workloadCalibration"]
+    assert calibration["applicationDeviceCounts"] == expected
+
+
+def test_json_format_heterogeneous_infrastructure_resolves_server_classes() -> None:
+    request = {
+        "version": "2.0",
+        "simulation": {"duration": 10, "seed": 7},
+        "infrastructure": {
+            "topology": "C",
+            "serverCount": 4,
+            "heterogeneous": True,
+            "deviceCount": 40,
+            "serverClasses": {
+                "fast": {"cores": 16, "mips": 40000, "ram": 64000, "storage": 500000, "count": 2},
+                "small": {"cores": 8, "mips": 20000, "ram": 32000, "storage": 250000, "count": 2},
+            },
+        },
+    }
+    java = resolve_configuration(request).java_config
+    servers = [n for n in java["infrastructure"]["nodes"] if n["type"] == "SERVER"]
+    assert len(servers) == 4
+    assert sorted(n["serverClass"] for n in servers) == ["fast", "fast", "small", "small"]

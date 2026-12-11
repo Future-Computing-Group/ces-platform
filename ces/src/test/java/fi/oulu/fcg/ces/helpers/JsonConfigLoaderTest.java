@@ -4,8 +4,21 @@ import fi.oulu.fcg.ces.CesSimulationParameters;
 import fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import fi.oulu.fcg.ces.agents.ddpg.DdpgPricingAgent;
+import fi.oulu.fcg.ces.agents.fixed.FixedPricingAgent;
+import fi.oulu.fcg.ces.agents.greedy.LoadProportionalPricingAgent;
+import fi.oulu.fcg.ces.agents.lyapunov.LyapunovPricingAgent;
+import fi.oulu.fcg.ces.agents.stackelberg.StackelbergPricingAgent;
+import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
+import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
+import fi.oulu.fcg.ces.core.simulationengine.PureEdgeSim;
+import fi.oulu.fcg.ces.core.simulationmanager.SimLog;
+import fi.oulu.fcg.ces.defaultclasses.CesComputingNode;
+import fi.oulu.fcg.ces.defaultclasses.CesSimulationManager;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.*;
 
@@ -77,6 +90,119 @@ public class JsonConfigLoaderTest {
         assertFalse(SimulationParameters.waitForAllTasksToFinish);
         assertEquals(120.5, SimulationParameters.maxTaskDrainSeconds, 0.001);
         assertEquals(90.0 * 60.0 + 120.5, SimulationParameters.taskDrainDeadline(), 0.001);
+    }
+
+    @Test
+    public void everyLoadStartsFromTheDefaultsOfEveryLoaderField() {
+        loader.loadFromString("""
+                {
+                  "simulation": {"duration": 2, "seed": 7, "updateInterval": 2.5, "batchSize": 50,
+                                 "waitForAllTasks": true},
+                  "map": {"width": 900, "length": 800, "edgeDevicesRange": 40, "edgeDatacentersCoverage": 60},
+                  "network": {"wan": {"bandwidth": 10, "latency": 0.1}, "wifi": {"bandwidth": 20, "latency": 0.2},
+                              "cellular": {"bandwidth": 30, "latency": 0.3}, "man": {"bandwidth": 40, "latency": 0.4},
+                              "ethernet": {"bandwidth": 50, "latency": 0.5}},
+                  "infrastructure": {"serverCount": 3, "deviceCount": 7, "heterogeneous": true},
+                  "pricing": {"model": "LYAPUNOV", "lyapunov": {"v": 5, "kernelBandwidth": 2, "minObservations": 3,
+                              "ceilingFactor": 2, "windowSize": 9}},
+                  "execution": {"train": true},
+                  "paths": {"outputFolder": "out-a/", "modelFolder": "models-a/"},
+                  "logging": {"deepLogging": true, "saveLog": true, "cleanOutputFolder": true}
+                }
+                """);
+        loader.loadFromString("""
+                {"pricing": {"model": "DDPG", "ddpg": {"randomDecisionSteps": 3, "replayBufferSize": 99,
+                 "batchSize": 9, "discountFactor": 0.5, "learningRateActor": 0.1, "learningRateCritic": 0.2,
+                 "tau": 0.3, "modelUpdates": 4, "noiseSD": 0.6, "noiseDecay": 0.7}}}
+                """);
+        loader.loadFromString("{\"pricing\": {\"model\": \"LOAD_PROPORTIONAL\","
+                + "\"greedy\": {\"lowThreshold\": 0.1, \"highThreshold\": 0.2}}}");
+        loader.loadFromString("{\"pricing\": {\"model\": \"STACKELBERG\", \"stackelberg\": {\"gamma\": 3}}}");
+        loader.loadFromString("{\"pricing\": {\"model\": \"FIXED\", \"fixed\": {\"price\": 0.2}}}");
+
+        loader.loadFromString("{}");
+
+        assertFalse(CesSimulationParameters.useSeed);
+        assertEquals(0L, CesSimulationParameters.seed);
+        assertEquals(0.0, SimulationParameters.simulationDuration, 0.0);
+        assertEquals(1.0, SimulationParameters.updateInterval, 0.0);
+        assertEquals(0, SimulationParameters.batchSize);
+        assertFalse(SimulationParameters.waitForAllTasksToFinish);
+        assertEquals(2000, SimulationParameters.simulationMapWidth);
+        assertEquals(2000, SimulationParameters.simulationMapLength);
+        assertEquals(500, SimulationParameters.edgeDevicesRange);
+        assertEquals(1000, SimulationParameters.edgeDataCentersRange);
+        assertEquals(0.0, SimulationParameters.wanBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.wanLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.wifiBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.wifiLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.cellularBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.cellularLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.manBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.manLatency, 0.0);
+        assertEquals(0.0, SimulationParameters.ethernetBandwidthBitsPerSecond, 0.0);
+        assertEquals(0.0, SimulationParameters.ethernetLatency, 0.0);
+        assertEquals(0, SimulationParameters.numberOfEdgeDataCenters);
+        assertEquals(10, SimulationParameters.minNumberOfEdgeDevices);
+        assertEquals(10, SimulationParameters.maxNumberOfEdgeDevices);
+        assertFalse(CesSimulationParameters.heterogeneousConfig);
+        assertEquals(10.0f, CesSimulationParameters.lyapunovV, 0.0f);
+        assertEquals(-1.0f, CesSimulationParameters.lyapunovKernelBandwidth, 0.0f);
+        assertEquals(8, CesSimulationParameters.lyapunovMinObservations);
+        assertEquals(3.0f, CesSimulationParameters.lyapunovCeilingFactor, 0.0f);
+        assertEquals(50, CesSimulationParameters.lyapunovWindowSize);
+        assertEquals(0, CesSimulationParameters.randomDecisionSteps);
+        assertEquals(2000, CesSimulationParameters.replayBufferSize);
+        assertEquals(128, CesSimulationParameters.batchSize);
+        assertEquals(0.99f, CesSimulationParameters.discountFactor, 0.0f);
+        assertEquals(0.001f, CesSimulationParameters.learningRateActor, 0.0f);
+        assertEquals(0.001f, CesSimulationParameters.learningRateCritic, 0.0f);
+        assertEquals(0.005f, CesSimulationParameters.tau, 0.0f);
+        assertEquals(1, CesSimulationParameters.modelUpdates);
+        assertEquals(0.5f, CesSimulationParameters.noiseSD, 0.0f);
+        assertEquals(1e-6f, CesSimulationParameters.noiseDecay, 0.0f);
+        assertEquals(0.30f, CesSimulationParameters.greedyLowThreshold, 0.0f);
+        assertEquals(0.70f, CesSimulationParameters.greedyHighThreshold, 0.0f);
+        assertEquals(1.0, CesSimulationParameters.stackelbergGamma, 0.0);
+        assertEquals(0.5f, CesSimulationParameters.fixedPrice, 0.0f);
+        assertFalse(CesSimulationParameters.train);
+        assertEquals("output/", CesSimulationParameters.outputFolder);
+        assertEquals("models/", CesSimulationParameters.modelFolder);
+        assertFalse(SimulationParameters.deepLoggingEnabled);
+        assertFalse(SimulationParameters.saveLog);
+        assertFalse(SimulationParameters.cleanOutputFolder);
+        assertFalse(CesSimulationParameters.multiProviderBrokerEnabled);
+    }
+
+    @Test
+    public void simulationBatchSizeMustBePositive() {
+        for (String value : new String[] {"0", "-1"}) {
+            try {
+                loader.loadFromString("{\"simulation\":{\"batchSize\":" + value + "}}");
+                fail("Expected simulation.batchSize " + value + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("simulation.batchSize"));
+            }
+        }
+    }
+
+    @Test
+    public void emptyApplicationAndOrchestrationArraysAreRejected() {
+        String[][] cases = {
+                {"{\"applications\":[]}", "applications"},
+                {"{\"orchestration\":{\"architectures\":[],\"algorithms\":[\"CENTRALIZED\"]}}",
+                        "orchestration.architectures"},
+                {"{\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[]}}",
+                        "orchestration.algorithms"},
+        };
+        for (String[] c : cases) {
+            try {
+                loader.loadFromString(c[0]);
+                fail("Expected an empty " + c[1] + " array to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
+            }
+        }
     }
 
     @Test(expected = IllegalArgumentException.class)
@@ -279,6 +405,31 @@ public class JsonConfigLoaderTest {
     }
 
     @Test
+    public void executionIterationsOneKeepsTheFirstOrchestrationCombination() {
+        loader.loadFromString("{\"execution\":{\"iterations\":1},\"orchestration\":{"
+                + "\"architectures\":[\"EDGE_ONLY\",\"EDGE_AND_CLOUD\"],"
+                + "\"algorithms\":[\"CENTRALIZED\",\"HYBRID\"]}}");
+        assertArrayEquals(new String[] {"EDGE_ONLY"}, SimulationParameters.orchestrationArchitectures);
+        assertArrayEquals(new String[] {"CENTRALIZED"}, SimulationParameters.orchestrationAlgorithms);
+
+        loader.loadFromString("{\"orchestration\":{\"architectures\":[\"EDGE_ONLY\",\"EDGE_AND_CLOUD\"],"
+                + "\"algorithms\":[\"CENTRALIZED\"]}}");
+        assertEquals(2, SimulationParameters.orchestrationArchitectures.length);
+    }
+
+    @Test
+    public void executionIterationsOtherThanOneAreRejected() {
+        for (String value : new String[] {"0", "2"}) {
+            try {
+                loader.loadFromString("{\"execution\":{\"iterations\":" + value + "}}");
+                fail("Expected execution.iterations " + value + " to be rejected");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("execution.iterations"));
+            }
+        }
+    }
+
+    @Test
     public void testLoadInfrastructureConfig() {
         String json = "{" +
                 "  \"infrastructure\": {" +
@@ -287,7 +438,7 @@ public class JsonConfigLoaderTest {
                 "    \"deviceCount\": 1500," +
                 "    \"heterogeneous\": true," +
                 "    \"serverClasses\": {" +
-                "      \"TypeA\": { \"cores\": 16, \"mips\": 30000 }" +
+                "      \"TypeA\": { \"count\": 29, \"cores\": 16, \"mips\": 30000 }" +
                 "    }," +
                 "    \"nodes\": [ { \"id\": \"s1\", \"type\": \"SERVER\" } ]," +
                 "    \"links\": [ { \"source\": \"s1\", \"target\": \"ap1\" } ]" +
@@ -314,6 +465,110 @@ public class JsonConfigLoaderTest {
         JsonArray links = JsonConfigLoader.getLinks();
         assertNotNull(links);
         assertEquals(1, links.size());
+    }
+
+    @Test
+    public void infrastructureTopologyMustAgreeWithOrchestrationAlgorithms() {
+        loader.loadFromString("{\"infrastructure\":{\"topology\":\"H\"}}");
+        assertArrayEquals(new String[] {"HYBRID"}, SimulationParameters.orchestrationAlgorithms);
+        loader.loadFromString("{\"infrastructure\":{\"topology\":\"D\"},"
+                + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"DECENTRALIZED\"]}}");
+        assertArrayEquals(new String[] {"DECENTRALIZED"}, SimulationParameters.orchestrationAlgorithms);
+
+        String[] rejected = {
+                "{\"infrastructure\":{\"topology\":\"C\"},"
+                        + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"HYBRID\"]}}",
+                "{\"infrastructure\":{\"topology\":\"X\"}}",
+        };
+        for (String json : rejected) {
+            try {
+                loader.loadFromString(json);
+                fail("Expected the topology to be rejected: " + json);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("infrastructure.topology"));
+            }
+        }
+    }
+
+    /** Loads the configuration and generates its nodes for a scenario with the given device count. */
+    private java.util.List<fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode> generate(String json, int devices) {
+        loader.loadFromString(json);
+        CesSimulationManager manager = new CesSimulationManager(new SimLog("generator-probe", false),
+                new PureEdgeSim(), 1, 1, new Scenario(devices, 0, 0));
+        fi.oulu.fcg.ces.core.datacentersmanager.DataCentersManager centers =
+                new fi.oulu.fcg.ces.core.datacentersmanager.DataCentersManager(manager,
+                        fi.oulu.fcg.ces.core.locationmanager.DefaultMobilityModel.class, CesComputingNode.class,
+                        fi.oulu.fcg.ces.defaultclasses.CesComputingNodesGenerator.class,
+                        fi.oulu.fcg.ces.defaultclasses.CesTopologyCreator.class);
+        return centers.getComputingNodesGenerator().getAllNodesList();
+    }
+
+    private static java.util.Map<Double, Long> mipsCounts(
+            java.util.List<fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode> nodes, String type) {
+        return nodes.stream().filter(n -> n.getType().name().equals(type)).collect(
+                java.util.stream.Collectors.groupingBy(
+                        fi.oulu.fcg.ces.core.datacentersmanager.ComputingNode::getMipsPerCore,
+                        java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+    }
+
+    @Test
+    public void serverClassCountsDescribeTheWholeFleetIncludingExplicitNodes() {
+        String json = "{" + ORCHESTRATION + "\"infrastructure\":{\"serverCount\":4,"
+                + "\"serverClasses\":{\"A\":{\"count\":2,\"mips\":1000,\"cores\":1},"
+                + "\"B\":{\"count\":2,\"mips\":2000,\"cores\":1}},"
+                + "\"nodes\":[{\"id\":\"a0\",\"type\":\"SERVER\",\"x\":1,\"y\":1,\"serverClass\":\"A\"},"
+                + "{\"id\":\"b0\",\"type\":\"SERVER\",\"x\":2,\"y\":2,\"serverClass\":\"B\"}]}}";
+        assertEquals(java.util.Map.of(1000.0, 2L, 2000.0, 2L), mipsCounts(generate(json, 0), "EDGE_DATACENTER"));
+    }
+
+    @Test
+    public void deviceClassRemaindersGoToTheLargestFractions() {
+        String json = "{" + ORCHESTRATION + "\"infrastructure\":{\"deviceClasses\":{"
+                + "\"a\":{\"percentage\":20,\"mips\":100,\"mobility\":false},"
+                + "\"b\":{\"percentage\":30,\"mips\":200,\"mobility\":false},"
+                + "\"c\":{\"percentage\":50,\"mips\":300,\"mobility\":false}}}}";
+        // 7 devices: shares 1.4, 2.1 and 3.5, so the remaining device goes to c.
+        assertEquals(java.util.Map.of(100.0, 1L, 200.0, 2L, 300.0, 4L),
+                mipsCounts(generate(json, 7), "EDGE_DEVICE"));
+    }
+
+    @Test
+    public void shippedExamplesLoadAsRunnableConfigurations() throws java.io.IOException {
+        java.nio.file.Path examples = java.nio.file.Path.of("..", "examples");
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(examples)) {
+            java.util.List<java.nio.file.Path> configs = files.filter(p -> p.toString().endsWith(".json")).toList();
+            assertFalse(configs.isEmpty());
+            for (java.nio.file.Path config : configs) {
+                loader.loadFromFile(config.toString());
+                JsonConfigLoader.requireRunnable();
+            }
+        }
+    }
+
+    @Test
+    public void inconsistentServerAndDeviceClassesAreRejected() {
+        String[][] cases = {
+                {"{\"infrastructure\":{\"serverCount\":1,\"serverClasses\":{\"A\":{\"count\":1}},"
+                        + "\"nodes\":[{\"id\":\"s\",\"type\":\"SERVER\",\"serverClass\":\"Typo\"}]}}",
+                        "serverClass"},
+                {"{\"infrastructure\":{\"serverCount\":5,\"serverClasses\":{\"A\":{\"count\":2},"
+                        + "\"B\":{\"count\":2}}}}", "serverClasses"},
+                {"{\"infrastructure\":{\"serverCount\":5,\"serverClasses\":{\"A\":{\"mips\":1000}}}}",
+                        "serverClasses"},
+                {"{\"infrastructure\":{\"serverCount\":1,\"serverClasses\":{\"A\":{\"count\":1}},"
+                        + "\"nodes\":[{\"id\":\"s\",\"type\":\"SERVER\",\"serverClass\":\"A\"},"
+                        + "{\"id\":\"t\",\"type\":\"SERVER\",\"serverClass\":\"A\"}]}}", "serverClasses"},
+                {"{\"infrastructure\":{\"deviceClasses\":{\"a\":{\"percentage\":60},"
+                        + "\"b\":{\"percentage\":60}}}}", "deviceClasses"},
+        };
+        for (String[] c : cases) {
+            try {
+                loader.loadFromString(c[0]);
+                fail("Expected the classes to be rejected: " + c[0]);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(c[1]));
+            }
+        }
     }
 
     @Test
@@ -347,6 +602,74 @@ public class JsonConfigLoaderTest {
 
 		assertFalse(SimulationParameters.enableOrchestrators);
 		assertEquals("MIST", SimulationParameters.deployOrchestrators);
+	}
+
+	private static final String[] NETWORK_ENERGY_KEYS = {
+			"wanWhPerBit", "manWhPerBit", "ethernetWhPerBit",
+			"wifiDeviceTransmissionWhPerBit", "wifiDeviceReceptionWhPerBit",
+			"wifiAccessPointTransmissionWhPerBit", "wifiAccessPointReceptionWhPerBit",
+			"cellularDeviceTransmissionWhPerBit", "cellularDeviceReceptionWhPerBit",
+			"cellularBaseStationUplinkWhPerBit", "cellularBaseStationDownlinkWhPerBit"};
+
+	private static double[] networkEnergyFields() {
+		return new double[] {
+				SimulationParameters.wanWattHourPerBit, SimulationParameters.manWattHourPerBit,
+				SimulationParameters.ethernetWattHourPerBit,
+				SimulationParameters.wifiDeviceTransmissionWattHourPerBit,
+				SimulationParameters.wifiDeviceReceptionWattHourPerBit,
+				SimulationParameters.wifiAccessPointTransmissionWattHourPerBit,
+				SimulationParameters.wifiAccessPointReceptionWattHourPerBit,
+				SimulationParameters.cellularDeviceTransmissionWattHourPerBit,
+				SimulationParameters.cellularDeviceReceptionWattHourPerBit,
+				SimulationParameters.cellularBaseStationWattHourPerBitUpLink,
+				SimulationParameters.cellularBaseStationWattHourPerBitDownLink};
+	}
+
+	@Test
+	public void testNetworkEnergyCoefficientsLoadPerKeyAndResetToZero() {
+		for (int index = 0; index < NETWORK_ENERGY_KEYS.length; index++) {
+			double value = (index + 1) * 1e-9;
+			loader.loadFromString("{\"network\":{\"energy\":{\"" + NETWORK_ENERGY_KEYS[index] + "\":"
+					+ value + "}}}");
+			double[] fields = networkEnergyFields();
+			for (int other = 0; other < fields.length; other++) {
+				assertEquals(NETWORK_ENERGY_KEYS[index] + " -> field " + other, other == index ? value : 0.0,
+						fields[other], 0.0);
+			}
+		}
+		loader.loadFromString("{}");
+		for (double field : networkEnergyFields()) {
+			assertEquals(0.0, field, 0.0);
+		}
+	}
+
+	@Test
+	public void testInvalidNetworkEnergyIsRejected() {
+		for (String energy : new String[] {"{\"wanWhPerBit\":-1e-9}", "{\"wanWhPerBit\":\"high\"}",
+				"{\"wan\":1e-9}"}) {
+			try {
+				loader.loadFromString("{\"network\":{\"energy\":" + energy + "}}");
+				fail("network.energy " + energy + " was accepted");
+			} catch (IllegalArgumentException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("network.energy"));
+			}
+		}
+	}
+
+	@Test
+	public void testUnknownOrchestratorDeploymentIsRejected() {
+		for (String deployment : new String[] {"EGDE", ""}) {
+			try {
+				loader.loadFromString("{\"orchestration\":{\"deployment\":\"" + deployment + "\"}}");
+				fail("deployment '" + deployment + "' was accepted");
+			} catch (IllegalArgumentException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("orchestration.deployment"));
+			}
+		}
+		for (String deployment : new String[] {"cloud", "Edge", "MIST"}) {
+			loader.loadFromString("{\"orchestration\":{\"deployment\":\"" + deployment + "\"}}");
+			assertEquals(deployment.toUpperCase(), SimulationParameters.deployOrchestrators);
+		}
 	}
 
     @Test(expected = IllegalArgumentException.class)
@@ -415,10 +738,10 @@ public class JsonConfigLoaderTest {
 		loader.loadFromString("{" +
 				"\"providers\":[" +
 				"{\"id\":\"provider-a\",\"name\":\"Provider A\"," +
-				"\"serverCount\":2,\"controlTopology\":\"CENTRALIZED\"," +
+				"\"controlTopology\":\"CENTRALIZED\"," +
 				"\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}," +
 				"{\"id\":\"provider-b\",\"name\":\"Provider B\"," +
-				"\"serverCount\":2,\"controlTopology\":\"DECENTRALIZED\"," +
+				"\"controlTopology\":\"DECENTRALIZED\"," +
 				"\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"," +
 				"\"greedy\":{\"lowThreshold\":0.2,\"highThreshold\":0.8," +
 				"\"minimumPrice\":0.1,\"maximumPrice\":0.9}}}]," +
@@ -669,44 +992,83 @@ public class JsonConfigLoaderTest {
         assertEquals(25.0f, CesSimulationParameters.lyapunovV, 0.001f);
     }
 
+    private void assertRejected(String json, String key) {
+        try {
+            loader.loadFromString(json);
+            fail("Expected " + key + " to be rejected: " + json);
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(key));
+        }
+    }
+
     @Test
-    public void testPricingConfigSanitizesInvalidNonDlParameters() {
-        String json = "{" +
-                "  \"pricing\": {" +
-                "    \"model\": \"Load-Proportional\"," +
-                "    \"greedy\": {" +
-                "      \"lowThreshold\": 1.5," +
-                "      \"highThreshold\": -0.2" +
-                "    }" +
-                "  }" +
-                "}";
+    public void invalidPricingParametersAreRejectedInsteadOfClamped() {
+        String[][] cases = {
+                {"\"Load-Proportional\",\"greedy\":{\"lowThreshold\":1.5}", "pricing.greedy.lowThreshold"},
+                {"\"Load-Proportional\",\"greedy\":{\"highThreshold\":-0.2}", "pricing.greedy.highThreshold"},
+                {"\"Load-Proportional\",\"greedy\":{\"lowThreshold\":0.6,\"highThreshold\":0.4}",
+                        "pricing.greedy.lowThreshold"},
+                {"\"Lyapunov\",\"lyapunov\":{\"v\":-5.0}", "pricing.lyapunov.v"},
+                {"\"Lyapunov\",\"lyapunov\":{\"v\":0}", "pricing.lyapunov.v"},
+                {"\"Lyapunov\",\"lyapunov\":{\"kernelBandwidth\":0}", "pricing.lyapunov.kernelBandwidth"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":0}", "pricing.lyapunov.minObservations"},
+                {"\"Lyapunov\",\"lyapunov\":{\"ceilingFactor\":-1.0}", "pricing.lyapunov.ceilingFactor"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":8,\"windowSize\":4}",
+                        "pricing.lyapunov.windowSize"},
+                {"\"Lyapunov\",\"lyapunov\":{\"minObservations\":60}",
+                        "pricing.lyapunov.windowSize"},
+                {"\"Stackelberg\",\"stackelberg\":{\"gamma\":-1.0}", "pricing.stackelberg.gamma"},
+                {"\"DDPG\",\"ddpg\":{\"randomDecisionSteps\":-1}", "pricing.ddpg.randomDecisionSteps"},
+                {"\"DDPG\",\"ddpg\":{\"replayBufferSize\":0}", "pricing.ddpg.replayBufferSize"},
+                {"\"DDPG\",\"ddpg\":{\"batchSize\":0}", "pricing.ddpg.batchSize"},
+                {"\"DDPG\",\"ddpg\":{\"discountFactor\":1.5}", "pricing.ddpg.discountFactor"},
+                {"\"DDPG\",\"ddpg\":{\"learningRateActor\":-0.1}", "pricing.ddpg.learningRateActor"},
+                {"\"DDPG\",\"ddpg\":{\"learningRateCritic\":-0.1}", "pricing.ddpg.learningRateCritic"},
+                {"\"DDPG\",\"ddpg\":{\"tau\":2}", "pricing.ddpg.tau"},
+                {"\"DDPG\",\"ddpg\":{\"modelUpdates\":0}", "pricing.ddpg.modelUpdates"},
+                {"\"DDPG\",\"ddpg\":{\"noiseSD\":-0.5}", "pricing.ddpg.noiseSD"},
+                {"\"DDPG\",\"ddpg\":{\"noiseDecay\":-1}", "pricing.ddpg.noiseDecay"},
+        };
+        for (String[] c : cases) {
+            assertRejected("{\"pricing\":{\"model\":" + c[0] + "}}", c[1]);
+        }
+    }
 
-        loader.loadFromString(json);
+    @Test
+    public void invalidLinksArchitecturesAndProviderCountsAreRejected() {
+        assertRejected("{\"network\":{\"wan\":{\"bandwidth\":-1}}}", "network.wan.bandwidth");
+        assertRejected("{\"network\":{\"wifi\":{\"bandwidth\":0}}}", "network.wifi.bandwidth");
+        assertRejected("{\"network\":{\"man\":{\"latency\":-0.1}}}", "network.man.latency");
+        assertRejected("{\"network\":{\"cellular\":{\"latency\":-0.1}}}", "network.cellular.latency");
+        assertRejected("{\"network\":{\"ethernet\":{\"bandwidth\":-1}}}", "network.ethernet.bandwidth");
+        assertRejected("{\"orchestration\":{\"architectures\":[\"EDGE_ONLYY\"],\"algorithms\":[\"CENTRALIZED\"]}}",
+                "orchestration.architectures");
+        loader.loadFromString(providerPlacementJson("provider-b"));
+        assertRejected(providerPlacementJson("provider-b").replaceFirst("\"serverCount\":1", "\"serverCount\":5"),
+                "providers[0].serverCount");
+    }
 
-        assertTrue(CesSimulationParameters.useLoadProportional);
-        assertTrue(CesSimulationParameters.greedyLowThreshold >= 0.0f);
-        assertTrue(CesSimulationParameters.greedyHighThreshold <= 1.0f);
-        assertTrue(CesSimulationParameters.greedyLowThreshold < CesSimulationParameters.greedyHighThreshold);
-
-        json = "{" +
-                "  \"pricing\": {" +
-                "    \"model\": \"Lyapunov\"," +
-                "    \"lyapunov\": {" +
-                "      \"v\": -5.0," +
-                "      \"minObservations\": 0," +
-                "      \"ceilingFactor\": -1.0," +
-                "      \"windowSize\": 0" +
-                "    }" +
-                "  }" +
-                "}";
-
-        loader.loadFromString(json);
-
-        assertTrue(CesSimulationParameters.useLyapunov);
-        assertEquals(0.1f, CesSimulationParameters.lyapunovV, 0.001f);
-        assertEquals(1, CesSimulationParameters.lyapunovMinObservations);
-        assertEquals(0.1f, CesSimulationParameters.lyapunovCeilingFactor, 0.001f);
-        assertTrue(CesSimulationParameters.lyapunovWindowSize >= CesSimulationParameters.lyapunovMinObservations);
+    @Test
+    public void unknownLinkTypesAndEndpointsAreRejected() {
+        String base = "{" + ORCHESTRATION + "\"infrastructure\":{\"serverCount\":2,\"nodes\":["
+                + "{\"id\":\"s0\",\"type\":\"SERVER\",\"x\":1,\"y\":1},"
+                + "{\"id\":\"s1\",\"type\":\"SERVER\",\"x\":2,\"y\":2}],\"links\":[%s]}}";
+        String[][] cases = {
+                {"{\"source\":\"s0\",\"target\":\"s1\",\"type\":\"MANN\"}", "MANN"},
+                {"{\"source\":\"s0\",\"target\":\"s9\",\"type\":\"MAN\"}", "s9"},
+                {"{\"source\":\"s0\",\"type\":\"MAN\"}", "target"},
+        };
+        for (String[] c : cases) {
+            try {
+                generate(String.format(base, c[0]), 0);
+                fail("Expected the link to be rejected: " + c[0]);
+            } catch (RuntimeException e) {
+                String messages = e.getMessage() + (e.getCause() == null ? "" : " " + e.getCause().getMessage());
+                assertTrue(messages, messages.contains(c[1]));
+            }
+        }
+        assertEquals(2, generate(String.format(base,
+                "{\"source\":\"s0\",\"target\":\"s1\",\"type\":\"MAN\"}"), 0).size());
     }
 
     @Test
@@ -723,6 +1085,46 @@ public class JsonConfigLoaderTest {
         assertEquals(2, SimulationParameters.loadPatternMultipliers.length);
         assertEquals(1.5, SimulationParameters.loadPatternMultipliers[0], 0.001);
         assertEquals(60.0, SimulationParameters.loadPatternIntervals[0], 0.001);
+    }
+
+    @Test
+    public void malformedLoadPatternsAreRejected() {
+        String[] rejected = {
+                "{\"loadPattern\":{\"intervals\":[60,60],\"multipliers\":[1.0]}}",
+                "{\"loadPattern\":{\"intervals\":[],\"multipliers\":[]}}",
+                "{\"loadPattern\":{\"intervals\":[60]}}",
+                "{\"loadPattern\":{\"intervals\":[0],\"multipliers\":[1.0]}}",
+                "{\"loadPattern\":{\"intervals\":[60],\"multipliers\":[-1.0]}}",
+                "{\"loadPattern\":{\"pattern\":\"2.0:30,bad\"}}",
+                "{\"loadPattern\":{\"pattern\":\"2.0:30:5\"}}",
+        };
+        for (String json : rejected) {
+            try {
+                loader.loadFromString(json);
+                fail("Expected the load pattern to be rejected: " + json);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("loadPattern"));
+            }
+        }
+    }
+
+    private static String application(String type, String usagePercentage) {
+        return "{\"type\":\"" + type + "\",\"rate\":1.0,\"usagePercentage\":" + usagePercentage
+                + ",\"latency\":1.0,\"containerSizeMin\":0,\"containerSizeMax\":0,\"requestSizeMin\":1,"
+                + "\"requestSizeMax\":2,\"resultRatioMin\":0.1,\"resultRatioMax\":0.2,\"taskLength\":1000}";
+    }
+
+    @Test
+    public void fractionalApplicationSharesAreKept() {
+        loader.loadFromString("{\"applications\":[" + application("a", "12.5") + "," + application("b", "87.5") + "]}");
+        assertEquals(12.5, SimulationParameters.applicationList.get(0).getUsagePercentage(), 0.0);
+        assertEquals(87.5, SimulationParameters.applicationList.get(1).getUsagePercentage(), 0.0);
+        try {
+            loader.loadFromString("{\"applications\":[" + application("a", "50") + "," + application("b", "40") + "]}");
+            fail("Expected usage percentages summing to 90 to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("applications"));
+        }
     }
 
     @Test
@@ -774,9 +1176,9 @@ public class JsonConfigLoaderTest {
                 "    \"deviceCount\": 2000," +
                 "    \"heterogeneous\": true," +
                 "    \"serverClasses\": {" +
-                "      \"TypeA\": { \"cores\": 20, \"mips\": 23809 }," +
-                "      \"TypeB\": { \"cores\": 15, \"mips\": 19048 }," +
-                "      \"TypeC\": { \"cores\": 10, \"mips\": 14286 }" +
+                "      \"TypeA\": { \"count\": 30, \"cores\": 20, \"mips\": 23809 }," +
+                "      \"TypeB\": { \"count\": 40, \"cores\": 15, \"mips\": 19048 }," +
+                "      \"TypeC\": { \"count\": 30, \"cores\": 10, \"mips\": 14286 }" +
                 "    }" +
                 "  }," +
                 "  \"pricing\": {" +
@@ -874,5 +1276,154 @@ public class JsonConfigLoaderTest {
         assertTrue(CesSimulationParameters.useStackelberg);
         assertFalse(CesSimulationParameters.useLoadProportional);
         assertFalse(CesSimulationParameters.useLyapunov);
+    }
+
+    @Rule
+    public TemporaryFolder modelFolder = new TemporaryFolder();
+
+    private static final String ORCHESTRATION =
+            "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"CENTRALIZED\"]},";
+
+    @Test
+    public void eachAcceptedPricingTokenBuildsItsAgentClass() throws Exception {
+        String[][] cases = {
+                {"{\"pricing\":{\"model\":\"DDPG\"}}", DdpgPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"STACKELBERG\"}}", StackelbergPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"LYAPUNOV\"}}", LyapunovPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"}}", LoadProportionalPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"GREEDY\"}}", LoadProportionalPricingAgent.class.getName()},
+                {"{\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}", FixedPricingAgent.class.getName()},
+        };
+        boolean previousTrain = CesSimulationParameters.train;
+        String previousModelFolder = CesSimulationParameters.modelFolder;
+        try {
+            for (String[] c : cases) {
+                loader.loadFromString(c[0].replaceFirst("\\{", "{" + ORCHESTRATION));
+                CesSimulationParameters.train = true;
+                CesSimulationParameters.modelFolder = modelFolder.getRoot().getPath();
+                SimulationParameters.saveLog = false;
+                assertEquals(c[0], c[1], new AgentProbeNode().buildAgentClass().getName());
+            }
+        } finally {
+            CesSimulationParameters.train = previousTrain;
+            CesSimulationParameters.modelFolder = previousModelFolder;
+        }
+    }
+
+    @Test
+    public void greedyPriceBoundsAreConfigurableAndDefaultToTheFormerFloor() {
+        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                + "\"greedy\":{\"minimumPrice\":0.0,\"maximumPrice\":0.9}}}");
+        assertEquals(0.0f, CesSimulationParameters.greedyMinimumPrice, 0.0f);
+        assertEquals(0.9f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
+
+        loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\"}}");
+        assertEquals(0.30f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(1.0f, CesSimulationParameters.greedyMaximumPrice, 0.0f);
+
+        try {
+            loader.loadFromString("{\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                    + "\"greedy\":{\"minimumPrice\":0.8,\"maximumPrice\":0.5}}}");
+            fail("Expected minimumPrice above maximumPrice to be rejected");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("pricing.greedy"));
+        }
+    }
+
+    @Test
+    public void singleProviderLoadProportionalUsesConfiguredMinimumPrice() {
+        loader.loadFromString("{" + ORCHESTRATION + "\"pricing\":{\"model\":\"LOAD_PROPORTIONAL\","
+                + "\"greedy\":{\"minimumPrice\":0.0}}}");
+        boolean previousTrain = CesSimulationParameters.train;
+        String previousModelFolder = CesSimulationParameters.modelFolder;
+        try {
+            CesSimulationParameters.train = true;
+            CesSimulationParameters.modelFolder = modelFolder.getRoot().getPath();
+            SimulationParameters.saveLog = false;
+            AgentProbeNode node = new AgentProbeNode();
+            node.buildAgentClass();
+            assertEquals(0.0f, node.idlePrice(), 0.0f);
+        } finally {
+            CesSimulationParameters.train = previousTrain;
+            CesSimulationParameters.modelFolder = previousModelFolder;
+        }
+    }
+
+    @Test
+    public void parallelSimulationIsRefusedForAgentsConfiguredThroughSharedStatics() {
+        for (String model : new String[] {"STACKELBERG", "LYAPUNOV"}) {
+            try {
+                loader.loadFromString("{\"simulation\":{\"parallelSimulation\":true},"
+                        + "\"pricing\":{\"model\":\"" + model + "\"}}");
+                fail("Expected parallelSimulation to be refused for " + model);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("parallelSimulation"));
+            }
+        }
+        loader.loadFromString("{\"simulation\":{\"parallelSimulation\":true},"
+                + "\"pricing\":{\"model\":\"FIXED\",\"fixed\":{\"price\":0.4}}}");
+        assertTrue(SimulationParameters.parallelism_enabled);
+        loader.loadFromString("{\"simulation\":{},\"pricing\":{\"model\":\"STACKELBERG\"}}");
+        assertFalse(SimulationParameters.parallelism_enabled);
+
+        // Switching to Stackelberg/Lyapunov after loading a parallel config (as CLI flags do)
+        // must still be refused by requireRunnable().
+        loader.loadFromString("{\"simulation\":{\"batchSize\":1,\"parallelSimulation\":true},"
+                + "\"applications\":[{\"type\":\"app\",\"usagePercentage\":100,\"taskLength\":1000,"
+                + "\"rate\":1,\"latency\":5,\"containerSizeMin\":10,\"containerSizeMax\":20,"
+                + "\"requestSizeMin\":10,\"requestSizeMax\":20,\"resultRatioMin\":0.1,\"resultRatioMax\":0.2}],"
+                + "\"orchestration\":{\"architectures\":[\"EDGE_ONLY\"],\"algorithms\":[\"CENTRALIZED\"]},"
+                + "\"pricing\":{\"model\":\"DDPG\"}}");
+        CesSimulationParameters.useStackelberg = true;
+        try {
+            JsonConfigLoader.requireRunnable();
+            fail("Expected requireRunnable to refuse parallelSimulation with Stackelberg");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("parallelSimulation"));
+        } finally {
+            CesSimulationParameters.useStackelberg = false;
+            SimulationParameters.parallelism_enabled = false;
+        }
+    }
+
+    @Test
+    public void greedyPriceBoundsResetAcrossLoads() {
+        loader.loadFromString("{\"pricing\":{\"model\":\"Load-Proportional\","
+                + "\"greedy\":{\"minimumPrice\":0.15,\"maximumPrice\":0.75}}}");
+        assertEquals(0.15f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(0.75f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
+
+        loader.loadFromString("{\"pricing\":{\"model\":\"DDPG\"}}");
+        assertEquals(0.30f, CesSimulationParameters.greedyMinimumPrice, 1e-6f);
+        assertEquals(1.00f, CesSimulationParameters.greedyMaximumPrice, 1e-6f);
+    }
+
+    @Test
+    public void unknownPricingTokensAreRejectedAtParse() {
+        for (String token : new String[] {"STANDARD_STACKELBERG", "Standard Stackelberg", "LYAPUNOVV", "Stakelberg"}) {
+            try {
+                loader.loadFromString("{\"pricing\":{\"model\":\"" + token + "\"}}");
+                fail("Expected pricing.model to be rejected: " + token);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("pricing.model"));
+            }
+        }
+    }
+
+    private static final class AgentProbeNode extends CesComputingNode {
+        private AgentProbeNode() {
+            super(new CesSimulationManager(new SimLog("agent-probe", true), new PureEdgeSim(), 1, 1,
+                    new Scenario(1, 0, 0)), 1000.0, 1, 1000.0, 1000.0, 0, true);
+            setEnergyModel(new EnergyModelComputingNode(100.0, 50.0));
+        }
+
+        private Class<?> buildAgentClass() {
+            initializeAgent();
+            return this.agent.getClass();
+        }
+
+        private float idlePrice() {
+            return this.agent.act(new float[] {0.0f, 0.0f});
+        }
     }
 }

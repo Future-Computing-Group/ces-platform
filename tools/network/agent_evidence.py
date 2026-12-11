@@ -18,10 +18,18 @@ def build_agent_evidence(
     *,
     workers: int,
     exclusivity: dict[str, Any],
-    worker_cpu: int | None = None,
+    worker_cpus: list[int] | None = None,
     control_cpus: list[int] | None = None,
+    control_thread_affinity: dict[int, list[int]] | None = None,
 ) -> dict[str, Any]:
-    """Build the target-side identity returned to a physical-run controller."""
+    """Build the target-side identity returned to a physical-run controller.
+
+    ``worker_cpus`` maps worker slots to CPUs. ``control_thread_affinity`` is
+    the per-thread affinity returned by ``verify_control_threads``; passing it
+    records the control-plane pinning as verified.
+    """
+    pinned = control_cpus is not None
+    verified = pinned and bool(control_thread_affinity)
     return {
         "schema": "ces-physical-agent-evidence/v2",
         "createdAtUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -29,17 +37,21 @@ def build_agent_evidence(
         "applicationWorker": {
             "lifecycle": "persistent",
             "tasksPerChild": None,
-            "pinnedCpu": worker_cpu,
+            "pinnedCpus": list(worker_cpus) if worker_cpus is not None else None,
         },
         "controlPlane": {
-            "pinnedCpus": sorted(control_cpus) if control_cpus is not None else None,
+            "pinnedCpus": sorted(control_cpus) if pinned else None,
             "sharesWorkerCpu": (
-                worker_cpu in control_cpus
-                if worker_cpu is not None and control_cpus is not None
+                bool(set(worker_cpus) & set(control_cpus))
+                if worker_cpus is not None and pinned
                 else None
             ),
-            "pinningVerified": False if control_cpus is not None else None,
-            "actualCpuAffinity": None,
+            "pinningVerified": verified if pinned else None,
+            "actualCpuAffinity": (
+                sorted(set().union(*control_thread_affinity.values()))
+                if verified
+                else None
+            ),
         },
         "host": {
             "hostname": socket.getfqdn(),

@@ -12,7 +12,7 @@ import time
 import pytest
 
 from tools.application_payloads import execute, fixture
-from tools.network.agent_evidence import TRANSACTION_PROTOCOL
+from tools.network.agent_evidence import TRANSACTION_PROTOCOL, build_agent_evidence
 from tools.network.canonical_http_collector import CanonicalCollector, SCHEMA
 from tools.network.http_worker_pilot import (
     ResponseBudget,
@@ -86,6 +86,80 @@ def test_canonical_collector_preserves_full_payloads_and_serial_release(
         assert snapshot["active"] == 0
     finally:
         collector.close()
+
+
+def _submit_scalar(collector: CanonicalCollector, task_id: int):
+    body = fixture("scalar", 32768, task_id)
+    output = execute("scalar", body)
+    return collector.submit(
+        task_id=task_id,
+        body=body,
+        input_sha=hashlib.sha256(body).hexdigest(),
+        expected_sha=hashlib.sha256(output).hexdigest(),
+        output_bytes=len(output),
+        arrival=time.perf_counter(),
+    )
+
+
+def test_canonical_collector_admits_every_worker_and_rejections_are_not_sticky() -> (
+    None
+):
+    if (os.cpu_count() or 1) < 6:
+        pytest.skip("six CPUs required")
+    collector = CanonicalCollector("scalar", 32768, 6, max_outstanding=9)
+    try:
+        # Hold admission so that all nine requests are outstanding at once.
+        collector._notify = lambda: None  # type: ignore[method-assign]
+        futures = [_submit_scalar(collector, i) for i in range(1, 10)]
+        with pytest.raises(RuntimeError, match="capacity"):
+            _submit_scalar(collector, 10)
+        del collector._notify
+        collector._notify()
+        for future in futures:
+            future.result(timeout=20)
+        snapshot = collector.snapshot()
+        assert {row["workerSlot"] for row in snapshot["tasks"]} == set(range(6))
+        assert snapshot["status"] == "SUCCESS"
+        assert snapshot["boundedComponentRecorder"]["rejectedRequests"] == 1
+    finally:
+        collector.close()
+
+
+def test_canonical_collector_rejects_inconsistent_capacity() -> None:
+    with pytest.raises(ValueError, match="outstanding"):
+        CanonicalCollector("scalar", 32768, 2, max_outstanding=1)
+
+
+def test_agent_evidence_reports_verified_pinning() -> None:
+    exclusivity = dict(allocatedCpus=None, cpuAffinity=None)
+    pinned = build_agent_evidence(
+        workers=2,
+        exclusivity=exclusivity,
+        worker_cpus=[0, 1],
+        control_cpus=[2, 3],
+        control_thread_affinity={11: [2, 3], 12: [2, 3]},
+    )
+    assert pinned["applicationWorker"]["pinnedCpus"] == [0, 1]
+    assert pinned["controlPlane"]["sharesWorkerCpu"] is False
+    assert pinned["controlPlane"]["pinningVerified"] is True
+    assert pinned["controlPlane"]["actualCpuAffinity"] == [2, 3]
+    unverified = build_agent_evidence(
+        workers=2, exclusivity=exclusivity, worker_cpus=[0, 1], control_cpus=[1, 2]
+    )
+    assert unverified["controlPlane"]["sharesWorkerCpu"] is True
+    assert unverified["controlPlane"]["pinningVerified"] is False
+    empty_affinity = build_agent_evidence(
+        workers=2,
+        exclusivity=exclusivity,
+        worker_cpus=[0, 1],
+        control_cpus=[2, 3],
+        control_thread_affinity={},
+    )
+    assert empty_affinity["controlPlane"]["pinningVerified"] is False
+    assert empty_affinity["controlPlane"]["actualCpuAffinity"] is None
+    unpinned = build_agent_evidence(workers=2, exclusivity=exclusivity)
+    assert unpinned["applicationWorker"]["pinnedCpus"] is None
+    assert unpinned["controlPlane"]["pinningVerified"] is None
 
 
 def test_canonical_collector_rejects_bad_checksum() -> None:

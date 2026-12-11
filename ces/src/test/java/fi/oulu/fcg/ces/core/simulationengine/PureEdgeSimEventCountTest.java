@@ -66,6 +66,41 @@ public class PureEdgeSimEventCountTest {
 		assertEquals(1, simulation.getProcessedEventsCount());
 	}
 
+	@Test
+	public void stopsSameTimeEventsAfterTermination() {
+		PureEdgeSim simulation = new PureEdgeSim();
+		new TerminatingEntity(simulation);
+
+		simulation.start();
+
+		// The terminating event (tag 1) runs; the event at the same instant after it does not.
+		assertEquals(1, simulation.getProcessedEventsCount());
+	}
+
+	private static final class TerminatingEntity extends SimEntity {
+		private TerminatingEntity(PureEdgeSim simulation) {
+			super(simulation);
+		}
+
+		@Override
+		protected void startInternal() {
+			schedule(this, 1.0, 1);
+			schedule(this, 1.0, 2);
+		}
+
+		@Override
+		protected void onSimulationEnd() {
+			// No cleanup needed for this unit test entity.
+		}
+
+		@Override
+		protected void processEvent(Event event) {
+			if (event.getTag() == 1) {
+				getSimulation().terminate();
+			}
+		}
+	}
+
 	private static final class CountingEntity extends SimEntity {
 		private final boolean failFirst;
 

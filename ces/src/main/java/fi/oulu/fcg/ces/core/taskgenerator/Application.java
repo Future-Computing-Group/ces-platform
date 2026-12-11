@@ -12,7 +12,7 @@ package fi.oulu.fcg.ces.core.taskgenerator;
 public class Application {
 	protected String type;
 	protected double rate; // Poisson rate
-	protected int usagePercentage; // The percentage of devices using this application
+	protected double usagePercentage; // The percentage of devices using this application
 	protected double latency; // in seconds
 	protected long containerSizeMin; // in bits
 	protected long containerSizeMax; // in bits
@@ -22,7 +22,7 @@ public class Application {
 	protected double resultRatioMax; // ratio of request size
 	protected long taskLength; // MIs (expected value for exponential distribution)
 	
-	public Application(String type, double rate, int usagePercentage, double latency, 
+	public Application(String type, double rate, double usagePercentage, double latency, 
 			long containerSizeMin, long containerSizeMax, long requestSizeMin, 
 			long requestSizeMax, double resultRatioMin, double resultRatioMax,
 			long taskLength) {
@@ -70,14 +70,14 @@ public class Application {
 	/**
 	 * @return usagePercentage: the percentage of devices using this application
 	 */
-	public int getUsagePercentage() {
+	public double getUsagePercentage() {
 		return usagePercentage;
 	}
 
 	/**
 	 * @param usagePercentage The usagePercentage to set
 	 */
-	public void setUsagePercentage(int usagePercentage) {
+	public void setUsagePercentage(double usagePercentage) {
 		this.usagePercentage = usagePercentage;
 	}
 

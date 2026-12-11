@@ -151,8 +151,7 @@ export default function ServerCapacityConfig({ sharedConfig, setSharedConfig }: 
     const targetUtilization = sharedConfig.workloadCalibration?.mode === 'TARGET_EDGE_UTILIZATION'
         ? sharedConfig.workloadCalibration.targetEdgeUtilization : rawUtilization;
     const peakMultiplier: Record<string, number> = {
-        steady: 1, ramp_up: 1, ramp_down: 1, burst: 3, sustained_overload: 3,
-        sawtooth: 1.5, peak_hours: 1.8, random: 1.5,
+        steady: 1, ramp_up: 1, burst: 3, sustained_overload: 3, peak_hours: 1.8,
     };
     const peakUtilization = targetUtilization * (peakMultiplier[sharedConfig.loadPattern] ?? 1);
 

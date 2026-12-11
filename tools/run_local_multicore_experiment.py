@@ -146,6 +146,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         ]
         for config in configs:
             config.validate()
+            # Traces are labelled by worker count, so every worker must be able to run.
+            if config.workers * config.task_ram_mib > config.ram_budget_mib:
+                raise ValueError(
+                    f"--ram-budget-mib {config.ram_budget_mib:g} admits only "
+                    f"{int(config.ram_budget_mib // config.task_ram_mib)} concurrent "
+                    f"tasks of --task-ram-mib {config.task_ram_mib:g}, "
+                    f"fewer than --workers {config.workers}"
+                )
         output = args.output.resolve()
         output.mkdir(parents=True, exist_ok=False)
     except (ValueError, OSError) as exc:
@@ -163,6 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "server_timing/separated_local_executor.py",
         "run_local_multicore_experiment.py",
         "application_payloads.py",
+        "campaign_fixtures.py",
     ):
         content = (ROOT / "tools" / name).read_bytes()
         (source / Path(name).name).write_bytes(content)

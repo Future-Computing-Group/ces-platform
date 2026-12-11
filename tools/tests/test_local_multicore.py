@@ -232,6 +232,8 @@ def test_cli_preserves_sources_and_never_overwrites(
     assert report["scheduler"] == scheduler
     for name, digest in report["artifactSha256"].items():
         assert hashlib.sha256((target / name).read_bytes()).hexdigest() == digest
+    # The staged fixture comes from campaign_fixtures, so its source is pinned too.
+    assert "source/campaign_fixtures.py" in report["artifactSha256"]
     original = (target / "report.json").read_bytes()
     result = subprocess.run(command, capture_output=True, text=True, timeout=10)
     assert result.returncode != 0
@@ -242,4 +244,28 @@ def test_invalid_cli_leaves_no_output(tmp_path: Path) -> None:
     target = tmp_path / "invalid"
     with pytest.raises(SystemExit):
         main(["--output", str(target), "--workers", "0"])
+    assert not target.exists()
+
+
+def test_cli_rejects_worker_counts_the_ram_budget_cannot_run(tmp_path: Path) -> None:
+    target = tmp_path / "under-budget"
+    with pytest.raises(SystemExit):
+        main(
+            [
+                "--output",
+                str(target),
+                "--workers",
+                "2",
+                "--task-ram-mib",
+                "100",
+                "--ram-budget-mib",
+                "150",
+                "--repetitions",
+                "1",
+                "--tasks",
+                "2",
+                "--size",
+                "4096",
+            ]
+        )
     assert not target.exists()

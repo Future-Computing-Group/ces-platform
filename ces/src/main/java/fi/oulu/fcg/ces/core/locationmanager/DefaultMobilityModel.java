@@ -72,17 +72,17 @@ public class DefaultMobilityModel extends MobilityModel {
 	}
 
 	protected void pause() {
-		// Pickup random duration from 50 to 200 seconds
+		// Pick a pause duration uniformly from [minPauseDuration, maxPauseDuration]
 		pauseDuration = getMinPauseDuration()
-				+ random.nextInt((int) (getMaxPauseDuration() - getMinPauseDuration()));
+				+ random.nextDouble() * (getMaxPauseDuration() - getMinPauseDuration());
 		// Pause mobility (the device will stay in its location for the randomly
 		// generated duration
 		pause = true;
 		// Reorientate the device to a new direction
 		orientationAngle = random.nextInt(359);
 		// The mobility will be resumed for the following period of time
-		mobilityDuration = random.nextInt((int) (getMaxMobilityDuration() - getMinMobilityDuration()))
-				+ getMinMobilityDuration();
+		mobilityDuration = getMinMobilityDuration()
+				+ random.nextDouble() * (getMaxMobilityDuration() - getMinMobilityDuration());
 	}
 
 	protected void reoriontate(double xPosition, double yPosition) {

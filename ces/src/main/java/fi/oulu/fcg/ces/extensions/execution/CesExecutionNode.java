@@ -123,6 +123,11 @@ public class CesExecutionNode extends LocationAwareNode {
             if (!spec.has("workerLifecycle") || spec.has("httpWorkerLifecycle")
                     || !spec.get("httpTransport").isJsonObject())
                 throw new IllegalArgumentException("HTTP transport requires the canonical workerLifecycle");
+            // The HTTP extension times execution itself and would ignore these profiles.
+            if (spec.has("serviceTimeProfile") || spec.has("serviceTimeProfiles")
+                    || spec.has("processCpuTimeProfile") || spec.has("processCpuTimeProfiles"))
+                throw new IllegalArgumentException(
+                        "HTTP transport does not support service or process CPU time profiles");
             var lifecycle = WorkerLifecycleNodeExtension.validateConfiguration(spec, numberOfCPUCores,
                     this::hasUnusedIndependentWorkers, true);
             var transport = HttpTransportConfig.parse(spec.getAsJsonObject("httpTransport"), lifecycle.workers());
@@ -265,10 +270,19 @@ public class CesExecutionNode extends LocationAwareNode {
         }
     }
 
+    // Only tasks holding CPU work draw active power, bounded by the CPU quota.
+    @Override
+    protected double activeCoreFraction() {
+        if (!(sharedCpuCapacity > 0))
+            return super.activeCoreFraction();
+        return Math.min(remainingCpu.size(), sharedCpuCapacity) / numberOfCPUCores;
+    }
+
     private void sharedCpuFinished(Event event) {
         if (((Long) event.getData()).longValue() != cpuEpoch)
             return;
         advanceSharedCpu();
+        meterEnergy();
         java.util.List<Task> completed = new java.util.ArrayList<>();
         remainingCpu.forEach((task, remaining) -> {
             if (remaining <= 1e-10)
@@ -276,7 +290,6 @@ public class CesExecutionNode extends LocationAwareNode {
         });
         for (Task task : completed) {
             remainingCpu.remove(task);
-            meterEnergy();
             removeCpuUtilization(task);
             releasedSharedCpu.add(task);
             double runtimeWait = task.getRuntimeOverheadSeconds();
@@ -557,6 +570,9 @@ public class CesExecutionNode extends LocationAwareNode {
     }
 
     protected void startExecution(Task task) {
+        // Settle shared progress at the old rate before this task changes it.
+        if (sharedCpuCapacity > 0)
+            advanceSharedCpu();
         if (executionExtension == null
                 && (availableCores <= 0 || task.getWorkingRamInMBytes() > availableWorkingMemoryMB()))
             throw new IllegalStateException("Dispatch without CPU/RAM capacity");
@@ -648,13 +664,7 @@ public class CesExecutionNode extends LocationAwareNode {
     protected double executionDuration(Task task) {
         String workload = task.getValidationWorkload();
         int scale = task.getValidationScale();
-        ServiceTimeProfile profile = serviceTimeProfiles.get(new ProfileKey(workload, scale));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey(workload, 0));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey("*", scale));
-        if (profile == null)
-            profile = serviceTimeProfiles.get(new ProfileKey("*", 0));
+        ServiceTimeProfile profile = matchingProfile(serviceTimeProfiles, task);
         double base = task.getLength() / mipsPerCore;
         double duration = profile == null ? base
                 : profile.duration(workload, scale, getName(), task.getId(), base);
@@ -674,15 +684,43 @@ public class CesExecutionNode extends LocationAwareNode {
     double processCpuDemand(Task task, double fallbackSeconds) {
         String workload = task.getValidationWorkload();
         int scale = task.getValidationScale();
-        ServiceTimeProfile profile = processCpuTimeProfiles.get(new ProfileKey(workload, scale));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey(workload, 0));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey("*", scale));
-        if (profile == null)
-            profile = processCpuTimeProfiles.get(new ProfileKey("*", 0));
+        ServiceTimeProfile profile = matchingProfile(processCpuTimeProfiles, task);
         return profile == null ? fallbackSeconds
                 : profile.duration(workload, scale, getName(), task.getId(), fallbackSeconds);
+    }
+
+    // Exact workload/scale first, then the workload, scale and global wildcards.
+    private static ServiceTimeProfile matchingProfile(java.util.Map<ProfileKey, ServiceTimeProfile> profiles,
+            Task task) {
+        String workload = task.getValidationWorkload();
+        int scale = task.getValidationScale();
+        ServiceTimeProfile profile = profiles.get(new ProfileKey(workload, scale));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey(workload, 0));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey("*", scale));
+        if (profile == null)
+            profile = profiles.get(new ProfileKey("*", 0));
+        return profile;
+    }
+
+    /**
+     * Calibration digests of the service, process CPU, non-CPU delay and worker
+     * turnover profiles that apply to a task, blank where none applies or the
+     * profile mode carries no digest.
+     */
+    public List<String> executionProfileHashes(Task task) {
+        ServiceTimeProfile service = matchingProfile(serviceTimeProfiles, task);
+        ServiceTimeProfile processCpu = matchingProfile(processCpuTimeProfiles, task);
+        NonCpuDelayProfile delay = matchingDelayProfile(task);
+        boolean turnover = workerTurnoverDelayProfile != null
+                && workerTurnoverDelayProfile.workload().equals(task.getValidationWorkload())
+                && workerTurnoverDelayProfile.scale() == task.getValidationScale();
+        return java.util.Arrays.asList(
+                service == null || service.calibrationSha256() == null ? "" : service.calibrationSha256(),
+                processCpu == null || processCpu.calibrationSha256() == null ? "" : processCpu.calibrationSha256(),
+                delay == null ? "" : delay.calibrationSha256(),
+                turnover ? workerTurnoverDelayProfile.calibrationSha256() : "");
     }
 
     public double getMipsPerCore() {

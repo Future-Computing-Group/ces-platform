@@ -511,3 +511,20 @@ class TestConfigPersistence:
         assert os.path.isfile(durable_path)
         with open(durable_path) as f:
             assert json.load(f)["pricing_model"] == "Lyapunov"
+
+
+def test_download_zips_are_unique_and_removed_after_sending(temp_output_dir):
+    out_dir = _make_output_dir(temp_output_dir)
+    mock_exp = {"id": "test-tmp", "status": "completed", "output_dirs": [out_dir]}
+    with patch("services.queue_manager.get_experiment_status", new_callable=AsyncMock, return_value=mock_exp):
+        from main import download_experiment_outputs
+        first = asyncio.run(download_experiment_outputs("test-tmp"))
+        second = asyncio.run(download_experiment_outputs("test-tmp"))
+
+    assert first.path != second.path
+    for response in (first, second):
+        assert os.path.isfile(response.path)
+        assert zipfile.is_zipfile(response.path)
+        assert response.background is not None
+        asyncio.run(response.background())
+        assert not os.path.exists(response.path)

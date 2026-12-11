@@ -735,7 +735,7 @@ def start(args: argparse.Namespace) -> int:
     env.setdefault("OBJC_DISABLE_INITIALIZE_FORK_SAFETY", "YES")
     env["CES_NUM_WORKERS"] = str(args.workers)
     env["EISIM_NUM_WORKERS"] = str(args.workers)
-    env.setdefault("CES_DOCKER_IMAGE", args.image)
+    env["CES_DOCKER_IMAGE"] = args.image
 
     try:
         start_redis(env)
@@ -873,6 +873,8 @@ def status(args: argparse.Namespace) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="CES local development helper")
     p.set_defaults(func=check)
+    # Subcommands repeat these flags with SUPPRESS defaults, so a value given
+    # before the subcommand is not overwritten by the subcommand's default.
     p.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
     p.add_argument("--extra-tag", default="ces-sim:latest")
     p.add_argument("--maven-profile", default=os.getenv("CES_MAVEN_PROFILE", os.getenv("CES_ND4J_PROFILE", "auto")), choices=["auto", "native", "cpu", "cuda", "gpu"], help="ND4J/Maven profile; auto selects cuda when NVIDIA hardware is detected")
@@ -884,32 +886,32 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("stop", help="Stop processes started by this CLI").set_defaults(func=stop)
 
     build = sub.add_parser("build-image", help="Build the simulator Docker image")
-    build.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
-    build.add_argument("--extra-tag", default="ces-sim:latest")
-    build.add_argument("--maven-profile", default=os.getenv("CES_MAVEN_PROFILE", os.getenv("CES_ND4J_PROFILE", "auto")), choices=["auto", "native", "cpu", "cuda", "gpu"])
+    build.add_argument("--image", default=argparse.SUPPRESS)
+    build.add_argument("--extra-tag", default=argparse.SUPPRESS)
+    build.add_argument("--maven-profile", default=argparse.SUPPRESS, choices=["auto", "native", "cpu", "cuda", "gpu"])
     build.set_defaults(func=build_image)
 
     java = sub.add_parser("build-java", help="Build the Java simulator with automatic ND4J profile selection")
-    java.add_argument("--maven-profile", default=os.getenv("CES_MAVEN_PROFILE", os.getenv("CES_ND4J_PROFILE", "auto")), choices=["auto", "native", "cpu", "cuda", "gpu"])
+    java.add_argument("--maven-profile", default=argparse.SUPPRESS, choices=["auto", "native", "cpu", "cuda", "gpu"])
     java.add_argument("--skip-tests", action="store_true")
     java.set_defaults(func=build_java)
 
     tag = sub.add_parser("tag-image", help="Tag simulator image with CES version and git revision")
-    tag.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
+    tag.add_argument("--image", default=argparse.SUPPRESS)
     tag.add_argument("--tag", default="")
     tag.add_argument("--version", default="")
     tag.add_argument("--revision", default="")
     tag.set_defaults(func=tag_image)
 
     push = sub.add_parser("push-image", help="Push a tagged simulator image to a registry")
-    push.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
+    push.add_argument("--image", default=argparse.SUPPRESS)
     push.add_argument("--tag", default="")
     push.set_defaults(func=push_image)
 
     remote = sub.add_parser("remote-prepare", help="Build, transfer/push, verify, and mark a remote target ready")
-    remote.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
-    remote.add_argument("--extra-tag", default="ces-sim:latest")
-    remote.add_argument("--maven-profile", default=os.getenv("CES_MAVEN_PROFILE", os.getenv("CES_ND4J_PROFILE", "auto")), choices=["auto", "native", "cpu", "cuda", "gpu"])
+    remote.add_argument("--image", default=argparse.SUPPRESS)
+    remote.add_argument("--extra-tag", default=argparse.SUPPRESS)
+    remote.add_argument("--maven-profile", default=argparse.SUPPRESS, choices=["auto", "native", "cpu", "cuda", "gpu"])
     remote.add_argument("--target", required=True, help="SSH host alias or hostname")
     remote.add_argument("--user", default="", help="SSH username when not using ~/.ssh/config")
     remote.add_argument("--ssh-key", default="", help="SSH identity key path")
@@ -933,9 +935,9 @@ def parser() -> argparse.ArgumentParser:
     remote.set_defaults(func=prepare_remote)
 
     start_p = sub.add_parser("start", help="Start Redis, backend, workers, and frontend")
-    start_p.add_argument("--image", default=os.getenv("CES_DOCKER_IMAGE", os.getenv("EISIM_DOCKER_IMAGE", get_default_image_from_config())))
-    start_p.add_argument("--extra-tag", default="ces-sim:latest")
-    start_p.add_argument("--maven-profile", default=os.getenv("CES_MAVEN_PROFILE", os.getenv("CES_ND4J_PROFILE", "auto")), choices=["auto", "native", "cpu", "cuda", "gpu"])
+    start_p.add_argument("--image", default=argparse.SUPPRESS)
+    start_p.add_argument("--extra-tag", default=argparse.SUPPRESS)
+    start_p.add_argument("--maven-profile", default=argparse.SUPPRESS, choices=["auto", "native", "cpu", "cuda", "gpu"])
     start_p.add_argument("--build-image", action="store_true", help="Build simulator image before starting")
     start_p.add_argument("--build-if-missing", action="store_true", help="Build simulator image only when missing")
     start_p.add_argument("--check", action="store_true", help="Run prerequisite checks before starting")

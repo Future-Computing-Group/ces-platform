@@ -145,8 +145,8 @@ def test_separated_poll_window_bounded_capture_live() -> None:
     assert trace["boundedComponentRecorder"]["captureMode"] == "poll_window_v2"
     assert trace["boundedComponentRecorder"]["overflow"] is False
     polls = trace["collectorDiagnostics"]["pollWindows"]
-    if polls:
-        PollWindowIndex(polls, workers=1)
+    assert polls, "six tasks must produce collector poll windows"
+    PollWindowIndex(polls, workers=1)
 
 
 def test_separated_deferred_validation_live_and_tamper_detection() -> None:

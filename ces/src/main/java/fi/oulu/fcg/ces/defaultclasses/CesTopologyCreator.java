@@ -81,54 +81,49 @@ public class CesTopologyCreator extends TopologyCreator {
 			try {
 				JsonObject linkObj = links.get(i).getAsJsonObject();
 				if (!linkObj.has("source") || !linkObj.has("target")) {
-					getSimulationManager().getSimulationLogger().print(getClass().getSimpleName()
-							+ " - Skipping malformed link (missing source/target): " + linkObj.toString());
-					continue;
+					throw new IllegalArgumentException("infrastructure.links[" + i + "] needs a source and a target");
 				}
 
 				String sourceId = linkObj.get("source").getAsString();
 				String targetId = linkObj.get("target").getAsString();
 				String typeStr = linkObj.has("type") ? linkObj.get("type").getAsString().toUpperCase() : "MAN";
-
-				NetworkLinkTypes type = NetworkLinkTypes.MAN;
-				try {
-					type = NetworkLinkTypes.valueOf(typeStr);
-				} catch (Exception e) {
-					// Fallback to MAN
+				if (!java.util.Set.of("WAN", "MAN", "LAN").contains(typeStr)) {
+					throw new IllegalArgumentException("infrastructure.links[" + i + "].type '" + typeStr
+							+ "' must be WAN, MAN or LAN");
 				}
+				NetworkLinkTypes type = NetworkLinkTypes.valueOf(typeStr);
 
 				ComputingNode dcFrom = getDataCenterByName(sourceId);
 				ComputingNode dcTo = getDataCenterByName(targetId);
 
-				if (dcFrom != ComputingNode.NULL && dcTo != ComputingNode.NULL) {
-					// Add to both general and specific topologies
-					if (type == NetworkLinkTypes.WAN) {
-						NetworkLinkWanUp up = new NetworkLinkWanUp(dcFrom, dcTo, simulationManager, type);
-						NetworkLinkWanDown down = new NetworkLinkWanDown(dcTo, dcFrom, simulationManager, type);
-						applyConfiguredLink(up, linkObj, false);
-						applyConfiguredLink(down, linkObj, true);
-						infrastructureTopology.addLink(up);
-						infrastructureTopology.addLink(down);
-					} else {
-						NetworkLinkMan forward = new NetworkLinkMan(dcFrom, dcTo, simulationManager, type);
-						NetworkLinkMan reverse = new NetworkLinkMan(dcTo, dcFrom, simulationManager, type);
-						applyConfiguredLink(forward, linkObj, false);
-						applyConfiguredLink(reverse, linkObj, true);
-						infrastructureTopology.addLink(forward);
-						infrastructureTopology.addLink(reverse);
-					}
-
-					if (type == NetworkLinkTypes.MAN) {
-						NetworkLinkMan forward = new NetworkLinkMan(dcFrom, dcTo, simulationManager, type);
-						NetworkLinkMan reverse = new NetworkLinkMan(dcTo, dcFrom, simulationManager, type);
-						applyConfiguredLink(forward, linkObj, false);
-						applyConfiguredLink(reverse, linkObj, true);
-						MANTopology.addLink(forward);
-						MANTopology.addLink(reverse);
-					}
+				if (dcFrom == ComputingNode.NULL || dcTo == ComputingNode.NULL) {
+					throw new IllegalArgumentException("infrastructure.links[" + i + "] references an unknown node: "
+							+ (dcFrom == ComputingNode.NULL ? sourceId : targetId));
+				}
+				// Add to both general and specific topologies
+				if (type == NetworkLinkTypes.WAN) {
+					NetworkLinkWanUp up = new NetworkLinkWanUp(dcFrom, dcTo, simulationManager, type);
+					NetworkLinkWanDown down = new NetworkLinkWanDown(dcTo, dcFrom, simulationManager, type);
+					applyConfiguredLink(up, linkObj, false);
+					applyConfiguredLink(down, linkObj, true);
+					infrastructureTopology.addLink(up);
+					infrastructureTopology.addLink(down);
 				} else {
-					getSimulationManager().getSimulationLogger().print(getClass().getSimpleName()
-							+ " - Skipping link with unknown endpoint(s): source=" + sourceId + ", target=" + targetId);
+					NetworkLinkMan forward = new NetworkLinkMan(dcFrom, dcTo, simulationManager, type);
+					NetworkLinkMan reverse = new NetworkLinkMan(dcTo, dcFrom, simulationManager, type);
+					applyConfiguredLink(forward, linkObj, false);
+					applyConfiguredLink(reverse, linkObj, true);
+					infrastructureTopology.addLink(forward);
+					infrastructureTopology.addLink(reverse);
+				}
+
+				if (type == NetworkLinkTypes.MAN) {
+					NetworkLinkMan forward = new NetworkLinkMan(dcFrom, dcTo, simulationManager, type);
+					NetworkLinkMan reverse = new NetworkLinkMan(dcTo, dcFrom, simulationManager, type);
+					applyConfiguredLink(forward, linkObj, false);
+					applyConfiguredLink(reverse, linkObj, true);
+					MANTopology.addLink(forward);
+					MANTopology.addLink(reverse);
 				}
 			} catch (Exception e) {
 				throw new IllegalStateException(

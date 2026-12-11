@@ -57,12 +57,26 @@ class CanonicalCollector:
         *,
         worker_cpus: tuple[int, ...] | None = None,
         control_cpus: tuple[int, ...] | None = None,
-        ram_mib: float = 512.0,
+        ram_mib: float | None = None,
         task_ram_mib: float = 128.0,
+        max_outstanding: int = 8,
     ) -> None:
+        # By default every worker slot gets a RAM credit; a smaller budget or
+        # outstanding cap would silently run fewer workers than the label says.
+        if ram_mib is None:
+            ram_mib = workers * task_ram_mib
+        if (
+            type(max_outstanding) is not int
+            or not workers <= max_outstanding <= MAX_REQUESTS
+        ):
+            raise ValueError("max_outstanding must cover every worker")
+        if ram_mib < workers * task_ram_mib:
+            raise ValueError("RAM budget must cover every worker")
         self.workload, self.scale, self.worker_count = workload, scale, workers
         self.control_cpus = control_cpus
         self.ram_mib, self.task_ram_mib = ram_mib, task_ram_mib
+        self.max_outstanding = max_outstanding
+        self.rejected = 0
         self.lock = threading.Lock()
         self.pending: deque[Request] = deque()
         self.active: dict[int, Request] = {}
@@ -158,11 +172,12 @@ class CanonicalCollector:
         with self.lock:
             if self.cancelled or self.failure is not None:
                 raise RuntimeError("Collector is not accepting work")
-            if (
-                self.sequence >= MAX_REQUESTS
-                or len(self.pending) + len(self.active) >= 8
-            ):
+            if self.sequence >= MAX_REQUESTS:
                 self.overflow = True
+                raise RuntimeError("Canonical collector request recorder is full")
+            if len(self.pending) + len(self.active) >= self.max_outstanding:
+                # Refused before it is recorded; the trace stays complete.
+                self.rejected += 1
                 raise RuntimeError(
                     "Canonical collector bounded request capacity exceeded"
                 )
@@ -416,6 +431,8 @@ class CanonicalCollector:
                             captureMode="poll_window_v2",
                             phaseSnapshots=False,
                             overflow=self.overflow,
+                            rejectedRequests=self.rejected,
+                            maximumOutstandingRequests=self.max_outstanding,
                             passes=len(self.passes),
                             polls=len(self.polls),
                             maximumRequests=MAX_REQUESTS,

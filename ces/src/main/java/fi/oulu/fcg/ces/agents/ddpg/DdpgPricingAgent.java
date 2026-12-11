@@ -593,10 +593,7 @@ public class DdpgPricingAgent extends PricingAgent {
 
 		// Updating the gradient for critic: applying learning rate, momentum, etc. (the
 		// Gradient object is modified in-place)
-		int iteration = 0;
-		int epoch = 0;
-		this.critic.getUpdater().update(this.critic, gradientForCritic, iteration, epoch, batchSize,
-				LayerWorkspaceMgr.noWorkspaces());
+		applyUpdater(this.critic, gradientForCritic);
 
 		// Get the gradient array as a row vector and apply it to the parameters to
 		// update the critic (in-place)
@@ -664,8 +661,7 @@ public class DdpgPricingAgent extends PricingAgent {
 
 		// Updating the gradient for actor: applying learning rate, momentum, etc. (the
 		// Gradient object is modified in-place)
-		this.actor.getUpdater().update(this.actor, gradientForActor, iteration, epoch, batchSize,
-				LayerWorkspaceMgr.noWorkspaces());
+		applyUpdater(this.actor, gradientForActor);
 
 		INDArray updateVectorForActor = gradientForActor.gradient();
 		this.actor.params().subi(updateVectorForActor);
@@ -674,6 +670,19 @@ public class DdpgPricingAgent extends PricingAgent {
 		this.criticTarget.params().muli(1 - tau).addi(this.critic.params().dup().muli(tau));
 
 		this.noiseCoeff = decayedNoiseCoefficient(this.noiseCoeff, noiseDecay);
+	}
+
+	/**
+	 * Applies the network's updater (AMSGrad) to the gradient in place. The step
+	 * passed to the updater is the network's own iteration count, which advances
+	 * once per update and is saved with the model, so the bias correction follows
+	 * the number of updates this network has received.
+	 */
+	private void applyUpdater(MultiLayerNetwork network, Gradient gradient) {
+		int iteration = network.getIterationCount();
+		network.getUpdater().update(network, gradient, iteration, network.getEpochCount(), batchSize,
+				LayerWorkspaceMgr.noWorkspaces());
+		network.setIterationCount(iteration + 1);
 	}
 
 	static float decayedNoiseCoefficient(float currentNoiseCoeff, float decay) {

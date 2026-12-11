@@ -3,6 +3,7 @@ import asyncio
 import posixpath
 import re
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import services.queue_manager as queue_manager
@@ -10,6 +11,7 @@ import services.queue_manager as queue_manager
 import services.topology_service as topology_service
 from services.config_adapter import ConfigAdapter
 from services.configuration_resolver import resolve_configuration
+from services.load_pattern_registry import get_pattern_presets
 from services.database import (
     close_connection,
     get_metrics_timeseries,
@@ -180,8 +182,26 @@ class StackelbergConfig(BaseModel):
 
 
 class LoadProportionalConfig(BaseModel):
-    lowThreshold: float = 0.30
-    highThreshold: float = 0.70
+    lowThreshold: float = Field(default=0.30, ge=0, le=1)
+    highThreshold: float = Field(default=0.70, ge=0, le=1)
+    # Single-provider posted-price range; 0.30 keeps the former built-in floor.
+    minimumPrice: float = Field(default=0.30, ge=0, le=1)
+    maximumPrice: float = Field(default=1.00, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def validate_ordered_bounds(self) -> "LoadProportionalConfig":
+        if not (
+            math.isfinite(self.lowThreshold)
+            and math.isfinite(self.highThreshold)
+            and math.isfinite(self.minimumPrice)
+            and math.isfinite(self.maximumPrice)
+        ):
+            raise ValueError("load-proportional bounds must be finite")
+        if self.lowThreshold > self.highThreshold:
+            raise ValueError("lowThreshold must be <= highThreshold")
+        if self.minimumPrice > self.maximumPrice:
+            raise ValueError("minimumPrice must be <= maximumPrice")
+        return self
 
 
 class FixedPricingConfig(BaseModel):
@@ -428,7 +448,7 @@ class NetworkLinkConfig(BaseModel):
 
 
 class DeviceClassConfig(BaseModel):
-    percentage: float
+    percentage: int
     cores: int
     mips: int
     ram: int
@@ -442,7 +462,7 @@ class DeviceClassConfig(BaseModel):
 
     @field_validator("percentage")
     @classmethod
-    def normalized_percentage(cls, value: float) -> float:
+    def normalized_percentage(cls, value: int) -> int:
         if not 0 <= value <= 100:
             raise ValueError("device class percentage must be in [0, 100]")
         return value
@@ -761,7 +781,9 @@ class ResourceValidateRequest(BaseModel):
 
 
 class ConfigRequest(BaseModel):
-    topology: str
+    model_config = ConfigDict(extra="forbid")
+
+    topology: Literal["C", "H", "D", "CENTRALIZED", "HYBRID", "DECENTRALIZED"]
     server_count: int
     heterogeneous: bool = False
     iterations: int = 1
@@ -770,8 +792,10 @@ class ConfigRequest(BaseModel):
     update_interval: float = 1.0
     wait_for_all_tasks: bool = True
     sim_batch_size: int = 100
-    execution_mode: str = "both"
+    execution_mode: Literal["train", "eval", "both"] = "both"
     pricing_model: str = "Fixed"
+    forced_destination_tier: Literal["AUTO", "DEVICE", "EDGE", "CLOUD"] = "AUTO"
+    task_trace: Optional[Dict[str, Any]] = None
 
     device_count: int = 50
     ddpg_config: Optional[DdpgConfig] = None
@@ -811,8 +835,8 @@ class ConfigRequest(BaseModel):
     remote_dir: str = "/tmp/ces_jobs"
     hetero_configs: Optional[Dict[str, HeteroConfig]] = None
     homo_config: Optional[HomoConfig] = None
-    link_strategy: str = "tree"
-    placement_strategy: str = "degree"
+    link_strategy: Literal["tree", "mesh"] = "tree"
+    placement_strategy: Literal["degree", "random"] = "degree"
     target_name: Optional[str] = None
     target_access_method: str = "ssh"
     backend_target: Optional[Dict[str, Any]] = None
@@ -871,12 +895,71 @@ class ConfigRequest(BaseModel):
         pattern=r"^[0-9a-f]{64}$",
     )
 
+    @field_validator("apptainer_registry_username", "apptainer_registry_password")
+    @classmethod
+    def reject_inline_registry_credentials(cls, value: Optional[str]) -> None:
+        # Rejected here so a credential is never persisted with the experiment.
+        if value:
+            raise ValueError(
+                "inline Apptainer registry credentials are not accepted; "
+                "configure apptainer_authfile on the target instead"
+            )
+        return None
+
+    @field_validator("load_pattern")
+    @classmethod
+    def validate_load_pattern(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in get_pattern_presets():
+            raise ValueError(
+                f"Invalid load pattern: {v!r}. Must be one of: "
+                f"{', '.join(sorted(get_pattern_presets()))}"
+            )
+        return normalized
+
     @field_validator("pricing_model")
     @classmethod
     def normalize_pricing_model(cls, v: str) -> str:
-        return canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+        canonical = canonicalize_pricing_model(v, default=STACKELBERG) or STACKELBERG
+        if canonical not in PUBLIC_PRICING_MODELS:
+            raise ValueError(f"Invalid pricing model: {v!r}. Must be one of: {PUBLIC_PRICING_MODELS}")
+        return canonical
 
     pretrained_model_remote_path: Optional[str] = None
+    resume_run_remote_path: Optional[str] = None
+    resume_run_local_path: Optional[str] = None
+
+    @field_validator("backend_target")
+    @classmethod
+    def reject_inline_backend_target_secrets(
+        cls, value: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        if not isinstance(value, dict):
+            return value
+        _nested_cred_keys = (
+            "apptainer_registry_username",
+            "apptainer_registry_password",
+            "apptainerregistryusername",
+            "apptainerregistrypassword",
+        )
+        def _walk(obj: Any) -> None:
+            if isinstance(obj, dict):
+                for key, item in obj.items():
+                    lowered = str(key).lower()
+                    if (
+                        lowered in _nested_cred_keys
+                        or any(marker in lowered for marker in _SECRET_KEY_MARKERS)
+                    ) and item:
+                        raise ValueError(
+                            f"inline credentials ({key!r}) are not accepted in backend_target; "
+                            "configure apptainer_authfile or target-side credentials instead"
+                        )
+                    _walk(item)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _walk(item)
+        _walk(value)
+        return value
 
     @field_validator(
         "container_digest",
@@ -953,11 +1036,11 @@ class ConfigRequest(BaseModel):
             or slo.maxOperationalCarbonRateGco2PerHour is not None
         ):
             raise ValueError("carbon SLOs require carbon accounting to be enabled")
-        if self.device_classes:
+        if self.device_classes is not None:
             total = sum(spec.percentage for spec in self.device_classes.values())
-            if abs(total - 100.0) > 1e-6:
+            if total != 100:
                 raise ValueError(
-                    f"device class percentages must sum to 100; received {total:g}"
+                    f"device class percentages must sum to 100; received {total}"
                 )
         if self.applications:
             usage_total = sum(
@@ -1625,11 +1708,19 @@ async def runtime_status(request: Request):
     return await get_runtime_status(request)
 
 
+def _resolve_or_400(data: dict):
+    """Resolve a request, reporting configurations the resolver rejects as 400."""
+    try:
+        return resolve_configuration(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/config/preview")
 async def preview_topology(req: ConfigRequest):
     data = req.model_dump(exclude_none=True)
     _hydrate_runtime_artifact_defaults(data)
-    resolved = resolve_configuration(data)
+    resolved = _resolve_or_400(data)
     data = topology_service.preview_from_java_config(resolved.java_config)
     return {"status": "success", "data": data}
 
@@ -1651,7 +1742,7 @@ async def generate_config(req: ConfigRequest):
     _hydrate_runtime_artifact_defaults(data)
     _hydrate_slurm_defaults(data)
     _validate_publication_runtime_config(data)
-    resolved = resolve_configuration(data)
+    resolved = _resolve_or_400(data)
     java_json = resolved.java_config
     infra = java_json["infrastructure"]
 
@@ -2303,7 +2394,7 @@ async def enqueue_experiment(req: ConfigRequest):
     data["resource_mode"] = req.resource_mode
 
     if req.expected_config_sha256:
-        reviewed = resolve_configuration(data)
+        reviewed = _resolve_or_400(data)
         if not hmac.compare_digest(req.expected_config_sha256, reviewed.sha256):
             raise HTTPException(
                 status_code=409,
@@ -2320,70 +2411,6 @@ async def enqueue_experiment(req: ConfigRequest):
     # Iteration semantics are handled by the simulator configuration itself.
     exp_id = await queue_manager.enqueue_experiment(data)
     return {"exp_id": exp_id, "status": "queued"}
-
-
-class BatchEnqueueRequest(BaseModel):
-    """Request model for batch-enqueueing one experiment per pricing model."""
-
-    topology: str = "C"
-    server_count: int = 20
-    heterogeneous: bool = False
-    pricing_models: List[str]
-    device_count: int = 1000
-    duration: int = 60
-    seed: int = 42
-    resource_mode: str = "auto"
-    resource_spec: Optional[ResourceSpecRequest] = None
-    hetero_configs: Optional[Dict[str, HeteroConfig]] = None
-    homo_config: Optional[HomoConfig] = None
-    link_strategy: str = "tree"
-    placement_strategy: str = "degree"
-    map_length: int = 1100
-    map_width: int = 1100
-    coverage_radius: int = 45
-
-    @field_validator("pricing_models")
-    @classmethod
-    def normalize_pricing_models(cls, values: List[str]) -> List[str]:
-        normalized = [canonicalize_pricing_model(v) for v in values]
-        invalid = [
-            orig
-            for orig, norm in zip(values, normalized)
-            if norm not in PUBLIC_PRICING_MODELS
-        ]
-        if invalid:
-            raise ValueError(f"Invalid pricing models: {invalid}")
-        return [norm for norm in normalized if norm]
-
-
-@app.post("/api/queue/batch")
-async def batch_enqueue_experiments(req: BatchEnqueueRequest):
-    """
-    Enqueue one experiment for each pricing model in ``pricing_models``.
-
-    Returns a list of experiment IDs (one per model) so the frontend can
-    track all runs in a batch comparison.
-    """
-    base = req.dict(exclude={"pricing_models"})
-    base["action"] = "both"
-
-    if req.hetero_configs:
-        base["hetero_configs"] = {
-            k: v.model_dump() for k, v in req.hetero_configs.items()
-        }
-    if req.homo_config:
-        base["homo_config"] = req.homo_config.model_dump()
-    if req.resource_spec:
-        base["resource_spec"] = req.resource_spec.model_dump()
-
-    exp_ids = []
-    for model in req.pricing_models:
-        run_data = base.copy()
-        run_data["pricing_model"] = model
-        exp_id = await queue_manager.enqueue_experiment(run_data)
-        exp_ids.append(exp_id)
-
-    return {"exp_ids": exp_ids, "status": "batched_queued", "count": len(exp_ids)}
 
 
 @app.get("/api/queue/batch-metrics")
@@ -2458,9 +2485,29 @@ async def get_batch_metrics(ids: str = ""):
     return {"status": "success", "data": result}
 
 
+_SECRET_KEY_MARKERS = ("password", "secret", "token", "credential")
+
+
+def _redact_secrets(value: Any) -> Any:
+    """Return a copy with values under secret-like keys replaced by a marker."""
+    if isinstance(value, dict):
+        return {
+            key: "<redacted>"
+            if any(marker in str(key).lower() for marker in _SECRET_KEY_MARKERS)
+            else _redact_secrets(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_secrets(item) for item in value]
+    return value
+
+
 @app.get("/api/queue")
 async def list_experiments():
-    return await queue_manager.get_all_experiments()
+    return [
+        {**experiment, "config": _redact_secrets(experiment.get("config"))}
+        for experiment in await queue_manager.get_all_experiments()
+    ]
 
 
 @app.get("/api/queue/active")
@@ -2555,6 +2602,7 @@ async def get_experiment(exp_id: str):
     if not experiment:
         raise HTTPException(status_code=404, detail="Experiment not found")
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     artifacts_dir = os.path.join(
         os.path.dirname(__file__), "data", "simulations", exp_id
@@ -2623,6 +2671,7 @@ async def get_experiment_snapshot(exp_id: str):
         raise HTTPException(status_code=404, detail="Experiment not found")
 
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     artifacts_dir = os.path.join(
         os.path.dirname(__file__), "data", "simulations", exp_id
@@ -2765,6 +2814,7 @@ async def download_experiment_diagnostics(exp_id: str, request: Request):
                 },
             )
     experiment = dict(experiment)
+    experiment["config"] = _redact_secrets(experiment.get("config"))
     _attach_queue_runtime_metadata(experiment)
     try:
         logs = await metrics_streamer.get_logs_for_experiment(exp_id, limit=10000)
@@ -3013,19 +3063,22 @@ async def download_experiment_outputs(exp_id: str):
                 detail="Output directories exist but contain no files. The simulation may have failed or been stopped early.",
             )
 
-        # Create ZIP archive
-        zip_path = os.path.join(tempfile.gettempdir(), f"eisim_simulation_{exp_id}.zip")
-        if os.path.exists(zip_path):
+        # Create the ZIP archive at a unique path (concurrent downloads of one
+        # experiment must not share a file) and delete it once it is sent.
+        fd, zip_path = tempfile.mkstemp(prefix="eisim_simulation_", suffix=".zip")
+        os.close(fd)
+        try:
+            shutil.make_archive(zip_path[: -len(".zip")], "zip", temp_dir)
+
+            # Calculate SHA256 checksum
+            sha256_hash = hashlib.sha256()
+            with open(zip_path, "rb") as f:
+                for chunk in iter(lambda: f.read(8192), b""):
+                    sha256_hash.update(chunk)
+            checksum = sha256_hash.hexdigest()
+        except BaseException:
             os.remove(zip_path)
-
-        shutil.make_archive(zip_path.replace(".zip", ""), "zip", temp_dir)
-
-        # Calculate SHA256 checksum
-        sha256_hash = hashlib.sha256()
-        with open(zip_path, "rb") as f:
-            for chunk in iter(lambda: f.read(8192), b""):
-                sha256_hash.update(chunk)
-        checksum = sha256_hash.hexdigest()
+            raise
 
         # Return file with checksum header
         return FileResponse(
@@ -3033,6 +3086,7 @@ async def download_experiment_outputs(exp_id: str):
             filename=f"eisim_simulation_{exp_id}.zip",
             media_type="application/zip",
             headers={"X-Checksum-SHA256": checksum},
+            background=BackgroundTask(os.remove, zip_path),
         )
 
     finally:
@@ -3152,7 +3206,7 @@ async def get_experiment_comparison_data(exp_id: str, other_ids: str = ""):
         profit_data = await get_experiment_profit(eid)
 
         results[eid] = {
-            "config": experiment.get("config", {}),
+            "config": _redact_secrets(experiment.get("config", {})),
             "metrics": metrics.get("data", {}),
             "profit": profit_data.get("data", []),
             "status": experiment.get("status"),
@@ -3328,7 +3382,7 @@ async def get_experiment_profit(exp_id: str):
         duration = config.get("duration", 60)  # duration is in minutes in config
 
         for pld in price_log_dirs:
-            csv_files = glob.glob(os.path.join(pld, "dc*_log.csv"))
+            csv_files = glob.glob(os.path.join(pld, "*_log.csv"))
             for f in csv_files:
                 try:
                     df = pd.read_csv(f)
@@ -4414,4 +4468,4 @@ async def websocket_logs_broadcaster(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

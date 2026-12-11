@@ -53,7 +53,7 @@ python3 tools/network/serve_canonical_http_agent.py \
   --workload scalar --scale 32768 --workers 2
 ```
 
-Supply `--worker-cpus 0,1 --control-cpus 2,3` on Linux hosts to partition the process affinity mask across dedicated worker and control CPUs. Requests must include the `X-CES-Agent-Token` header. Bind only to loopback or an explicitly isolated test network; this server provides a shared-token experiment protocol rather than production authentication or TLS.
+Supply `--worker-cpus 0,1 --control-cpus 2,3` on Linux hosts to partition the process affinity mask across dedicated worker and control CPUs. `--response-slots` (default 8, at least `--workers`) bounds both the concurrent HTTP responses and the requests outstanding at the collector; a request beyond it is refused with HTTP 500 and counted in `boundedComponentRecorder.rejectedRequests` of `/collector-trace` without marking the trace incomplete. RAM credits default to one `--task-ram-mib` (128) per worker, so every worker can run; `--ram-mib` sets a budget explicitly and must cover all workers. Requests must include the `X-CES-Agent-Token` header. Bind only to loopback or an explicitly isolated test network; this server provides a shared-token experiment protocol rather than production authentication or TLS.
 
 ## Measurement boundaries and limits
 

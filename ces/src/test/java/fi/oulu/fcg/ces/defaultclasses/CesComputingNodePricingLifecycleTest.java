@@ -9,6 +9,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import fi.oulu.fcg.ces.CesSimulationParameters;
+import fi.oulu.fcg.ces.agents.greedy.LoadProportionalPricingAgent;
 import fi.oulu.fcg.ces.agents.stackelberg.StackelbergPricingAgent;
 import fi.oulu.fcg.ces.core.energy.EnergyModelComputingNode;
 import fi.oulu.fcg.ces.core.scenariomanager.Scenario;
@@ -19,6 +20,7 @@ import fi.oulu.fcg.ces.core.taskgenerator.Task;
 import fi.oulu.fcg.ces.economics.ProviderEconomics;
 import fi.oulu.fcg.ces.helpers.PriceLogger;
 import fi.oulu.fcg.ces.helpers.PricingSlotAccounting;
+import fi.oulu.fcg.ces.providers.ProviderConfiguration;
 
 public class CesComputingNodePricingLifecycleTest {
     private double previousMaxTaskDrainSeconds;
@@ -321,6 +323,51 @@ public class CesComputingNodePricingLifecycleTest {
         context.node.accountThrough(41.0);
     }
 
+    @Test
+    public void providerLoadProportionalPricesAdmittedDemandOfPreviousSlot() {
+        TestContext context = newTestContext();
+        context.node.prepareProviderLoadProportional();
+        context.node.setPrice(0.0f);
+        // Slot capacity is 1000 MI/s * 5 s = 5000 MI; 4000 MI admitted gives utilisation 0.8.
+        context.node.addTaskArrivalInSlot(newTask(31, 4000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        // 0.8 is above the 0.75 high threshold, so the next price is the maximum.
+        assertEquals(1.0f, context.node.getPrice(), 1e-6f);
+    }
+
+    @Test
+    public void stackelbergReceivesQueuedMiOfMixedApplications() {
+        TestContext context = newTestContext();
+        RecordingStackelbergPricingAgent agent = new RecordingStackelbergPricingAgent();
+        context.node.prepareAccounting(agent, 100.0);
+        context.node.getTasksQueue().add(newTask(41, 1000.0));
+        context.node.getTasksQueue().add(newTask(42, 9000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        assertEquals(10_000.0, agent.actedQueueMi, 1e-9);
+    }
+
+    @Test
+    public void singleProviderLoadProportionalNormalizesBySlotCapacity() {
+        TestContext context = newTestContext();
+        LoadProportionalPricingAgent.configure(false, 1.0f, 1.0f, 1, 0.25f, 0.75f);
+        context.node.prepareAccounting(null, 100.0);
+        context.node.useAgent(new LoadProportionalPricingAgent("server-0", 2, 0.0f, 1.0f, null));
+        context.node.setPrice(0.0f);
+        // 4000 of 5000 MI admitted: utilisation 0.8 is above the 0.75 high threshold.
+        context.node.addTaskArrivalInSlot(newTask(32, 4000.0));
+
+        context.simulation.advanceTo(5.0);
+        context.node.runPriceUpdate();
+
+        assertEquals(1.0f, context.node.getPrice(), 1e-6f);
+    }
+
     private CesTask newTask(int id, double lengthMi) {
         CesTask task = new CesTask(id);
         task.setLength(lengthMi);
@@ -352,6 +399,20 @@ public class CesComputingNodePricingLifecycleTest {
             this.previousStateValues = decisionState;
             this.queueScale = stateQueueScale;
             this.pricingSteps = 1;
+        }
+
+        private void prepareProviderLoadProportional() {
+            this.providerConfiguration = new ProviderConfiguration("provider-a", "Provider A",
+                    ProviderConfiguration.ControlTopology.CENTRALIZED,
+                    ProviderConfiguration.PricingModel.LOAD_PROPORTIONAL,
+                    0.5f, 0.25f, 0.75f, 0.0f, 1.0f, CesSimulationParameters.providerEconomics);
+            prepareAccounting(null, 100.0);
+            this.agent = new LoadProportionalPricingAgent(this.getName(), 2, 0.0f, 1.0f,
+                    null, 0.25f, 0.75f);
+        }
+
+        private void useAgent(fi.oulu.fcg.ces.agents.PricingAgent pricingAgent) {
+            this.agent = pricingAgent;
         }
 
         private void prepareInitialDecision(RecordingStackelbergPricingAgent pricingAgent) {
@@ -470,6 +531,7 @@ public class CesComputingNodePricingLifecycleTest {
         private double recordedPrice;
         private double recordedDemand;
         private double recordedQueue;
+        private double actedQueueMi = Double.NaN;
 
         private RecordingStackelbergPricingAgent() {
             super("test-server", 2, 0.0f, 1.0f, null);
@@ -480,6 +542,12 @@ public class CesComputingNodePricingLifecycleTest {
             this.recordedPrice = price;
             this.recordedDemand = demand;
             this.recordedQueue = queueLength;
+        }
+
+        @Override
+        public float act(float[] state, double clusterQueueMi) {
+            this.actedQueueMi = clusterQueueMi;
+            return super.act(state, clusterQueueMi);
         }
     }
 }

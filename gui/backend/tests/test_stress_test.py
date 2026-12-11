@@ -425,3 +425,18 @@ class TestStressTestAPI:
             },
         )
         assert response.status_code == 400
+
+    def test_unknown_load_pattern_is_rejected(self, client):
+        response = client.post(
+            "/api/stress-test/create",
+            json={"pricing_models": ["DDPG"], "topologies": ["C"], "load_pattern": "bursty"},
+        )
+        assert response.status_code == 400
+        assert "bursty" in response.text
+
+
+def test_unknown_pattern_definition_is_rejected():
+    from services.load_pattern_registry import get_pattern_definition
+
+    with pytest.raises(ValueError, match="bursty"):
+        get_pattern_definition("bursty")

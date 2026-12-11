@@ -12,6 +12,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import math
 import random
 import statistics
 from typing import Any, Mapping
@@ -49,7 +50,7 @@ def resolve_configuration(request_data: Mapping[str, Any]) -> ResolvedConfigurat
     resolved = deployment.resolve_topology(
         width=int(data.get("map_width", config.map.width)),
         length=int(data.get("map_length", config.map.length)),
-        coverage=int(data.get("coverage_radius", config.map.edgeDevicesRange)),
+        coverage=int(data.get("coverage_radius", config.map.edgeDatacentersCoverage)),
         server_count=server_count,
         link_strategy=str(data.get("link_strategy", "tree")),
         placement_strategy=str(data.get("placement_strategy", "degree")),
@@ -383,9 +384,10 @@ def _apply_workload_calibration(config: SimConfig) -> None:
 
     CES models ``mips`` per CPU core. The offered load therefore uses the sum
     of ``mips * cores`` across the exact resolved Edge nodes. Application
-    device counts mirror ``CesTaskGenerator``: all but the final application
-    receive the integer-truncated configured share and the final application
-    receives the remaining devices.
+    device counts mirror ``CesTaskGenerator``: the devices are split by the
+    usage percentages with the largest-remainder method (each application
+    gets the floor of its quota and the remaining devices go to the largest
+    fractional parts, ties to the earlier application).
     """
     calibration = config.workloadCalibration
     calibration.mode = calibration.mode.upper()
@@ -406,21 +408,6 @@ def _apply_workload_calibration(config: SimConfig) -> None:
             server_class = config.infrastructure.serverClasses[node.serverClass]
             mips = server_class.mips
             cores = server_class.cores
-        elif mips is None or cores is None:
-            # Materialize the Java generator's legacy homogeneous defaults in
-            # the canonical document instead of leaving capacity implicit.
-            node.mips = 5_000.0
-            node.cores = 8
-            node.ram = node.ram if node.ram is not None else 16_384
-            node.storage = node.storage if node.storage is not None else 100_000
-            node.idleConsumption = (
-                node.idleConsumption if node.idleConsumption is not None else 50.0
-            )
-            node.maxConsumption = (
-                node.maxConsumption if node.maxConsumption is not None else 200.0
-            )
-            mips = node.mips
-            cores = node.cores
         if mips is None or cores is None or mips <= 0 or cores <= 0:
             raise ValueError(f"Edge server {node.id!r} has unresolved compute capacity")
         edge_capacity += float(mips) * int(cores)
@@ -429,17 +416,20 @@ def _apply_workload_calibration(config: SimConfig) -> None:
 
     if not config.applications:
         raise ValueError("At least one application is required for load calibration")
-    remaining_devices = config.infrastructure.deviceCount
-    device_counts: dict[str, int] = {}
-    for index, application in enumerate(config.applications):
-        if index == len(config.applications) - 1:
-            count = remaining_devices
-        else:
-            count = int(application.usagePercentage * config.infrastructure.deviceCount / 100)
-            if count > remaining_devices:
-                raise ValueError("Application usage percentages over-allocate Edge devices")
-        device_counts[application.name] = count
-        remaining_devices -= count
+    shares = [float(application.usagePercentage) for application in config.applications]
+    if any(not math.isfinite(share) or share < 0 for share in shares) or abs(
+        sum(shares) - 100.0
+    ) > 1e-6:
+        raise ValueError("Application usage percentages must be non-negative and sum to 100")
+    devices = config.infrastructure.deviceCount
+    quotas = [devices * share / 100.0 for share in shares]
+    counts = [math.floor(quota) for quota in quotas]
+    order = sorted(range(len(quotas)), key=lambda i: (-(quotas[i] - counts[i]), i))
+    for index in order[: devices - sum(counts)]:
+        counts[index] += 1
+    device_counts = {
+        application.name: count for application, count in zip(config.applications, counts)
+    }
 
     def offered_mi_per_second() -> float:
         return sum(
@@ -474,7 +464,7 @@ def _server_class_sequence(
     seed: int,
 ) -> list[str] | None:
     """Return the seeded class order used by both review and execution."""
-    if bool(data.get("heterogeneous", False)):
+    if bool(data.get("heterogeneous", config.infrastructure.heterogeneous)):
         raw_specs = data.get("hetero_configs")
         if not isinstance(raw_specs, Mapping) or not raw_specs:
             raw_specs = config.infrastructure.serverClasses
@@ -521,6 +511,9 @@ def _server_class_sequence(
             random.Random(seed).shuffle(classes)
             return classes
 
-    if data.get("homo_config"):
+    if "baseline" in config.infrastructure.serverClasses:
         return ["baseline"] * server_count
+    if len(config.infrastructure.serverClasses) == 1:
+        only_class = next(iter(config.infrastructure.serverClasses))
+        return [only_class] * server_count
     return None

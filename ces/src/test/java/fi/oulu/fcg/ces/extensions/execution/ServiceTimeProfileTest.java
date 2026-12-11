@@ -165,4 +165,28 @@ public class ServiceTimeProfileTest {
         assertEquals(2, node.executionDuration(small), 0);
         assertEquals(4, node.executionDuration(large), 0);
     }
+
+    @Test public void appliedExecutionProfileHashesAreReported() {
+        DefaultSimulationManager manager = new DefaultSimulationManager(new SimLog("profile-hash-test", false),
+                new PureEdgeSim(), 1, 1, new Scenario(1, 0, 0));
+        CesExecutionNode node = new CesExecutionNode(manager, 1000, 1, 10000, 4096);
+        node.setName("edge-test");
+        node.configureExecutionResources(JsonParser.parseString("""
+            {"serviceTimeProfile":{"mode":"TRACE_ABSOLUTE","workload":"scalar","scale":4096,
+              "taskIds":[7],"seconds":[0.007],"calibrationSha256":"%s"},
+             "processCpuTimeProfile":{"mode":"TRACE_ABSOLUTE","workload":"scalar","scale":4096,
+              "taskIds":[7],"seconds":[0.004],"calibrationSha256":"%s"},
+             "nonCpuDelayProfile":{"workload":"scalar","scale":4096,"seconds":0.1,"calibrationSha256":"%s"},
+             "workerTurnoverDelayProfile":{"mode":"TRACE_ORDERED","workload":"scalar","scale":4096,
+              "taskIds":[7],"seconds":[0.01],"calibrationSha256":"%s"}}
+            """.formatted("a".repeat(64), "c".repeat(64), "d".repeat(64), "e".repeat(64)))
+                .getAsJsonObject());
+        CesTask task = new CesTask(7);
+        task.setValidationMetadata("scalar", 4096, "b".repeat(64), 0);
+        assertEquals(java.util.List.of("a".repeat(64), "c".repeat(64), "d".repeat(64), "e".repeat(64)),
+                node.executionProfileHashes(task));
+        CesTask unprofiled = new CesTask(8);
+        unprofiled.setValidationMetadata("image", 256, "b".repeat(64), 0);
+        assertEquals(java.util.List.of("", "", "", ""), node.executionProfileHashes(unprofiled));
+    }
 }

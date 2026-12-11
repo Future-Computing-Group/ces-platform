@@ -131,50 +131,10 @@ public class Simulation extends SimulationAbstract {
 		if (!JsonConfigLoader.isConfigurationLoaded()) {
 			throw new IllegalStateException("Load a CES JSON configuration before launching the simulation");
 		}
+		JsonConfigLoader.requireRunnable();
 
-		// Apply the optional CLI orchestration override.
-		if (fi.oulu.fcg.ces.CesSimulationParameters.topology != null) {
-			switch (fi.oulu.fcg.ces.CesSimulationParameters.topology) {
-				case "C":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "CENTRALIZED" };
-					break;
-				case "H":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "HYBRID" };
-					break;
-				case "D":
-					SimulationParameters.orchestrationAlgorithms = new String[] { "DECENTRALIZED" };
-					break;
-				default:
-					SimLog.println("WARNING: Unknown topology '%s'. Keeping the JSON configuration algorithm.",
-							fi.oulu.fcg.ces.CesSimulationParameters.topology);
-			}
-			SimLog.println("Simulation dynamically overriding topology algorithm to: %s",
-					SimulationParameters.orchestrationAlgorithms[0]);
-		}
-
-		// Ensure these are NOT null when using JSON config, otherwise loadScenarios()
-		// will NPE
-		if (SimulationParameters.orchestrationAlgorithms == null) {
-			SimulationParameters.orchestrationAlgorithms = new String[] { "CENTRALIZED" };
-		}
-		if (SimulationParameters.orchestrationArchitectures == null) {
-			SimulationParameters.orchestrationArchitectures = new String[] { "EDGE_ONLY" };
-		}
 		if (SimulationParameters.edgeDevicesIncrementationStepSize <= 0) {
 			SimulationParameters.edgeDevicesIncrementationStepSize = 1;
-		}
-
-		// Ensure applicationList is NOT null/empty when using JSON config, 
-		// otherwise CesTaskGenerator will NPE
-		if (SimulationParameters.applicationList == null || SimulationParameters.applicationList.isEmpty()) {
-			SimulationParameters.applicationList = new ArrayList<>();
-			// Add the default CES application.
-			// type, rate, usagePercentage, latency, containerSizeMin, containerSizeMax, 
-			// requestSizeMin, requestSizeMax, resultRatioMin, resultRatioMax, taskLength
-			SimulationParameters.applicationList.add(new fi.oulu.fcg.ces.core.taskgenerator.Application(
-				"App1", 1.0, 100, 0.5, 0, 0, 8000 * 100, 8000 * 1000, 0.2, 0.8, 2000
-			));
-			SimLog.println("WARNING: No applications provided in configuration. Using default application: App1");
 		}
 
 		// Save the simulation starting time.

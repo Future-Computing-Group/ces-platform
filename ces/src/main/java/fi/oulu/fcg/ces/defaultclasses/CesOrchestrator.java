@@ -240,11 +240,7 @@ public class CesOrchestrator extends Orchestrator {
 		} else if (nodeIndex != -1) {
 			// The task is computed by an edge or cloud server.
 			CesComputingNode node = (CesComputingNode) this.nodeList.get(nodeIndex);
-			try {
-				checkComputingNode(node);
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
+			checkComputingNode(node);
 
 			// Send this task to this computing node
 			((CesTask) task).setIntermediateOffloadingDestination(node);

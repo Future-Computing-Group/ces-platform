@@ -46,6 +46,10 @@ public class ArgumentParser {
          */
         public boolean parseArguments(String[] args) {
                 try {
+                        // The removed -SS flag would otherwise parse as a repeated -S (Stackelberg).
+                        if (java.util.Arrays.asList(args).contains("-SS")) {
+                                throw new ParseException("Unrecognized option: -SS (Standard Stackelberg was removed)");
+                        }
                         CommandLine cmd = parser.parse(options, args);
                         if (!cmd.getArgList().isEmpty()) {
                                 throw new ParseException("Unexpected arguments: " + cmd.getArgList());
@@ -64,6 +68,7 @@ public class ArgumentParser {
                         }
 
                         setParameters(cmd);
+                        JsonConfigLoader.requireRunnable();
                         return true;
                 } catch (ParseException | IOException e) {
                         throw new IllegalArgumentException(e.getMessage(), e);
@@ -214,12 +219,6 @@ public class ArgumentParser {
                                                 .desc("Use the Load-Proportional pricing agent.")
                                                 .build());
                 pricingModels.addOption(
-                                Option.builder("SS")
-                                                .longOpt("standard-stackelberg")
-                                                .hasArg(false)
-                                                .desc("Use the Standard Stackelberg pricing agent.")
-                                                .build());
-                pricingModels.addOption(
                                 Option.builder("L")
                                                 .longOpt("lyapunov")
                                                 .hasArg(false)
@@ -303,62 +302,51 @@ public class ArgumentParser {
                 }
 
                 if (cmd.hasOption("random-steps")) {
-                        CesSimulationParameters.randomDecisionSteps = Math.max(0,
-                                        Integer.parseInt(cmd.getOptionValue("random-steps")));
+                        CesSimulationParameters.randomDecisionSteps = (int) integer(cmd, "random-steps", 0);
                 }
 
                 if (cmd.hasOption("replay-size")) {
-                        CesSimulationParameters.replayBufferSize = Math.max(0,
-                                        Integer.parseInt(cmd.getOptionValue("replay-size")));
+                        CesSimulationParameters.replayBufferSize = (int) integer(cmd, "replay-size", 1);
                 }
 
                 if (cmd.hasOption("batch-size")) {
-                        CesSimulationParameters.batchSize = Math.max(0,
-                                        Integer.parseInt(cmd.getOptionValue("batch-size")));
+                        CesSimulationParameters.batchSize = (int) integer(cmd, "batch-size", 1);
                 }
 
                 if (cmd.hasOption("discount-factor")) {
-                        CesSimulationParameters.discountFactor = Math.max(0f,
-                                        Math.min(1f, Float.parseFloat(cmd.getOptionValue("discount-factor"))));
+                        CesSimulationParameters.discountFactor = (float) number(cmd, "discount-factor", 0.0, 1.0);
                 }
 
                 if (cmd.hasOption("actorlr")) {
-                        CesSimulationParameters.learningRateActor = Math.max(0f,
-                                        Float.parseFloat(cmd.getOptionValue("actorlr")));
+                        CesSimulationParameters.learningRateActor = (float) number(cmd, "actorlr", 0.0, Double.MAX_VALUE);
                 }
 
                 if (cmd.hasOption("criticlr")) {
-                        CesSimulationParameters.learningRateCritic = Math.max(0f,
-                                        Float.parseFloat(cmd.getOptionValue("criticlr")));
+                        CesSimulationParameters.learningRateCritic = (float) number(cmd, "criticlr", 0.0, Double.MAX_VALUE);
                 }
 
                 if (cmd.hasOption("tau")) {
-                        CesSimulationParameters.tau = Math.max(0f, Float.parseFloat(cmd.getOptionValue("tau")));
+                        CesSimulationParameters.tau = (float) number(cmd, "tau", 0.0, 1.0);
                 }
 
                 if (cmd.hasOption("updates")) {
-                        CesSimulationParameters.modelUpdates = Math.max(1,
-                                        Integer.parseInt(cmd.getOptionValue("updates")));
+                        CesSimulationParameters.modelUpdates = (int) integer(cmd, "updates", 1);
                 }
 
                 if (cmd.hasOption("noisesd")) {
-                        CesSimulationParameters.noiseSD = Math.max(0f,
-                                        Float.parseFloat(cmd.getOptionValue("noisesd")));
+                        CesSimulationParameters.noiseSD = (float) number(cmd, "noisesd", 0.0, Double.MAX_VALUE);
                 }
 
                 if (cmd.hasOption("noise-decay")) {
-                        CesSimulationParameters.noiseDecay = Math.max(0f,
-                                        Float.parseFloat(cmd.getOptionValue("noise-decay")));
+                        CesSimulationParameters.noiseDecay = (float) number(cmd, "noise-decay", 0.0, Double.MAX_VALUE);
                 }
 
                 if (cmd.hasOption("stackelberg") || cmd.hasOption("fixed-price")
-                                || cmd.hasOption("greedy") || cmd.hasOption("lyapunov")
-                                || cmd.hasOption("standard-stackelberg")) {
+                                || cmd.hasOption("greedy") || cmd.hasOption("lyapunov")) {
                         CesSimulationParameters.useStackelberg = cmd.hasOption("stackelberg");
                         CesSimulationParameters.useFixedPrice = cmd.hasOption("fixed-price");
                         CesSimulationParameters.useLoadProportional = cmd.hasOption("greedy");
                         CesSimulationParameters.useLyapunov = cmd.hasOption("lyapunov");
-                        CesSimulationParameters.useStandardStackelberg = cmd.hasOption("standard-stackelberg");
                 }
                 if (cmd.hasOption("fixed-price")) {
                         float fixedPrice = Float.parseFloat(cmd.getOptionValue("fixed-price"));
@@ -368,54 +356,61 @@ public class ArgumentParser {
                         CesSimulationParameters.fixedPrice = fixedPrice;
                 }
                 if (cmd.hasOption("lyapunov-v")) {
-                        CesSimulationParameters.lyapunovV = Math.max(0.1f,
-                                        Float.parseFloat(cmd.getOptionValue("lyapunov-v")));
+                        CesSimulationParameters.lyapunovV = (float) JsonConfigLoader.positive(
+                                        Double.parseDouble(cmd.getOptionValue("lyapunov-v")), "--lyapunov-v");
                 }
                 if (cmd.hasOption("stackelberg-gamma")) {
-                        CesSimulationParameters.stackelbergGamma = Math.max(0.0,
-                                        Double.parseDouble(cmd.getOptionValue("stackelberg-gamma")));
+                        CesSimulationParameters.stackelbergGamma = number(cmd, "stackelberg-gamma", 0.0, Double.MAX_VALUE);
                 }
                 if (cmd.hasOption("hetero")) {
                         CesSimulationParameters.heterogeneousConfig = true;
                 }
 
                 if (cmd.hasOption("greedy-low")) {
-                        CesSimulationParameters.greedyLowThreshold = Math.max(0f,
-                                        Math.min(1f, Float.parseFloat(cmd.getOptionValue("greedy-low"))));
+                        CesSimulationParameters.greedyLowThreshold = (float) number(cmd, "greedy-low", 0.0, 1.0);
                 }
 
                 if (cmd.hasOption("greedy-high")) {
-                        CesSimulationParameters.greedyHighThreshold = Math.max(0f,
-                                        Math.min(1f, Float.parseFloat(cmd.getOptionValue("greedy-high"))));
+                        CesSimulationParameters.greedyHighThreshold = (float) number(cmd, "greedy-high", 0.0, 1.0);
                 }
-                if (CesSimulationParameters.greedyLowThreshold >= CesSimulationParameters.greedyHighThreshold) {
-                        if (CesSimulationParameters.greedyLowThreshold >= 1f) {
-                                CesSimulationParameters.greedyLowThreshold = Math.max(0f, 1f - 1e-6f);
-                                CesSimulationParameters.greedyHighThreshold = 1f;
-                        } else {
-                                CesSimulationParameters.greedyHighThreshold = Math.min(1f,
-                                                CesSimulationParameters.greedyLowThreshold + 1e-6f);
-                        }
+                if (cmd.hasOption("greedy-low") || cmd.hasOption("greedy-high")) {
+                        JsonConfigLoader.requireOrderedThresholds("--greedy-low", "--greedy-high");
                 }
-
 
                 if (cmd.hasOption("topology")) {
+                        // The command line overrides the configured orchestration algorithm.
                         CesSimulationParameters.topology = cmd.getOptionValue("topology");
+                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.orchestrationAlgorithms =
+                                        new String[] {JsonConfigLoader.topologyAlgorithm(
+                                                        CesSimulationParameters.topology, "--topology")};
                 }
 
                 if (cmd.hasOption("load-pattern")) {
-                        String patternStr = cmd.getOptionValue("load-pattern");
-						fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternName = "cli-custom";
-                        String[] pairs = patternStr.split(",");
-                        double[] multipliers = new double[pairs.length];
-                        double[] intervals = new double[pairs.length];
-                        for (int i = 0; i < pairs.length; i++) {
-                                String[] parts = pairs[i].split(":");
-                                multipliers[i] = Double.parseDouble(parts[0]);
-                                intervals[i] = Double.parseDouble(parts[1]);
-                        }
-                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternMultipliers = multipliers;
-                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternIntervals = intervals;
+                        JsonConfigLoader.parseLoadPattern(cmd.getOptionValue("load-pattern"), "--load-pattern");
+                        fi.oulu.fcg.ces.core.scenariomanager.SimulationParameters.loadPatternName = "cli-custom";
+                }
+        }
+
+        /** Parses a numeric option and rejects values outside [minimum, maximum]. */
+        private static double number(CommandLine cmd, String option, double minimum, double maximum) {
+                return JsonConfigLoader.inRange(parse(cmd, option), minimum, maximum, "--" + option);
+        }
+
+        /** Parses an integer option and rejects values below the minimum. */
+        private static long integer(CommandLine cmd, String option, long minimum) {
+                try {
+                        return (long) JsonConfigLoader.inRange(Integer.parseInt(cmd.getOptionValue(option)), minimum,
+                                        Integer.MAX_VALUE, "--" + option);
+                } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("--" + option + " must be an integer", e);
+                }
+        }
+
+        private static double parse(CommandLine cmd, String option) {
+                try {
+                        return Double.parseDouble(cmd.getOptionValue(option));
+                } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("--" + option + " must be a number", e);
                 }
         }
 

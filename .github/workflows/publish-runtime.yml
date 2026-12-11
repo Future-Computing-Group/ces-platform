@@ -36,9 +36,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r gui/backend/requirements.txt -r gui/backend/tests/requirements.txt
-      - name: Verify runtime resolution and simulator
+      - name: Verify runtime resolution, tools, container entrypoint and simulator
         run: |
           python -m pytest gui/backend/tests -m "not integration" -q
+          python -m pytest tools/tests docker/tests -q
           cd ces
           mvn -Pnative test -B -ntp
       - name: Verify frontend submission contract

@@ -22,6 +22,7 @@ import java.io.StringReader;
 import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.DoubleConsumer;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration.ControlTopology;
 import fi.oulu.fcg.ces.providers.ProviderConfiguration.PricingModel;
@@ -144,7 +145,6 @@ public class JsonConfigLoader {
         CesSimulationParameters.useStackelberg = false;
         CesSimulationParameters.useLoadProportional = false;
         CesSimulationParameters.useLyapunov = false;
-        CesSimulationParameters.useStandardStackelberg = false;
         CesSimulationParameters.useFixedPrice = false;
         SimulationParameters.loadPatternIntervals = null;
         SimulationParameters.loadPatternMultipliers = null;
@@ -170,24 +170,8 @@ public class JsonConfigLoader {
 		CesSimulationParameters.networkChunkBytes = 16_384;
 		CesSimulationParameters.networkFirstFlowWeight = 1.0;
 		CesSimulationParameters.networkFirstFlowWeightProfile = FirstFlowWeightProfile.NONE;
-
-        // Default dimensions to prevent Random.nextInt(0) crash
-        if (SimulationParameters.simulationMapWidth == 0) SimulationParameters.simulationMapWidth = 2000;
-        if (SimulationParameters.simulationMapLength == 0) SimulationParameters.simulationMapLength = 2000;
-        
-        // Default device range/coverage if not set
-        if (SimulationParameters.edgeDevicesRange == 0) SimulationParameters.edgeDevicesRange = 500;
-        if (SimulationParameters.edgeDataCentersRange == 0) SimulationParameters.edgeDataCentersRange = 1000;
-
-        // Default device count
-        if (SimulationParameters.minNumberOfEdgeDevices == 0) {
-            SimulationParameters.minNumberOfEdgeDevices = 10;
-            SimulationParameters.maxNumberOfEdgeDevices = 10;
-        }
-        
-        // Default intervals to prevent infinite loops (0.0 causes loop in MobilityModel)
-        if (SimulationParameters.updateInterval <= 0.0) SimulationParameters.updateInterval = 1.0;
-        if (SimulationParameters.chartsUpdateInterval <= 0.0) SimulationParameters.chartsUpdateInterval = 5.0;
+		applyNetworkEnergy(new JsonObject());
+		resetOptionalFields();
 
         // Reset model/timing defaults even when the simulation object is absent.
         applySimulationConfig(config.has("simulation")
@@ -225,10 +209,10 @@ public class JsonConfigLoader {
         // Infrastructure parameters
         if (config.has("infrastructure")) {
             applyInfrastructureConfig(config.getAsJsonObject("infrastructure"));
-        } else {
-            // Defaults as fallback
-            if (SimulationParameters.orchestrationAlgorithms == null) SimulationParameters.orchestrationAlgorithms = new String[]{"CENTRALIZED"};
-            if (SimulationParameters.orchestrationArchitectures == null) SimulationParameters.orchestrationArchitectures = new String[]{"EDGE_ONLY"};
+        }
+
+        if (config.has("providers")) {
+            validateProviderServerCounts(config.getAsJsonArray("providers"));
         }
 
         // Placement is validated after map and infrastructure so cross-field
@@ -240,11 +224,6 @@ public class JsonConfigLoader {
         // Pricing model configuration
         if (config.has("pricing")) {
             applyPricingConfig(config.getAsJsonObject("pricing"));
-        }
-
-        // Execution parameters
-        if (config.has("execution")) {
-            applyExecutionConfig(config.getAsJsonObject("execution"));
         }
 
         // Path parameters
@@ -262,7 +241,6 @@ public class JsonConfigLoader {
             applications = config.getAsJsonArray("applications");
             applyApplicationsConfig(applications);
         } else {
-            // Ensure applicationList is NOT null even if not in JSON
             SimulationParameters.applicationList = new java.util.ArrayList<>();
         }
 
@@ -275,10 +253,113 @@ public class JsonConfigLoader {
         if (config.has("orchestration")) {
             applyOrchestrationConfig(config.getAsJsonObject("orchestration"));
         }
+        reconcileTopology();
+
+        // Execution parameters (after orchestration: iterations limits its combinations)
+        if (config.has("execution")) {
+            applyExecutionConfig(config.getAsJsonObject("execution"));
+        }
 
         // Logging configuration
         if (config.has("logging")) {
             applyLoggingConfig(config.getAsJsonObject("logging"));
+        }
+
+        // Stackelberg and Lyapunov agents receive per-node capacity and cost through
+        // static configure() calls consumed by the next constructor; concurrent
+        // scenarios would race on those values.
+        if (SimulationParameters.parallelism_enabled
+                && (CesSimulationParameters.useStackelberg || CesSimulationParameters.useLyapunov)) {
+            throw new IllegalArgumentException("simulation.parallelSimulation=true is not supported with "
+                    + "Stackelberg or Lyapunov pricing; run the scenarios sequentially");
+        }
+    }
+
+    /**
+     * Restores every field that a configuration key sets only when present, so a
+     * load never inherits a value from an earlier load in the same JVM.
+     */
+    private static void resetOptionalFields() {
+        SimulationParameters.simulationDuration = 0.0;
+        SimulationParameters.updateInterval = 1.0;
+        SimulationParameters.chartsUpdateInterval = 5.0;
+        SimulationParameters.batchSize = 0;
+        SimulationParameters.waitForAllTasksToFinish = false;
+        SimulationParameters.simulationMapWidth = 2000;
+        SimulationParameters.simulationMapLength = 2000;
+        SimulationParameters.edgeDevicesRange = 500;
+        SimulationParameters.edgeDataCentersRange = 1000;
+        SimulationParameters.wanBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.wanLatency = 0.0;
+        SimulationParameters.wifiBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.wifiLatency = 0.0;
+        SimulationParameters.cellularBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.cellularLatency = 0.0;
+        SimulationParameters.manBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.manLatency = 0.0;
+        SimulationParameters.ethernetBandwidthBitsPerSecond = 0.0;
+        SimulationParameters.ethernetLatency = 0.0;
+        SimulationParameters.numberOfEdgeDataCenters = 0;
+        SimulationParameters.minNumberOfEdgeDevices = 10;
+        SimulationParameters.maxNumberOfEdgeDevices = 10;
+        SimulationParameters.orchestrationAlgorithms = null;
+        SimulationParameters.orchestrationArchitectures = null;
+        SimulationParameters.deepLoggingEnabled = false;
+        SimulationParameters.saveLog = false;
+        SimulationParameters.cleanOutputFolder = false;
+        CesSimulationParameters.useSeed = false;
+        CesSimulationParameters.seed = 0L;
+        CesSimulationParameters.topology = null;
+        CesSimulationParameters.heterogeneousConfig = false;
+        CesSimulationParameters.multiProviderBrokerEnabled = false;
+        CesSimulationParameters.train = false;
+        CesSimulationParameters.outputFolder = "output/";
+        CesSimulationParameters.modelFolder = "models/";
+        CesSimulationParameters.fixedPrice = 0.5f;
+        CesSimulationParameters.stackelbergGamma = 1.0;
+        CesSimulationParameters.lyapunovV = 10.0f;
+        CesSimulationParameters.lyapunovKernelBandwidth = -1.0f;
+        CesSimulationParameters.lyapunovMinObservations = 8;
+        CesSimulationParameters.lyapunovCeilingFactor = 3.0f;
+        CesSimulationParameters.lyapunovWindowSize = 50;
+        CesSimulationParameters.greedyLowThreshold = 0.30f;
+        CesSimulationParameters.greedyHighThreshold = 0.70f;
+        CesSimulationParameters.greedyMinimumPrice = 0.30f;
+        CesSimulationParameters.greedyMaximumPrice = 1.00f;
+        CesSimulationParameters.randomDecisionSteps = 0;
+        CesSimulationParameters.replayBufferSize = 2000;
+        CesSimulationParameters.batchSize = 128;
+        CesSimulationParameters.discountFactor = 0.99f;
+        CesSimulationParameters.learningRateActor = 0.001f;
+        CesSimulationParameters.learningRateCritic = 0.001f;
+        CesSimulationParameters.tau = 0.005f;
+        CesSimulationParameters.modelUpdates = 1;
+        CesSimulationParameters.noiseSD = 0.5f;
+        CesSimulationParameters.noiseDecay = 1e-6f;
+    }
+
+    /**
+     * Rejects a loaded configuration (with any command-line overrides applied) that
+     * the simulator cannot run as written. Called before a simulation starts.
+     */
+    public static void requireRunnable() {
+        if (SimulationParameters.batchSize < 1) {
+            throw new IllegalArgumentException(
+                    "simulation.batchSize is required: the number of tasks scheduled per batch (>= 1)");
+        }
+        if (SimulationParameters.applicationList == null || SimulationParameters.applicationList.isEmpty()) {
+            throw new IllegalArgumentException("applications is required: at least one application");
+        }
+        if (SimulationParameters.orchestrationArchitectures == null) {
+            throw new IllegalArgumentException("orchestration.architectures is required");
+        }
+        if (SimulationParameters.orchestrationAlgorithms == null) {
+            throw new IllegalArgumentException("orchestration.algorithms is required");
+        }
+        if (SimulationParameters.parallelism_enabled
+                && (CesSimulationParameters.useStackelberg || CesSimulationParameters.useLyapunov)) {
+            throw new IllegalArgumentException("simulation.parallelSimulation=true is not supported with "
+                    + "Stackelberg or Lyapunov pricing; run the scenarios sequentially");
         }
     }
 
@@ -297,10 +378,9 @@ public class JsonConfigLoader {
             CesSimulationParameters.seed = sim.get("seed").getAsLong();
         }
 
-        // Parallelism
-        if (sim.has("parallelSimulation")) {
-            SimulationParameters.parallelism_enabled = sim.get("parallelSimulation").getAsBoolean();
-        }
+        // Parallelism (default false, re-applied on every load)
+        SimulationParameters.parallelism_enabled = sim.has("parallelSimulation")
+                && sim.get("parallelSimulation").getAsBoolean();
 
         // Initialize the link
         // model instead of inheriting Java's false default or a previous run.
@@ -325,6 +405,9 @@ public class JsonConfigLoader {
         // Batch size
         if (sim.has("batchSize")) {
             SimulationParameters.batchSize = sim.get("batchSize").getAsInt();
+            if (SimulationParameters.batchSize < 1) {
+                throw new IllegalArgumentException("simulation.batchSize must be at least 1");
+            }
         }
 
         // Wait for all tasks
@@ -347,14 +430,10 @@ public class JsonConfigLoader {
     private void applyMapConfig(JsonObject map) {
         if (map.has("width")) {
             SimulationParameters.simulationMapWidth = map.get("width").getAsInt();
-        } else if (SimulationParameters.simulationMapWidth == 0) {
-            SimulationParameters.simulationMapWidth = 2000;
         }
 
         if (map.has("length")) {
             SimulationParameters.simulationMapLength = map.get("length").getAsInt();
-        } else if (SimulationParameters.simulationMapLength == 0) {
-            SimulationParameters.simulationMapLength = 2000;
         }
 
         if (map.has("edgeDevicesRange")) {
@@ -369,6 +448,9 @@ public class JsonConfigLoader {
      * Apply network-related configuration.
      */
     private void applyNetworkConfig(JsonObject network) {
+		if (network.has("energy")) {
+			applyNetworkEnergy(network.getAsJsonObject("energy"));
+		}
 		if (network.has("applicationTransportOverhead")) {
 			CesSimulationParameters.networkTransportOverheadProfile =
 					parseNetworkTransportOverhead(
@@ -383,10 +465,10 @@ public class JsonConfigLoader {
             JsonObject wan = network.getAsJsonObject("wan");
             if (wan.has("bandwidth")) {
                 // Bandwidth in Mbps -> convert to bits per second
-                SimulationParameters.wanBandwidthBitsPerSecond = wan.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.wanBandwidthBitsPerSecond = positive(wan.get("bandwidth").getAsDouble(), "network.wan.bandwidth") * 1_000_000;
             }
             if (wan.has("latency")) {
-                SimulationParameters.wanLatency = wan.get("latency").getAsDouble();
+                SimulationParameters.wanLatency = inRange(wan.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.wan.latency");
             }
             SimulationParameters.wanTraceProfile = parseNetworkTraceProfile(wan, "network.wan");
 			SimulationParameters.wanUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -399,10 +481,10 @@ public class JsonConfigLoader {
         if (network.has("wifi")) {
             JsonObject wifi = network.getAsJsonObject("wifi");
             if (wifi.has("bandwidth")) {
-                SimulationParameters.wifiBandwidthBitsPerSecond = wifi.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.wifiBandwidthBitsPerSecond = positive(wifi.get("bandwidth").getAsDouble(), "network.wifi.bandwidth") * 1_000_000;
             }
             if (wifi.has("latency")) {
-                SimulationParameters.wifiLatency = wifi.get("latency").getAsDouble();
+                SimulationParameters.wifiLatency = inRange(wifi.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.wifi.latency");
             }
             SimulationParameters.wifiTraceProfile = parseNetworkTraceProfile(wifi, "network.wifi");
 			SimulationParameters.wifiUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -415,10 +497,10 @@ public class JsonConfigLoader {
         if (network.has("cellular")) {
             JsonObject cellular = network.getAsJsonObject("cellular");
             if (cellular.has("bandwidth")) {
-                SimulationParameters.cellularBandwidthBitsPerSecond = cellular.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.cellularBandwidthBitsPerSecond = positive(cellular.get("bandwidth").getAsDouble(), "network.cellular.bandwidth") * 1_000_000;
             }
             if (cellular.has("latency")) {
-                SimulationParameters.cellularLatency = cellular.get("latency").getAsDouble();
+                SimulationParameters.cellularLatency = inRange(cellular.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.cellular.latency");
             }
             SimulationParameters.cellularTraceProfile = parseNetworkTraceProfile(cellular, "network.cellular");
 			SimulationParameters.cellularUpTraceProfile = parseDirectionalNetworkTraceProfile(
@@ -433,10 +515,10 @@ public class JsonConfigLoader {
         if (network.has("man")) {
             JsonObject man = network.getAsJsonObject("man");
             if (man.has("bandwidth")) {
-                SimulationParameters.manBandwidthBitsPerSecond = man.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.manBandwidthBitsPerSecond = positive(man.get("bandwidth").getAsDouble(), "network.man.bandwidth") * 1_000_000;
             }
             if (man.has("latency")) {
-                SimulationParameters.manLatency = man.get("latency").getAsDouble();
+                SimulationParameters.manLatency = inRange(man.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.man.latency");
             }
             SimulationParameters.manTraceProfile = parseNetworkTraceProfile(man, "network.man");
         }
@@ -445,10 +527,10 @@ public class JsonConfigLoader {
         if (network.has("ethernet")) {
             JsonObject ethernet = network.getAsJsonObject("ethernet");
             if (ethernet.has("bandwidth")) {
-                SimulationParameters.ethernetBandwidthBitsPerSecond = ethernet.get("bandwidth").getAsDouble() * 1_000_000;
+                SimulationParameters.ethernetBandwidthBitsPerSecond = positive(ethernet.get("bandwidth").getAsDouble(), "network.ethernet.bandwidth") * 1_000_000;
             }
             if (ethernet.has("latency")) {
-                SimulationParameters.ethernetLatency = ethernet.get("latency").getAsDouble();
+                SimulationParameters.ethernetLatency = inRange(ethernet.get("latency").getAsDouble(), 0.0, Double.MAX_VALUE, "network.ethernet.latency");
             }
             SimulationParameters.ethernetTraceProfile = parseNetworkTraceProfile(
                     ethernet, "network.ethernet");
@@ -816,6 +898,31 @@ public class JsonConfigLoader {
         CesSimulationParameters.setProviders(configured);
     }
 
+    /** A provider's serverCount must equal the SERVER nodes that carry its providerId. */
+    private static void validateProviderServerCounts(JsonArray providers) {
+        for (int index = 0; index < providers.size(); index++) {
+            JsonObject provider = providers.get(index).getAsJsonObject();
+            if (!provider.has("serverCount")) {
+                continue;
+            }
+            String id = provider.get("id").getAsString();
+            int owned = 0;
+            for (int node = 0; nodes != null && node < nodes.size(); node++) {
+                JsonObject item = nodes.get(node).getAsJsonObject();
+                if (item.has("type") && "SERVER".equalsIgnoreCase(item.get("type").getAsString())
+                        && item.has("providerId") && !item.get("providerId").isJsonNull()
+                        && id.equals(item.get("providerId").getAsString())) {
+                    owned++;
+                }
+            }
+            if (provider.get("serverCount").getAsInt() != owned) {
+                throw new IllegalArgumentException("providers[" + index + "].serverCount ("
+                        + provider.get("serverCount").getAsInt() + ") must equal the " + owned
+                        + " SERVER nodes with providerId " + id);
+            }
+        }
+    }
+
     private ProviderEconomics providerEconomics(JsonObject economics, String path) {
         rejectUnknownKeys(economics, Set.of(
                 "currencyCode", "electricityPricePerKWh", "powerUsageEffectiveness",
@@ -941,6 +1048,48 @@ public class JsonConfigLoader {
         }
     }
 
+    /** network.energy keys, in Wh per bit, and the coefficients they set. Omitted keys are 0. */
+    private static final Map<String, DoubleConsumer> NETWORK_ENERGY = new LinkedHashMap<>();
+    static {
+        NETWORK_ENERGY.put("wanWhPerBit", v -> SimulationParameters.wanWattHourPerBit = v);
+        NETWORK_ENERGY.put("manWhPerBit", v -> SimulationParameters.manWattHourPerBit = v);
+        NETWORK_ENERGY.put("ethernetWhPerBit", v -> SimulationParameters.ethernetWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiDeviceTransmissionWhPerBit",
+                v -> SimulationParameters.wifiDeviceTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiDeviceReceptionWhPerBit",
+                v -> SimulationParameters.wifiDeviceReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiAccessPointTransmissionWhPerBit",
+                v -> SimulationParameters.wifiAccessPointTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("wifiAccessPointReceptionWhPerBit",
+                v -> SimulationParameters.wifiAccessPointReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularDeviceTransmissionWhPerBit",
+                v -> SimulationParameters.cellularDeviceTransmissionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularDeviceReceptionWhPerBit",
+                v -> SimulationParameters.cellularDeviceReceptionWattHourPerBit = v);
+        NETWORK_ENERGY.put("cellularBaseStationUplinkWhPerBit",
+                v -> SimulationParameters.cellularBaseStationWattHourPerBitUpLink = v);
+        NETWORK_ENERGY.put("cellularBaseStationDownlinkWhPerBit",
+                v -> SimulationParameters.cellularBaseStationWattHourPerBitDownLink = v);
+    }
+
+    /** Sets every network energy coefficient from the block, 0 where a key is omitted. */
+    private static void applyNetworkEnergy(JsonObject energy) {
+        NETWORK_ENERGY.values().forEach(setter -> setter.accept(0.0));
+        for (String key : energy.keySet()) {
+            if (!NETWORK_ENERGY.containsKey(key)) {
+                throw new IllegalArgumentException("network.energy." + key + " is not one of "
+                        + NETWORK_ENERGY.keySet());
+            }
+            JsonElement value = energy.get(key);
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
+                    || !Double.isFinite(value.getAsDouble()) || value.getAsDouble() < 0.0) {
+                throw new IllegalArgumentException(
+                        "network.energy." + key + " must be a finite, non-negative number of Wh per bit");
+            }
+            NETWORK_ENERGY.get(key).accept(value.getAsDouble());
+        }
+    }
+
     private static double finiteInRange(JsonObject object, String key, double defaultValue,
             double minimum, double maximum, String path) {
         double value = object.has(key) ? object.get(key).getAsDouble() : defaultValue;
@@ -976,6 +1125,7 @@ public class JsonConfigLoader {
         // Topology
         if (infra.has("topology")) {
             CesSimulationParameters.topology = infra.get("topology").getAsString();
+            topologyAlgorithm(CesSimulationParameters.topology, "infrastructure.topology");
         }
 
         // Server count
@@ -993,10 +1143,6 @@ public class JsonConfigLoader {
             int deviceCount = infra.get("deviceCount").getAsInt();
             SimulationParameters.minNumberOfEdgeDevices = deviceCount;
             SimulationParameters.maxNumberOfEdgeDevices = deviceCount;
-        } else if (SimulationParameters.minNumberOfEdgeDevices == 0) {
-            // Default if none provided
-            SimulationParameters.minNumberOfEdgeDevices = 10;
-            SimulationParameters.maxNumberOfEdgeDevices = 10;
         }
 
         // Full topology data (Nodes and Links)
@@ -1012,6 +1158,7 @@ public class JsonConfigLoader {
         if (infra.has("deviceClasses")) {
             deviceClasses = infra.getAsJsonObject("deviceClasses");
         }
+        validateNodeClasses();
         if (infra.has("cloud")) {
             cloudConfig = infra.getAsJsonObject("cloud");
             int cloudCount = cloudConfig.has("count") ? cloudConfig.get("count").getAsInt() : 0;
@@ -1031,6 +1178,65 @@ public class JsonConfigLoader {
                 CesSimulationParameters.cloudPrice = cloudPrice;
             }
         }
+    }
+
+    /**
+     * Server classes describe the whole Edge fleet: each class has a count, explicit
+     * SERVER nodes of a class do not exceed its count, and the counts plus the SERVER
+     * nodes without a class equal serverCount. Device class percentages sum to 100.
+     */
+    private static void validateNodeClasses() {
+        java.util.Map<String, Integer> explicit = new java.util.HashMap<>();
+        int unclassedServers = 0;
+        for (int index = 0; nodes != null && index < nodes.size(); index++) {
+            JsonObject node = nodes.get(index).getAsJsonObject();
+            boolean server = node.has("type") && "SERVER".equalsIgnoreCase(node.get("type").getAsString());
+            if (!node.has("serverClass") || node.get("serverClass").isJsonNull()) {
+                unclassedServers += server ? 1 : 0;
+                continue;
+            }
+            String className = node.get("serverClass").getAsString();
+            if (serverClasses == null || !serverClasses.has(className)) {
+                throw new IllegalArgumentException("infrastructure.nodes[" + index + "].serverClass '" + className
+                        + "' is not defined in infrastructure.serverClasses");
+            }
+            if (server) {
+                explicit.merge(className, 1, Integer::sum);
+            }
+        }
+        if (serverClasses != null && serverClasses.size() > 0) {
+            int total = unclassedServers;
+            for (String className : serverClasses.keySet()) {
+                JsonObject spec = serverClasses.getAsJsonObject(className);
+                if (!spec.has("count") || spec.get("count").getAsInt() < 0) {
+                    throw new IllegalArgumentException("infrastructure.serverClasses." + className
+                            + ".count is required (a non-negative number of servers)");
+                }
+                int count = spec.get("count").getAsInt();
+                if (explicit.getOrDefault(className, 0) > count) {
+                    throw new IllegalArgumentException("infrastructure.serverClasses." + className + ".count ("
+                            + count + ") is below the SERVER nodes of that class");
+                }
+                total += count;
+            }
+            if (total != SimulationParameters.numberOfEdgeDataCenters) {
+                throw new IllegalArgumentException("infrastructure.serverClasses counts plus SERVER nodes without a "
+                        + "class (" + total + ") must equal infrastructure.serverCount ("
+                        + SimulationParameters.numberOfEdgeDataCenters + ")");
+            }
+        }
+        if (deviceClasses != null) {
+            Shares.requireHundred(deviceClassPercentages(deviceClasses),
+                    "infrastructure.deviceClasses");
+        }
+    }
+
+    /** Device class percentages in declaration order; a class without one is 100%. */
+    public static double[] deviceClassPercentages(JsonObject classes) {
+        return classes.keySet().stream().mapToDouble(name -> {
+            JsonObject spec = classes.getAsJsonObject(name);
+            return spec.has("percentage") ? spec.get("percentage").getAsDouble() : 100.0;
+        }).toArray();
     }
 
     /** Validates the canonical placement contract used by GUI, API, and CLI. */
@@ -1282,7 +1488,6 @@ public class JsonConfigLoader {
         CesSimulationParameters.useStackelberg = false;
         CesSimulationParameters.useLoadProportional = false;
         CesSimulationParameters.useLyapunov = false;
-        CesSimulationParameters.useStandardStackelberg = false;
         CesSimulationParameters.useFixedPrice = false;
 
         // Get the model type
@@ -1310,15 +1515,11 @@ public class JsonConfigLoader {
                     applyStackelbergConfig(pricing.getAsJsonObject("stackelberg"));
                 }
                 break;
-            case "STANDARD_STACKELBERG":
-                CesSimulationParameters.useStandardStackelberg = true;
-                break;
             case "LOAD_PROPORTIONAL":
             case "GREEDY":
                 CesSimulationParameters.useLoadProportional = true;
-                if (pricing.has("greedy")) {
-                    applyLoadProportionalConfig(pricing.getAsJsonObject("greedy"));
-                }
+                applyLoadProportionalConfig(pricing.has("greedy")
+                        ? pricing.getAsJsonObject("greedy") : new JsonObject());
                 break;
             case "LYAPUNOV":
                 CesSimulationParameters.useLyapunov = true;
@@ -1327,12 +1528,14 @@ public class JsonConfigLoader {
                 }
                 break;
             case "DDPG":
-            default:
                 // DDPG is the default, no flag needed
                 if (pricing.has("ddpg")) {
                     applyDdpgConfig(pricing.getAsJsonObject("ddpg"));
                 }
                 break;
+            default:
+                throw new IllegalArgumentException("Unknown pricing.model '" + pricing.get("model").getAsString()
+                        + "'; expected one of DDPG, STACKELBERG, LYAPUNOV, LOAD_PROPORTIONAL (GREEDY), FIXED");
         }
     }
 
@@ -1340,35 +1543,45 @@ public class JsonConfigLoader {
      * Apply DDPG-specific configuration.
      */
     private void applyDdpgConfig(JsonObject ddpg) {
+        String p = "pricing.ddpg.";
         if (ddpg.has("randomDecisionSteps")) {
-            CesSimulationParameters.randomDecisionSteps = ddpg.get("randomDecisionSteps").getAsInt();
+            CesSimulationParameters.randomDecisionSteps = (int) inRange(
+                    ddpg.get("randomDecisionSteps").getAsInt(), 0, Integer.MAX_VALUE, p + "randomDecisionSteps");
         }
         if (ddpg.has("replayBufferSize")) {
-            CesSimulationParameters.replayBufferSize = ddpg.get("replayBufferSize").getAsInt();
+            CesSimulationParameters.replayBufferSize = (int) inRange(
+                    ddpg.get("replayBufferSize").getAsInt(), 1, Integer.MAX_VALUE, p + "replayBufferSize");
         }
         if (ddpg.has("batchSize")) {
-            CesSimulationParameters.batchSize = ddpg.get("batchSize").getAsInt();
+            CesSimulationParameters.batchSize = (int) inRange(
+                    ddpg.get("batchSize").getAsInt(), 1, Integer.MAX_VALUE, p + "batchSize");
         }
         if (ddpg.has("discountFactor")) {
-            CesSimulationParameters.discountFactor = ddpg.get("discountFactor").getAsFloat();
+            CesSimulationParameters.discountFactor = (float) inRange(
+                    ddpg.get("discountFactor").getAsDouble(), 0.0, 1.0, p + "discountFactor");
         }
         if (ddpg.has("learningRateActor")) {
-            CesSimulationParameters.learningRateActor = ddpg.get("learningRateActor").getAsFloat();
+            CesSimulationParameters.learningRateActor = (float) inRange(
+                    ddpg.get("learningRateActor").getAsDouble(), 0.0, Double.MAX_VALUE, p + "learningRateActor");
         }
         if (ddpg.has("learningRateCritic")) {
-            CesSimulationParameters.learningRateCritic = ddpg.get("learningRateCritic").getAsFloat();
+            CesSimulationParameters.learningRateCritic = (float) inRange(
+                    ddpg.get("learningRateCritic").getAsDouble(), 0.0, Double.MAX_VALUE, p + "learningRateCritic");
         }
         if (ddpg.has("tau")) {
-            CesSimulationParameters.tau = ddpg.get("tau").getAsFloat();
+            CesSimulationParameters.tau = (float) inRange(ddpg.get("tau").getAsDouble(), 0.0, 1.0, p + "tau");
         }
         if (ddpg.has("modelUpdates")) {
-            CesSimulationParameters.modelUpdates = ddpg.get("modelUpdates").getAsInt();
+            CesSimulationParameters.modelUpdates = (int) inRange(
+                    ddpg.get("modelUpdates").getAsInt(), 1, Integer.MAX_VALUE, p + "modelUpdates");
         }
         if (ddpg.has("noiseSD")) {
-            CesSimulationParameters.noiseSD = ddpg.get("noiseSD").getAsFloat();
+            CesSimulationParameters.noiseSD = (float) inRange(
+                    ddpg.get("noiseSD").getAsDouble(), 0.0, Double.MAX_VALUE, p + "noiseSD");
         }
         if (ddpg.has("noiseDecay")) {
-            CesSimulationParameters.noiseDecay = ddpg.get("noiseDecay").getAsFloat();
+            CesSimulationParameters.noiseDecay = (float) inRange(
+                    ddpg.get("noiseDecay").getAsDouble(), 0.0, Double.MAX_VALUE, p + "noiseDecay");
         }
     }
 
@@ -1376,17 +1589,23 @@ public class JsonConfigLoader {
      * Apply Load-Proportional-specific configuration.
      */
     private void applyLoadProportionalConfig(JsonObject greedy) {
-        float low = CesSimulationParameters.greedyLowThreshold;
-        float high = CesSimulationParameters.greedyHighThreshold;
         if (greedy.has("lowThreshold")) {
-            low = greedy.get("lowThreshold").getAsFloat();
+            CesSimulationParameters.greedyLowThreshold = (float) inRange(
+                    greedy.get("lowThreshold").getAsDouble(), 0.0, 1.0, "pricing.greedy.lowThreshold");
         }
         if (greedy.has("highThreshold")) {
-            high = greedy.get("highThreshold").getAsFloat();
+            CesSimulationParameters.greedyHighThreshold = (float) inRange(
+                    greedy.get("highThreshold").getAsDouble(), 0.0, 1.0, "pricing.greedy.highThreshold");
         }
-        float[] thresholds = normalizeLoadProportionalThresholds(low, high);
-        CesSimulationParameters.greedyLowThreshold = thresholds[0];
-        CesSimulationParameters.greedyHighThreshold = thresholds[1];
+        requireOrderedThresholds("pricing.greedy.lowThreshold", "pricing.greedy.highThreshold");
+        float minimumPrice = (float) finiteInRange(greedy, "minimumPrice", 0.30, 0.0, 1.0, "pricing.greedy");
+        float maximumPrice = (float) finiteInRange(greedy, "maximumPrice", 1.00, 0.0, 1.0, "pricing.greedy");
+        if (minimumPrice > maximumPrice) {
+            throw new IllegalArgumentException(
+                    "pricing.greedy.minimumPrice must not exceed pricing.greedy.maximumPrice");
+        }
+        CesSimulationParameters.greedyMinimumPrice = minimumPrice;
+        CesSimulationParameters.greedyMaximumPrice = maximumPrice;
     }
 
     /**
@@ -1394,7 +1613,8 @@ public class JsonConfigLoader {
      */
     private void applyStackelbergConfig(JsonObject stackelberg) {
         if (stackelberg.has("gamma")) {
-            CesSimulationParameters.stackelbergGamma = stackelberg.get("gamma").getAsDouble();
+            CesSimulationParameters.stackelbergGamma = inRange(
+                    stackelberg.get("gamma").getAsDouble(), 0.0, Double.MAX_VALUE, "pricing.stackelberg.gamma");
         }
     }
 
@@ -1402,37 +1622,55 @@ public class JsonConfigLoader {
      * Apply Lyapunov-specific configuration.
      */
     private void applyLyapunovConfig(JsonObject lyapunov) {
+        String p = "pricing.lyapunov.";
         if (lyapunov.has("v")) {
-            CesSimulationParameters.lyapunovV = Math.max(0.1f, lyapunov.get("v").getAsFloat());
+            CesSimulationParameters.lyapunovV = (float) positive(lyapunov.get("v").getAsDouble(), p + "v");
         }
         if (lyapunov.has("kernelBandwidth")) {
-            CesSimulationParameters.lyapunovKernelBandwidth = lyapunov.get("kernelBandwidth").getAsFloat();
+            CesSimulationParameters.lyapunovKernelBandwidth = (float) positive(
+                    lyapunov.get("kernelBandwidth").getAsDouble(), p + "kernelBandwidth");
         }
         if (lyapunov.has("minObservations")) {
-            CesSimulationParameters.lyapunovMinObservations = Math.max(1, lyapunov.get("minObservations").getAsInt());
+            CesSimulationParameters.lyapunovMinObservations = (int) inRange(
+                    lyapunov.get("minObservations").getAsInt(), 1, Integer.MAX_VALUE, p + "minObservations");
         }
         if (lyapunov.has("ceilingFactor")) {
-            CesSimulationParameters.lyapunovCeilingFactor = Math.max(0.1f, lyapunov.get("ceilingFactor").getAsFloat());
+            CesSimulationParameters.lyapunovCeilingFactor = (float) positive(
+                    lyapunov.get("ceilingFactor").getAsDouble(), p + "ceilingFactor");
         }
         if (lyapunov.has("windowSize")) {
-            CesSimulationParameters.lyapunovWindowSize = Math.max(
-                    CesSimulationParameters.lyapunovMinObservations,
-                    lyapunov.get("windowSize").getAsInt());
+            CesSimulationParameters.lyapunovWindowSize = (int) inRange(lyapunov.get("windowSize").getAsInt(),
+                    1, Integer.MAX_VALUE, p + "windowSize");
+        }
+        if (CesSimulationParameters.lyapunovWindowSize < CesSimulationParameters.lyapunovMinObservations) {
+            throw new IllegalArgumentException(p + "windowSize (" + CesSimulationParameters.lyapunovWindowSize
+                    + ") must be >= " + p + "minObservations (" + CesSimulationParameters.lyapunovMinObservations + ")");
         }
     }
 
-    private static float[] normalizeLoadProportionalThresholds(float low, float high) {
-        float normalizedLow = Math.max(0f, Math.min(1f, low));
-        float normalizedHigh = Math.max(0f, Math.min(1f, high));
-        if (normalizedLow >= normalizedHigh) {
-            if (normalizedLow >= 1f) {
-                normalizedLow = Math.max(0f, 1f - 1e-6f);
-                normalizedHigh = 1f;
-            } else {
-                normalizedHigh = Math.min(1f, normalizedLow + 1e-6f);
-            }
+    /** Returns the value if it is finite and in [minimum, maximum]; otherwise rejects it. */
+    public static double inRange(double value, double minimum, double maximum, String name) {
+        if (!Double.isFinite(value) || value < minimum || value > maximum) {
+            throw new IllegalArgumentException(name + " must be finite and in [" + minimum + ", " + maximum
+                    + "], got " + value);
         }
-        return new float[] { normalizedLow, normalizedHigh };
+        return value;
+    }
+
+    /** Returns the value if it is finite and positive; otherwise rejects it. */
+    public static double positive(double value, String name) {
+        if (!Double.isFinite(value) || value <= 0.0) {
+            throw new IllegalArgumentException(name + " must be finite and positive, got " + value);
+        }
+        return value;
+    }
+
+    /** Rejects Load-Proportional thresholds whose low value is not below the high value. */
+    public static void requireOrderedThresholds(String lowName, String highName) {
+        if (CesSimulationParameters.greedyLowThreshold >= CesSimulationParameters.greedyHighThreshold) {
+            throw new IllegalArgumentException(lowName + " (" + CesSimulationParameters.greedyLowThreshold
+                    + ") must be below " + highName + " (" + CesSimulationParameters.greedyHighThreshold + ")");
+        }
     }
 
     /**
@@ -1455,27 +1693,26 @@ public class JsonConfigLoader {
         if (execution.has("train")) {
             CesSimulationParameters.train = execution.get("train").getAsBoolean();
         }
-        
-        // Iterations count
+        if (execution.has("mode")) {
+            // Read by the container entrypoint to select its train and eval stages.
+            fi.oulu.fcg.ces.core.simulationmanager.SimLog.println(
+                    "Note: execution.mode is not read by the simulator; execution.train selects training");
+        }
+
+        // One iteration runs only the first configured orchestration combination; the
+        // simulator has no other iteration count (the container entrypoint sends 1).
         if (execution.has("iterations")) {
-            int iterCount = execution.get("iterations").getAsInt();
-            // In PureEdgeSim, iterations are often controlled by orchestration combinations.
-            // If iterations is 1, we ensure we only have 1 orchestration combo.
-            if (iterCount == 1) {
-                if (SimulationParameters.orchestrationAlgorithms == null || SimulationParameters.orchestrationAlgorithms.length == 0) {
-                     SimulationParameters.orchestrationAlgorithms = new String[]{"CENTRALIZED"};
-                } else if (SimulationParameters.orchestrationAlgorithms.length > 1) {
-                     SimulationParameters.orchestrationAlgorithms = new String[]{SimulationParameters.orchestrationAlgorithms[0]};
-                }
-                
-                if (SimulationParameters.orchestrationArchitectures == null || SimulationParameters.orchestrationArchitectures.length == 0) {
-                     SimulationParameters.orchestrationArchitectures = new String[]{"EDGE_ONLY"};
-                } else if (SimulationParameters.orchestrationArchitectures.length > 1) {
-                     SimulationParameters.orchestrationArchitectures = new String[]{SimulationParameters.orchestrationArchitectures[0]};
-                }
-                
-                // Also ensure single device scenario
-                SimulationParameters.minNumberOfEdgeDevices = SimulationParameters.maxNumberOfEdgeDevices;
+            if (execution.get("iterations").getAsInt() != 1) {
+                throw new IllegalArgumentException("execution.iterations must be 1 or omitted; omit it to run "
+                        + "every orchestration combination");
+            }
+            if (SimulationParameters.orchestrationAlgorithms != null) {
+                SimulationParameters.orchestrationAlgorithms =
+                        new String[] {SimulationParameters.orchestrationAlgorithms[0]};
+            }
+            if (SimulationParameters.orchestrationArchitectures != null) {
+                SimulationParameters.orchestrationArchitectures =
+                        new String[] {SimulationParameters.orchestrationArchitectures[0]};
             }
         }
     }
@@ -1500,52 +1737,69 @@ public class JsonConfigLoader {
 			String name = loadPattern.get("pattern").getAsString().trim();
 			SimulationParameters.loadPatternName = name.isEmpty() ? "custom" : name;
 		}
-        if (loadPattern.has("intervals") && loadPattern.has("multipliers")) {
+        if (loadPattern.has("intervals") || loadPattern.has("multipliers")) {
+            if (!loadPattern.has("intervals") || !loadPattern.has("multipliers")) {
+                throw new IllegalArgumentException("loadPattern needs both intervals and multipliers");
+            }
             JsonArray intervals = loadPattern.getAsJsonArray("intervals");
             JsonArray multipliers = loadPattern.getAsJsonArray("multipliers");
-
             double[] intervalArr = new double[intervals.size()];
             double[] multiplierArr = new double[multipliers.size()];
-
             for (int i = 0; i < intervals.size(); i++) {
                 intervalArr[i] = intervals.get(i).getAsDouble();
             }
             for (int i = 0; i < multipliers.size(); i++) {
                 multiplierArr[i] = multipliers.get(i).getAsDouble();
             }
-
-            SimulationParameters.loadPatternIntervals = intervalArr;
-            SimulationParameters.loadPatternMultipliers = multiplierArr;
+            setLoadPattern(multiplierArr, intervalArr, "loadPattern");
         }
 
         // Alternative: Parse from colon-separated string (e.g., "1.0:60,2.0:30")
         if (loadPattern.has("pattern")) {
             String patternStr = loadPattern.get("pattern").getAsString();
             if (patternStr != null && patternStr.contains(":")) {
-                parseLoadPatternString(patternStr);
+                parseLoadPattern(patternStr, "loadPattern.pattern");
             }
         }
     }
 
     /**
-     * Parse load pattern from a string format like "1.0:60,2.0:30".
+     * Parses "multiplier:interval" pairs such as "1.0:60,2.0:30" into the load
+     * pattern, rejecting malformed pairs.
      */
-    private void parseLoadPatternString(String patternStr) {
-        if (patternStr == null || patternStr.isEmpty()) {
-            return;
-        }
-        String[] pairs = patternStr.split(",");
+    public static void parseLoadPattern(String patternStr, String source) {
+        String[] pairs = patternStr.split(",", -1);
         double[] multipliers = new double[pairs.length];
         double[] intervals = new double[pairs.length];
-
         for (int i = 0; i < pairs.length; i++) {
-            String[] parts = pairs[i].trim().split(":");
-            if (parts.length == 2) {
+            String[] parts = pairs[i].trim().split(":", -1);
+            try {
+                if (parts.length != 2) {
+                    throw new NumberFormatException();
+                }
                 multipliers[i] = Double.parseDouble(parts[0].trim());
                 intervals[i] = Double.parseDouble(parts[1].trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(source + " pair '" + pairs[i].trim()
+                        + "' is not multiplier:intervalSeconds");
             }
         }
+        setLoadPattern(multipliers, intervals, source);
+    }
 
+    /** Validates and installs one load pattern: equal non-empty lengths, positive intervals. */
+    private static void setLoadPattern(double[] multipliers, double[] intervals, String source) {
+        if (intervals.length == 0 || intervals.length != multipliers.length) {
+            throw new IllegalArgumentException(source + " needs as many multipliers as intervals (at least one)");
+        }
+        for (int i = 0; i < intervals.length; i++) {
+            if (!Double.isFinite(intervals[i]) || intervals[i] <= 0.0) {
+                throw new IllegalArgumentException(source + " intervals must be finite and positive");
+            }
+            if (!Double.isFinite(multipliers[i]) || multipliers[i] < 0.0) {
+                throw new IllegalArgumentException(source + " multipliers must be finite and non-negative");
+            }
+        }
         SimulationParameters.loadPatternMultipliers = multipliers;
         SimulationParameters.loadPatternIntervals = intervals;
     }
@@ -1554,12 +1808,15 @@ public class JsonConfigLoader {
      * Apply applications configuration.
      */
     private void applyApplicationsConfig(JsonArray apps) {
+        if (apps.isEmpty()) {
+            throw new IllegalArgumentException("applications must list at least one application");
+        }
         SimulationParameters.applicationList = new java.util.ArrayList<>();
         for (int i = 0; i < apps.size(); i++) {
             JsonObject appObj = apps.get(i).getAsJsonObject();
             String type = appObj.get("type").getAsString();
             double rate = appObj.get("rate").getAsDouble();
-            int usagePercentage = appObj.get("usagePercentage").getAsInt();
+            double usagePercentage = appObj.get("usagePercentage").getAsDouble();
             double latency = appObj.get("latency").getAsDouble();
             long containerSizeMin = (long) (8000 * appObj.get("containerSizeMin").getAsDouble());
             long containerSizeMax = (long) (8000 * appObj.get("containerSizeMax").getAsDouble());
@@ -1574,6 +1831,8 @@ public class JsonConfigLoader {
                     containerSizeMin, containerSizeMax, requestSizeMin, requestSizeMax,
                     resultRatioMin, resultRatioMax, taskLength));
         }
+        Shares.requireHundred(SimulationParameters.applicationList.stream()
+                .mapToDouble(Application::getUsagePercentage).toArray(), "applications usagePercentage");
     }
 
     /** Validate and materialize an immutable replay trace after applications. */
@@ -1827,23 +2086,73 @@ public class JsonConfigLoader {
 		SimulationParameters.deployOrchestrators = orch.has("deployment")
 				? orch.get("deployment").getAsString().trim().toUpperCase()
 				: "EDGE";
+		if (!Set.of("CLOUD", "EDGE", "MIST").contains(SimulationParameters.deployOrchestrators)) {
+			throw new IllegalArgumentException("orchestration.deployment must be CLOUD, EDGE or MIST, got '"
+					+ SimulationParameters.deployOrchestrators + "'");
+		}
 
         if (orch.has("architectures")) {
-            JsonArray archs = orch.getAsJsonArray("architectures");
-            String[] archArray = new String[archs.size()];
-            for (int i = 0; i < archs.size(); i++) {
-                archArray[i] = archs.get(i).getAsString();
+            SimulationParameters.orchestrationArchitectures = nonEmptyStrings(orch, "architectures");
+            for (String architecture : SimulationParameters.orchestrationArchitectures) {
+                if (!ARCHITECTURES.contains(architecture)) {
+                    throw new IllegalArgumentException("orchestration.architectures contains '" + architecture
+                            + "'; expected one of " + ARCHITECTURES);
+                }
             }
-            SimulationParameters.orchestrationArchitectures = archArray;
         }
-
         if (orch.has("algorithms")) {
-            JsonArray algs = orch.getAsJsonArray("algorithms");
-            String[] algArray = new String[algs.size()];
-            for (int i = 0; i < algs.size(); i++) {
-                algArray[i] = algs.get(i).getAsString();
-            }
-            SimulationParameters.orchestrationAlgorithms = algArray;
+            SimulationParameters.orchestrationAlgorithms = nonEmptyStrings(orch, "algorithms");
         }
+    }
+
+    /**
+     * Maps a control topology (C, H, D or the algorithm name) to its orchestration
+     * algorithm and rejects any other value.
+     */
+    public static String topologyAlgorithm(String topology, String source) {
+        String value = topology == null ? "" : topology.trim().toUpperCase();
+        switch (value) {
+            case "C": case "CENTRALIZED": return "CENTRALIZED";
+            case "H": case "HYBRID": return "HYBRID";
+            case "D": case "DECENTRALIZED": return "DECENTRALIZED";
+            default:
+                throw new IllegalArgumentException(source + " must be C, H or D (CENTRALIZED, HYBRID or "
+                        + "DECENTRALIZED), got '" + topology + "'");
+        }
+    }
+
+    /**
+     * infrastructure.topology names the single orchestration algorithm: it supplies
+     * orchestration.algorithms when that is absent and must agree with it otherwise.
+     */
+    private static void reconcileTopology() {
+        if (CesSimulationParameters.topology == null) {
+            return;
+        }
+        String algorithm = topologyAlgorithm(CesSimulationParameters.topology, "infrastructure.topology");
+        String[] declared = SimulationParameters.orchestrationAlgorithms;
+        if (declared == null) {
+            SimulationParameters.orchestrationAlgorithms = new String[] {algorithm};
+        } else if (declared.length != 1 || !algorithm.equals(declared[0])) {
+            throw new IllegalArgumentException("infrastructure.topology '" + CesSimulationParameters.topology
+                    + "' (" + algorithm + ") disagrees with orchestration.algorithms "
+                    + java.util.Arrays.toString(declared));
+        }
+    }
+
+    /** Architecture names the orchestrator implements. */
+    private static final Set<String> ARCHITECTURES = Set.of("EDGE_ONLY", "CLOUD_ONLY", "MIST_ONLY",
+            "EDGE_AND_CLOUD", "MIST_AND_CLOUD", "MIST_AND_EDGE", "ALL");
+
+    private static String[] nonEmptyStrings(JsonObject orch, String key) {
+        JsonArray values = orch.getAsJsonArray(key);
+        if (values.isEmpty()) {
+            throw new IllegalArgumentException("orchestration." + key + " must list at least one value");
+        }
+        String[] result = new String[values.size()];
+        for (int i = 0; i < values.size(); i++) {
+            result[i] = values.get(i).getAsString();
+        }
+        return result;
     }
 }

@@ -498,6 +498,38 @@ class TestTopologyGenerator:
                 assert len(server_coords) == 5
 
 
+    @pytest.mark.parametrize("coverage", [45, 60])
+    def test_mesh_links_connect_hexagonal_neighbours(self, coverage):
+        ap_coords, _, mesh = topology_generator.generate_topology(
+            width=600, length=600, coverage=coverage, server_count=5,
+            link_strategy="mesh", placement_strategy="degree", seed=3,
+        )
+        lengths = [topology_generator.euc_dist(a, b) for a, b in mesh]
+        # A spanning tree has n - 1 links; a hexagonal mesh has about 3n.
+        assert len(mesh) > 2 * len(ap_coords)
+        assert max(lengths) < 2 * coverage
+
+    def test_server_shortfall_is_rejected(self):
+        ap_coords, _, _ = topology_generator.generate_topology(
+            width=300, length=300, coverage=45, server_count=1, seed=1,
+        )
+        with pytest.raises(ValueError, match=f"only {len(ap_coords)} access points"):
+            topology_generator.generate_topology(
+                width=300, length=300, coverage=45,
+                server_count=len(ap_coords) + 1, seed=1,
+            )
+
+    @pytest.mark.parametrize(
+        ("link_strategy", "placement_strategy"), [("ring", "degree"), ("tree", "hub")]
+    )
+    def test_unknown_strategies_are_rejected(self, link_strategy, placement_strategy):
+        with pytest.raises(ValueError, match="strategy"):
+            topology_generator.generate_topology(
+                server_count=5, link_strategy=link_strategy,
+                placement_strategy=placement_strategy, seed=1,
+            )
+
+
 class TestBatchMetrics:
     """Test the batch-metrics endpoint used by TrainingDashboard."""
 

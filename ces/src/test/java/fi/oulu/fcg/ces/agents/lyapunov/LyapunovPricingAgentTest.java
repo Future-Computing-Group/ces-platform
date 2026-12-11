@@ -206,21 +206,40 @@ public class LyapunovPricingAgentTest {
         assertTrue(selectedPrice >= 0.1f && selectedPrice <= 1.0f);
     }
 
-    @Test
-    public void testDPPWithEnergyCost() {
-        double energyCost = 0.2; // 0.2 units per MI
+    /**
+     * Drift-plus-penalty argmin over the 401-point grid on [0.1, 1.0] with the
+     * Nadaraya-Watson demand estimate (bandwidth 0.08 * 0.9) of the recorded
+     * observations: objective Q (d(p) - mu) - V (p - k) d(p), V = 10, mu = 5000 MI.
+     * Expected values were computed independently from the same formula.
+     */
+    private LyapunovPricingAgent agentWithInteriorRevenueOptimum(double energyCost) {
         LyapunovPricingAgent.configure(1000.0, false, 1.0f, 1.0f, 1, energyCost);
         LyapunovPricingAgent agent = new LyapunovPricingAgent("server-0", 2, 0.1f, 1.0f, null);
-
-        // Record some observations where price = 0.5 has high demand, price = 0.3 has moderate demand
-        for (int i = 0; i < 10; i++) {
-            agent.recordObservation(0.3, 100.0, 0.0);
-            agent.recordObservation(0.5, 200.0, 0.0);
+        for (int i = 0; i < 5; i++) {
+            agent.recordObservation(0.3, 300.0);
+            agent.recordObservation(0.5, 200.0);
+            agent.recordObservation(0.9, 0.0);
         }
+        return agent;
+    }
 
-        // With V = 100, the agent maximizes revenue - energy cost utility.
-        float selectedPrice = agent.act(new float[] {0.0f, 0.0f});
-        assertTrue(selectedPrice >= 0.1f && selectedPrice <= 1.0f);
+    @Test
+    public void testDPPArgminWithEmptyQueueMaximisesRevenue() {
+        // Q = 0: the argmin of -V p d(p) is the grid price 0.649.
+        assertEquals(0.649f, agentWithInteriorRevenueOptimum(0.0).act(new float[] {0.0f, 0.0f}), 1e-6f);
+    }
+
+    @Test
+    public void testDPPWithEnergyCost() {
+        // k = 0.2 per MI enters as -V (p - k) d(p): costlier demand moves the argmin up to 0.6535.
+        assertEquals(0.6535f, agentWithInteriorRevenueOptimum(0.2).act(new float[] {0.0f, 0.0f}), 1e-6f);
+    }
+
+    @Test
+    public void testDPPArgminWithLongQueueSuppressesDemand() {
+        // Scaled queue 50 tasks * 2000 MI = 1e5 MI: the drift term dominates and the
+        // argmin is the price with the lowest estimated demand, maxPrice.
+        assertEquals(1.0f, agentWithInteriorRevenueOptimum(0.0).act(new float[] {50.0f, 0.0f}), 1e-6f);
     }
 
     @Test

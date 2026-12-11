@@ -1,3 +1,4 @@
+import pytest
 import random
 
 from fastapi.testclient import TestClient
@@ -90,6 +91,7 @@ def test_generated_config_preserves_frontend_scenario_sections() -> None:
     assert response.status_code == 200
     config = response.json()["config"]
     assert config["network"]["wan"] == {"bandwidth": 321.0, "latency": 0.123}
+    assert set(config["infrastructure"]["deviceClasses"]) == {"sensor"}
     assert config["infrastructure"]["deviceClasses"]["sensor"]["mips"] == 1200
     assert config["applications"][0]["name"] == "SLO workload"
     assert config["applications"][0]["taskLength"] == 4000
@@ -118,6 +120,31 @@ def test_invalid_device_mix_fails_before_topology_generation() -> None:
 
     assert response.status_code == 422
     assert "device class percentages must sum to 100" in response.text
+
+
+def test_fractional_device_mix_is_rejected_as_invalid_request() -> None:
+    sensor = {
+        "cores": 2,
+        "mips": 1200,
+        "ram": 1024,
+        "storage": 8000,
+        "battery": True,
+        "batteryCapacity": 10,
+        "idleConsumption": 0.5,
+        "maxConsumption": 2.5,
+        "mobility": False,
+        "speed": 0,
+    }
+    payload = _payload()
+    payload["device_classes"] = {
+        "sensor": {**sensor, "percentage": 33.5},
+        "phone": {**sensor, "percentage": 66.5},
+    }
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "percentage" in response.text
 
 
 def test_seeded_topology_does_not_mutate_global_random_state() -> None:
@@ -149,3 +176,84 @@ def test_fractional_mips_survives_generate_endpoint() -> None:
     assert response.status_code == 200
     baseline = response.json()["config"]["infrastructure"]["serverClasses"]["baseline"]
     assert baseline["mips"] == 13333.333333333334
+
+
+def test_forced_tier_and_task_trace_reach_the_resolved_configuration() -> None:
+    trace = {
+        "schema": "ces-task-trace/v1",
+        "traceId": "replay",
+        "split": "pilot",
+        "generatedAt": "2026-08-13T00:00:00Z",
+        "seed": 1,
+        "durationSeconds": 300.0,
+        "deviceCount": 50,
+        "tasksSha256": "a" * 64,
+        "taskCount": 0,
+        "generation": {},
+        "tasks": [],
+    }
+    payload = _payload()
+    payload.update({"forced_destination_tier": "CLOUD", "task_trace": trace})
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 200, response.text
+    config = response.json()["config"]
+    assert config["execution"]["forcedDestinationTier"] == "CLOUD"
+    assert config["taskTrace"]["traceId"] == "replay"
+
+
+def test_unknown_request_keys_are_rejected() -> None:
+    payload = _payload()
+    payload["forced_destinaton_tier"] = "CLOUD"
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "forced_destinaton_tier" in response.text
+
+
+def test_invalid_forced_destination_tier_is_rejected() -> None:
+    payload = _payload()
+    payload["forced_destination_tier"] = "MOON"
+
+    assert client.post("/api/config/generate", json=payload).status_code == 422
+
+
+def test_unknown_load_pattern_request_is_rejected() -> None:
+    payload = _payload()
+    payload["load_pattern"] = "bursty"
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert "bursty" in response.text
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("topology", "X"),
+        ("execution_mode", "training"),
+        ("link_strategy", "ring"),
+        ("placement_strategy", "hub"),
+    ],
+)
+def test_unknown_enumerated_request_values_are_rejected(field: str, value: str) -> None:
+    payload = _payload()
+    payload[field] = value
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 422
+    assert field in response.text
+
+
+def test_unresolvable_configuration_is_a_client_error() -> None:
+    payload = _payload()
+    payload["server_count"] = 900
+
+    response = client.post("/api/config/generate", json=payload)
+
+    assert response.status_code == 400
+    assert "access points" in response.json()["detail"]
